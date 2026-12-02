@@ -1,0 +1,85 @@
+# VS Code の拡張機能を Visual Studio Marketplace に公開する。
+# このファイルは正本リポジトリの scripts/public/publish-vscode.yml を scripts/public-mirror.mjs が写したもの（ここでは直さない）。
+# - いつ: v1.2.3 の tag を push したとき（publish-npm.yml と同じ）と、手で動かしたとき（版を入れる）
+# - 正本のリリースが組み立てて配布用のリポジトリ（skyt-a/liminalia-releases）の Release に置いた .vsix を落として出す（ここでは組み立てない）
+# - Marketplace へは OIDC（Trusted Publishing）で出す。トークンは使わない。Marketplace の publisher（liminalia）の
+#   Trusted Publishing に、このリポジトリとこのファイルの名前（publish-vscode.yml）を設定しておく
+# - Marketplace にもうある版と、版に - が入るもの（1.2.3-beta.1）は出さない
+# - Open VSX へは正本の .github/workflows/publish-vscode.yml が出す
+name: VS Code の拡張機能を Marketplace に公開する
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "出す版（1.2.3。配布用のリポジトリの Release v1.2.3 の .vsix を出す）"
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-vscode
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ github.event_name == 'push' && github.ref_name || format('v{0}', inputs.version) }}
+      RELEASES_REPO: skyt-a/liminalia-releases
+      # 拡張機能の ID（packages/vscode/package.json の publisher と、配る package.json の name）
+      PUBLISHER: liminalia
+      EXTENSION: liminalia
+    steps:
+      - name: 出せるかを確かめる
+        id: check
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-.+)?$ ]]; then
+            echo "::error title=VS Code::版の形が違います: ${version}"
+            exit 1
+          fi
+          if [[ "$version" == *-* ]]; then
+            echo "::notice title=VS Code::${version} は pre-release の版なので、Marketplace には出しません"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          body="{\"filters\":[{\"criteria\":[{\"filterType\":7,\"value\":\"${PUBLISHER}.${EXTENSION}\"}]}],\"flags\":1}"
+          have=$(curl -fsS -X POST https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery \
+            -H "Content-Type: application/json" -H "Accept: application/json;api-version=3.0-preview.1" -d "$body" \
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const e=JSON.parse(s).results[0].extensions[0];console.log((e?.versions??[]).map(v=>v.version).join(" "))})')
+          if [[ " $have " == *" $version "* ]]; then
+            echo "Marketplace: ${version} はもうあるので飛ばしました" >> "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        if: steps.check.outputs.skip != 'true'
+        with:
+          node-version: 22.23.4
+      - name: Release に置いた .vsix を落とす
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          version="${{ steps.check.outputs.version }}"
+          mkdir -p out/vsix
+          curl -fsSL -o "out/vsix/liminalia-${version}.vsix" "https://github.com/${RELEASES_REPO}/releases/download/${TAG}/liminalia-${version}.vsix"
+          shasum -a 256 out/vsix/*.vsix >> "$GITHUB_STEP_SUMMARY"
+      - name: Marketplace に公開する
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          version="${{ steps.check.outputs.version }}"
+          npx --yes @vscode/vsce@4.1.1 publish --packagePath "out/vsix/liminalia-${version}.vsix" --oidc
+          echo "Marketplace: ${version} を出しました" >> "$GITHUB_STEP_SUMMARY"
