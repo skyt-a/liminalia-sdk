@@ -11,10 +11,10 @@ const NAMES: Readonly<Record<string, { ja: string; en: string }>> = {
   confirm: { ja: "確認", en: "Confirmation" },
   menu: { ja: "メニュー", en: "Menu" },
   help: { ja: "操作説明", en: "Controls help" },
-  ending: { ja: "結末の名前", en: "Ending name" },
+  ending: { ja: "エンディング画面", en: "Ending screen" },
   choice: { ja: "選択肢", en: "Choices" },
   saveload: { ja: "セーブとロード", en: "Save and load" },
-  backlog: { ja: "バックログ", en: "Backlog" },
+  backlog: { ja: "バックログ", en: "Log" },
   title: { ja: "タイトル", en: "Title" },
   config: { ja: "コンフィグ", en: "Settings" },
 };

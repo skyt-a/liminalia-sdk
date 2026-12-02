@@ -17,5 +17,6 @@ export const StudioServerError = forwardClass<typeof Server.StudioServerError>("
 /** 作品を開いている制作画面（開発サーバー）を探す。 */
 export const findRunningStudio = forwardFunction<typeof Running.findRunningStudio>("studio-server", "findRunningStudio");
 
-export type { StudioRequest, StudioRoute, StudioServerContext, StudioServerPlugin } from "@liminalia/studio/server-plugin";
+export type { ConsultSession, StudioAgents, StudioRequest, StudioRoute, StudioServerContext, StudioServerPlugin } from "@liminalia/studio/server-plugin";
+export type { AgentOption, AgentProtocol } from "@liminalia/editor/agent-types";
 export type { RunningStudio } from "@liminalia/editor/running";

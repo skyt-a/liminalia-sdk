@@ -235,11 +235,11 @@ export async function runCoverage(dir: string, runs: number, seeds = 1, routeRun
     console.log(`終了の理由: ${[...report.endings].map(([k, v]) => `${k} ${v}`).join(" / ")}`);
     if (unreached.length) console.log(`未到達の行があるファイル:\n${unreached.map((u) => `  ${u.file}: ${u.reached}/${u.total}`).join("\n")}`);
     const cut = report.files.filter((f) => !f.complete).map((f) => f.file);
-    if (cut.length > 0) console.log(`選び方を試し切る前に上限（--runs ${runs}）で打ち切ったファイル: ${cut.length} 件（${cut.slice(0, 10).join("、")}${cut.length > 10 ? ` ほか ${cut.length - 10} 件` : ""}）`);
+    if (cut.length > 0) console.log(`探索の上限で打ち切ったファイル: ${cut.length} 件（${cut.slice(0, 10).join("、")}${cut.length > 10 ? ` ほか ${cut.length - 10} 件` : ""}。試行回数の上限は --runs ${runs}）`);
     console.log(`エラーと警告: ${report.diagnostics.length} 種類`);
     for (const { diagnostic: d, count } of diagnostics.slice(0, 40)) console.log(`  ${count}× ${d.code} ${d.file}:${d.line} ${d.message}`);
     if (route) {
-      const how = route.complete ? "選び方をすべて試しました" : `上限の ${routeRuns} 回で打ち切り、まだ試していない選び方があります。--route-runs で増やせます`;
+      const how = route.complete ? "探索候補を試し終えました" : `探索の上限で打ち切りました。試行回数の上限は --route-runs ${routeRuns}`;
       console.log(`\nはじめから（${ctx.project.config.entry}）ファイルをまたいで ${route.runs.length} 回流しました（変数を引き継ぐ。${how}）:`);
       console.log(`  到達した本文: ${routeHit}/${all} 行（${percent(routeHit).toFixed(1)}%）`);
       if (Object.keys(kinds).length > 0) console.log(`  エンディングの種類ごと（届いた数 / 全部）: ${Object.entries(kinds).map(([k, c]) => `${k} ${c.reached}/${c.total}`).join("、")}`);
@@ -269,7 +269,7 @@ export async function runCoverage(dir: string, runs: number, seeds = 1, routeRun
       }
     }
     if (packRoute) {
-      const how = packRoute.complete ? "選び方をすべて試しました" : `上限の ${routeRuns} 回で打ち切り、まだ試していない選び方があります。--route-runs で増やせます`;
+      const how = packRoute.complete ? "探索候補を試し終えました" : `探索の上限で打ち切りました。試行回数の上限は --route-runs ${routeRuns}`;
       console.log(`\nすべてのパックを重ねて、はじめから（${ctx.project.config.entry}）ファイルをまたいで ${packRoute.runs} 回流しました（${how}）:`);
       console.log(`  到達したパックの本文: ${packRoute.reached}/${packRoute.total} 行`);
       if (packRoute.endings.size > 0) {

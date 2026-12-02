@@ -100,8 +100,8 @@ export function check(script: Script, context: CheckContext = {}): Diagnostic[] 
       if (FLOW_KEYWORDS.has(s.name)) report("error", "define-shadows-command", s.line, `@${s.name} は予約語なので、マクロの名前にできません`, { hint: "別の名前にします" });
       else if (defines.has(s.name)) report("error", "duplicate-define", s.line, `@define ${s.name} が重複しています`);
       else {
-        // 組み込みのコマンドと同じ名前なら、作品のマクロを使う（実行器もマクロを先に探す）。新しい版で同じ名前のコマンドが増えても止めない
-        if (registry.has(s.name)) report("warning", "define-shadows-command", s.line, `@${s.name} は組み込みのコマンドと同じ名前です（この作品ではマクロを使います）`, { hint: `組み込みの @${s.name} を使うなら、マクロの名前を変えます` });
+        // 組み込みのコマンドと同じ名前なら、プロジェクトのマクロを使う（実行器もマクロを先に探す）。新しい版で同じ名前のコマンドが増えても止めない
+        if (registry.has(s.name)) report("warning", "define-shadows-command", s.line, `@${s.name} は組み込みのコマンドと同じ名前です（このプロジェクトではマクロを使います）`, { hint: `組み込みの @${s.name} を使うなら、マクロの名前を変えます` });
         defines.set(s.name, s);
       }
     }
@@ -140,7 +140,7 @@ export function check(script: Script, context: CheckContext = {}): Diagnostic[] 
       const near = nearName(target.label, [...labels.keys()].filter((n) => !defineLabels.has(n) || outerLabels.has(n)), (n) => `#${n}`);
       const create: ProjectFix = { kind: "add-label", file: script.file, label: target.label };
       report("error", "unknown-label", line, `ラベル #${target.label} がこのファイルにありません`, {
-        ...(near.hint ? { hint: `${near.hint}（シーンを作るなら、ファイルの終わりに # ${target.label} の行を足します）` } : { hint: `シーンを作るなら、ファイルの終わりに # ${target.label} の行を足します` }),
+        ...(near.hint ? { hint: `${near.hint}（シーンを作るなら、ファイルの終わりに # ${target.label} の行を追加します）` } : { hint: `シーンを作るなら、ファイルの終わりに # ${target.label} の行を追加します` }),
         ...(near.fix ? { fix: near.fix } : {}),
         fixes: [create, ...(near.fix ? [near.fix] : [])],
       });
@@ -152,7 +152,7 @@ export function check(script: Script, context: CheckContext = {}): Diagnostic[] 
   };
 
   const reportForbidden = (name: string, line: number) =>
-    report("error", "forbidden-property", line, `${name} は変数の名前やキーに使えません`, { hint: "__proto__、constructor、prototype 以外の名前にします" });
+    report("error", "forbidden-property", line, `${name} は変数の名前やキーに使えません`, { hint: "システムで予約されている名前のため、別の名前にします" });
 
   const checkExpr = (expr: Expr, line: number, locals: ReadonlySet<string>) => {
     const forbidden = forbiddenProperties(expr);
@@ -207,16 +207,9 @@ export function check(script: Script, context: CheckContext = {}): Diagnostic[] 
           checkTextHabits(s.content, s.line);
           break;
         case "script":
-          // 中身はどの環境でも実行しない（取り込んだ [iscript] の JS を、書き直すまで残しておく所）
-          if (!context.allowScript) {
-            report("error", "script-not-allowed", s.line, "@script はこのプロジェクトでは使えません", {
-              hint: 'プロジェクト固有の処理はプラグインのコマンドにします。取り込んだ JS を書き直すまで残すなら liminalia.json に "allowScript": true を書きます（中身は実行しません）',
-            });
-          } else {
-            report("warning", "script-skipped", s.line, "@script の中身は実行しません", {
-              hint: "プロジェクト固有の処理はプラグインのコマンド（@liminalia/sdk）にし、表示を作るだけなら @html にします。書き直し終えたら @script を消します",
-            });
-          }
+          report("error", "script-not-allowed", s.line, "@script は廃止されました", {
+            hint: "シナリオの式かプラグインのコマンドに書き換えてから、このブロックを削除します",
+          });
           break;
         case "label":
         case "use":
@@ -390,8 +383,8 @@ export function check(script: Script, context: CheckContext = {}): Diagnostic[] 
       hint: near
         ? `${near} のことですか？（別の人物なら ${shape.name} を話者に追加します）`
         : japanese
-          ? `${shape.name} を話者（cast.json の speakers）に追加するか、名前の綴りを直します。地の文なら行頭を全角スペースで字下げします`
-          : `${shape.name} を話者（cast.json の speakers）に追加するか、名前の綴りを直します`,
+          ? `${shape.name} を話者（cast.json の speakers）に追加するか、名前の綴りを修正します。地の文なら行頭を全角スペースで字下げします`
+          : `${shape.name} を話者（cast.json の speakers）に追加するか、名前の綴りを修正します`,
       ...(rename ? { fix: rename } : {}),
       fixes: rename ? [rename, add] : [add],
     });
@@ -411,7 +404,7 @@ export function check(script: Script, context: CheckContext = {}): Diagnostic[] 
           for (const m of n.text.matchAll(TYRANO_TAG)) {
             const to = TYRANO_REPLACE[m[1]!]!;
             const fix: DiagnosticFix = { kind: "replace", find: m[0], with: to };
-            report("warning", "tyrano-tag", line, `TyranoScript のタグ ${m[0]} が本文に残っています（そのまま表示されます）`, { hint: to === "" ? `${m[0]} を消します（行の終わりでクリックを待ちます）` : `${to} と書きます`, fix, fixes: [fix] });
+            report("warning", "tyrano-tag", line, `TyranoScript のタグ ${m[0]} が本文に残っています（そのまま表示されます）`, { hint: to === "" ? `${m[0]} を削除します（行の終わりでクリックを待ちます）` : `${to} と書きます`, fix, fixes: [fix] });
           }
         } else if ("children" in n) visit(n.children);
       }
@@ -434,7 +427,7 @@ export function check(script: Script, context: CheckContext = {}): Diagnostic[] 
       const renamed = RENAMED_COMMANDS[name];
       if (renamed && registry.has(renamed.to)) {
         const fix: DiagnosticFix = { kind: "replace", find: `@${name}`, with: `@${renamed.to}` };
-        report("error", "renamed-command", line, `@${name} は @${renamed.to} という名前になりました`, { ...at, hint: `@${renamed.to} と書きます（作品全体は lim migrate で直せます）`, fix, fixes: [fix] });
+        report("error", "renamed-command", line, `@${name} は @${renamed.to} という名前になりました`, { ...at, hint: `@${renamed.to} と書きます（プロジェクト全体は lim migrate で修正できます）`, fix, fixes: [fix] });
         const now = registry.get(renamed.to)!;
         checkArgs(now, args, line, locals);
         return;
@@ -482,7 +475,7 @@ export function check(script: Script, context: CheckContext = {}): Diagnostic[] 
     const waits = wait?.kind === "bool" ? wait.value : wait === undefined ? false : null;
     if (waits === true && scan.jumps.length === 0) {
       report("warning", "html-wait-without-jump", s.line, "wait=true の @html に、押して飛ぶ要素（data-jump）がありません（表示し終わるのを待つだけです）", {
-        hint: '<button data-jump="#ラベル">…</button> を書くか、wait=true を消します',
+        hint: '<button data-jump="#ラベル">…</button> を書くか、wait=true を削除します',
       });
     }
     if (waits === false && scan.jumps.length > 0) {
@@ -519,7 +512,7 @@ export function check(script: Script, context: CheckContext = {}): Diagnostic[] 
       const fix: DiagnosticFix = { kind: "replace", find: `${a.key}=`, with: `${to}=` };
       report("warning", "renamed-param", line, `@${spec.name} の ${a.key}= は ${to}= という名前になりました`, {
         column: a.column,
-        hint: `${to}=${value} と書きます（作品全体は lim migrate で直せます）`,
+        hint: `${to}=${value} と書きます（プロジェクト全体は lim migrate で修正できます）`,
         hintEn: `Write ${to}=${value} (lim migrate rewrites the whole project)`,
         fix,
         fixes: [fix],
@@ -566,7 +559,7 @@ export function check(script: Script, context: CheckContext = {}): Diagnostic[] 
           const inOrder = spec.positional.indexOf(name) === position;
           report("error", "positional-by-name", line, `${name} は名前なしのパラメータとして書きます（${name}= は付けません）`, {
             column: a.column,
-            ...(inOrder ? { hint: `${name}= を外して ${value} と書きます`, fix, fixes: [fix] } : { hint: `名前なしのパラメータを前に並べて書きます: ${fixedLine(asItems(args))}`, hintEn: `Put the positional parameters first: ${fixedLine(asItems(args))}` }),
+            ...(inOrder ? { hint: `${name}= を外して ${value} と書きます`, fix, fixes: [fix] } : { hint: `名前なしのパラメータを前に並べて書きます: ${fixedLine(asItems(args))}`, hintEn: `Put the unnamed parameters first: ${fixedLine(asItems(args))}` }),
           });
           // 順番どおりなら、そのパラメータとして続けて確かめる（ほかの誤りが重ならないように）
           if (!inOrder) continue;
@@ -574,7 +567,7 @@ export function check(script: Script, context: CheckContext = {}): Diagnostic[] 
         }
         if (!(name in spec.params) && name === "if") {
           // 行の if=(式) は構文解析が外す。ここに来るのは本文の中の {@…} と @with の行
-          report("error", "bad-guard", line, "if= は命令の行にだけ書けます（本文の中の {@…} と @with には書けません）", { column: a.column, hint: "@if 〜 @end で囲みます" });
+          report("error", "bad-guard", line, "if= はコマンドの行にだけ書けます（本文の中の {@…} と @with には書けません）", { column: a.column, hint: "@if 〜 @end で囲みます" });
           continue;
         }
         if (!(name in spec.params)) {
@@ -597,7 +590,7 @@ export function check(script: Script, context: CheckContext = {}): Diagnostic[] 
       }
       const type = spec.params[name]!.type;
       if (type.kind === "variable" && a.value.kind === "string" && a.value.value.split(".").some((p) => FORBIDDEN_PROPERTIES.has(p))) {
-        report("error", "forbidden-property", line, `${name}: ${a.value.value} は使えません（__proto__、constructor、prototype は変数の名前やキーに使えません）`, { column: a.column });
+        report("error", "forbidden-property", line, `${name}: ${a.value.value} はシステムで予約されている名前のため、変数名やキーには使えません`, { column: a.column });
         continue;
       }
       // プレイを終える命令の ending=true は、真偽の字面でなくエンディングの種類の true（種類の検査は endings.ts の checkEndings）
@@ -614,9 +607,15 @@ export function check(script: Script, context: CheckContext = {}): Diagnostic[] 
     for (const { a, name } of sameAsDefault) {
       // 名前なしの引数は、後ろに名前なしの引数が無いときだけ（外すと後ろの引数の読み方が変わる）
       if (a.key === null && args.some((b) => b.key === null && b.column > a.column)) continue;
+      // @layer-text の overwrite などが有効なときは、既定値と同じ値を書いても意味がある
+      const sig = spec.params[name]!.significantIf;
+      if (sig !== undefined) {
+        const value = given.get(sig)?.value;
+        if (value ? value.kind !== "bool" || value.value : spec.params[sig]?.default === "true") continue;
+      }
       const text = writtenArg(a);
       const fix: DiagnosticFix = { kind: "replace", find: ` ${text}`, with: "" };
-      report("info", "same-as-default", line, `@${spec.name} の ${name} は作品の既定値（commandDefaults）と同じ ${spec.params[name]!.default} です`, {
+      report("info", "same-as-default", line, `@${spec.name} の ${name} はプロジェクトの既定値（commandDefaults）と同じ ${spec.params[name]!.default} です`, {
         column: a.column,
         hint: `${text} を外します（既定値を替えたときに、この行も一緒に替わります）`,
         fix,
@@ -632,7 +631,7 @@ export function check(script: Script, context: CheckContext = {}): Diagnostic[] 
       const framed = Object.values(context.castEntries ?? {}).some((entry) =>
         Object.values(entry.appearances ?? {}).some((a) => Object.values(a.variants ?? {}).some((v) => Object.hasOwn(v.frame?.positions ?? {}, target.value.kind === "string" ? target.value.value : ""))));
       if (target.value.kind === "string" && !["left", "center", "right"].includes(target.value.value) && !framed && castNames && !castNames.has(target.value.value)) {
-        report("error", "chara-replace-unknown", line, `入れ替え先 ${target.value.value} はキャストにありません`, { column: target.column });
+        report("error", "chara-replace-unknown", line, `入れ替え先 ${target.value.value} はキャラクターに登録されていません`, { column: target.column });
       }
     }
     if (context.castEntries) checkSprite(spec, given, line, context.castEntries);
@@ -641,13 +640,13 @@ export function check(script: Script, context: CheckContext = {}): Diagnostic[] 
         // その行に足した形（値は命令の例の値か、…）
         const added = fixedLine([...asItems(args), { name, text: `${name}=${exampleValue(spec.example, spec, name)}` }]);
         const addedEn = fixedLine([...asItems(args), { name, text: `${name}=${exampleValue(spec.exampleEn ?? spec.example, spec, name)}` }]);
-        report("error", "missing-param", line, `@${spec.name} には ${name} が必要です`, { hint: `${name} を足します: ${added}`, hintEn: `Add ${name}: ${addedEn}` });
+        report("error", "missing-param", line, `@${spec.name} には ${name} が必要です`, { hint: `${name} を追加します: ${added}`, hintEn: `Add ${name}: ${addedEn}` });
       }
       if (p.requiredUnless && !given.has(name) && !p.requiredUnless.some((other) => given.has(other))) {
         const added = fixedLine([...asItems(args), { name, text: `${name}=${exampleValue(spec.example, spec, name)}` }]);
         const addedEn = fixedLine([...asItems(args), { name, text: `${name}=${exampleValue(spec.exampleEn ?? spec.example, spec, name)}` }]);
         const others = p.requiredUnless.join("、");
-        report("error", "missing-param", line, `@${spec.name} には ${name} か ${others} が必要です`, { hint: `${name} か ${others} を足します: ${added}`, hintEn: `Add ${name} or ${p.requiredUnless.join(", ")}: ${addedEn}` });
+        report("error", "missing-param", line, `@${spec.name} には ${name} か ${others} が必要です`, { hint: `${name} か ${others} を追加します: ${added}`, hintEn: `Add ${name} or ${p.requiredUnless.join(", ")}: ${addedEn}` });
       }
       if (p.redundantWith && given.has(name) && p.redundantWith.every((other) => given.has(other))) {
         report("error", "redundant-param", line, `${p.redundantWith.join(" と ")} を書いたときは ${name} は使われません`, {
@@ -720,7 +719,7 @@ export function check(script: Script, context: CheckContext = {}): Diagnostic[] 
       if (s.kind === "let") {
         const v = s.value;
         if (!has.has(s.name) && v.kind === "binary" && ["+", "-", "*", "/"].includes(v.op) && v.left.kind === "name" && v.left.name === s.name) {
-          report("warning", "uninitialized-variable", s.line, `ローカル変数 ${s.name} に値を入れる前に、前の値から計算しています（実行すると、値の無いまま計算する誤りになります）`, { hint: `前の行に @let ${s.name} = 0 を書きます` });
+          report("warning", "uninitialized-variable", s.line, `ローカル変数 ${s.name} に値を入れる前に、前の値から計算しています（実行すると、値の無いまま計算するエラーになります）`, { hint: `前の行に @let ${s.name} = 0 を書きます` });
         }
         has.add(s.name);
       } else if (s.kind === "if") {

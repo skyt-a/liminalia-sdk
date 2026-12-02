@@ -1,15 +1,13 @@
-import type { Plugin } from "vite";
+import { parseAst, type Plugin } from "vite";
 
-/** Rollup の ModuleInfo のうち、ここで使うもの。 */
+/** Rolldown の ModuleInfo のうち、ここで使うもの。 */
 interface ModuleInfo {
   isEntry: boolean;
-  isExternal: boolean;
-  importedIds: readonly string[];
-  ast: unknown;
+  /** 変換したあとの JS（外のモジュールと、まだ読んでいないものは null）。 */
+  code: string | null;
 }
 
-interface ChunkMeta {
-  getModuleIds(): IterableIterator<string>;
+interface ChunkingContext {
   getModuleInfo(id: string): ModuleInfo | null;
 }
 
@@ -17,42 +15,32 @@ interface ChunkMeta {
  * 書き出すエンジンの束の分け方。入口（index.html と、始めに await する遊ぶ側の main.ts）のほかの、入口から import でたどれるものを
  * 一つの束（engine/core-<鍵>.js と core-<鍵>.css）にまとめる。標準の命令の描画の部品（@liminalia/std の web/index.ts が import() で読むもの）は、
  * それぞれ別の束のまま残る。
- * まとめないと、Rollup は「入口が await している間に部品を読むと、部品が入口を待って止まる」のを避けるため、入口と部品が共に使うものを
- * 細かい束に分ける（数十のファイルになり、CSS も部品の数だけ分かれて並びが変わる）。入口のほかには始めに await するものが無いので、
- * 部品の束が core を読んでも止まらず、CSS は前と同じ一つのファイルに同じ並びで入る。
+ * まとめないと、Rolldown は入口と部品が共に使うものを細かい束に分ける（数十のファイルになり、CSS も部品の数だけ分かれて並びが変わる）。
+ * 入口のほかには始めに await するものが無いので、部品の束が core を読んでも止まらず、CSS は一つのファイルに同じ並びで入る。
+ * Rolldown の codeSplitting の組で書く。入口から import でたどれるもの（$initial）のうち、入口と、関数の外で await するものは組に選ばない。
+ * ただし core に入るものが import するものは、Rolldown が依存ごと core に入れる（作品のプラグインの "./web" が import する、await するモジュールなど。
+ * Rollup の manualChunks で書いていたときも同じ束に入っていた）。
  */
 export function engineChunks(): Plugin {
   return {
     name: "liminalia-engine-chunks",
     apply: "build",
-    config: () => ({ build: { rollupOptions: { output: { manualChunks: coreChunk() } } } }),
+    config: () => ({ build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name: coreChunk, tags: ["$initial"] }] } } } } }),
   };
 }
 
-function coreChunk(): (id: string, meta: ChunkMeta) => string | undefined {
-  let core: Set<string> | null = null;
-  return (id, meta) => {
-    core ??= coreModules(meta);
-    return core.has(id) ? "core" : undefined;
-  };
-}
-
-/** 入口から import でたどれるもの（入口と、始めに await するものを除く）。 */
-function coreModules(meta: ChunkMeta): Set<string> {
-  const out = new Set<string>();
-  const seen = new Set<string>();
-  const queue: string[] = [];
-  for (const id of meta.getModuleIds()) if (meta.getModuleInfo(id)?.isEntry) queue.push(id);
-  while (queue.length > 0) {
-    const id = queue.pop()!;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const info = meta.getModuleInfo(id);
-    if (!info || info.isExternal) continue;
-    if (!info.isEntry && !hasTopLevelAwait(info.ast)) out.add(id);
-    queue.push(...info.importedIds);
+/** core の束に入れるものなら "core"。 */
+function coreChunk(id: string, ctx: ChunkingContext): string | null {
+  const info = ctx.getModuleInfo(id);
+  if (!info || info.isEntry || info.code === null) return null;
+  let ast: unknown;
+  try {
+    ast = parseAst(info.code);
+  } catch {
+    // 読めなければ、await があるものとして core に入れない
+    return null;
   }
-  return out;
+  return hasTopLevelAwait(ast) ? null : "core";
 }
 
 /** 関数の外に await があるか（構文木。関数とクラスのメソッドの中は見ない）。構文木が無ければ、あるものとして core に入れない。 */

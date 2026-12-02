@@ -6,6 +6,13 @@ import type { JsonSchema } from "@liminalia/lang";
  * スマホ版の Service Worker はこのファイルを読めない（import.meta.url が file:///sw.js になる）ので、組み立てでは Schema を束ねた中身に
  * 読み替える（packages/studio-mobile/scripts/sw-options.ts）。
  */
+const cache = new Map<string, JsonSchema>();
+
 export function configSchema(name: "liminalia" | "cast" | "lang"): JsonSchema {
-  return JSON.parse(readFileSync(new URL(`../schemas/${name}.schema.json`, import.meta.url), "utf8")) as JsonSchema;
+  let schema = cache.get(name);
+  if (!schema) {
+    schema = JSON.parse(readFileSync(new URL(`../schemas/${name}.schema.json`, import.meta.url), "utf8")) as JsonSchema;
+    cache.set(name, schema);
+  }
+  return schema;
 }

@@ -21,7 +21,7 @@ const DEV_SERVER_ONLY = new Set(["packages/web/src/caster/server.ts", "packages/
 const SDK_NOT_IN_GAME = new Set(["packages/sdk/src/studio.ts", "packages/sdk/src/studio-server.ts", "packages/sdk/src/import.ts"]);
 
 /** 開発専用ページからだけ読むブラウザ側のファイル。書き出しの入口やゲーム本体からは読まない。 */
-const DEV_PAGE_ONLY = new Set<string>([]);
+const DEV_PAGE_ONLY = new Set(["packages/web/src/studio-model-thumbnail.ts"]);
 
 /** 値として読む import（import type は書き出しに残らないので除く）。 */
 const importsOf = (source: string, pkg: string) =>

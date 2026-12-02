@@ -55,8 +55,6 @@ export interface AssetRenameAfter {
   texts: readonly { where: string; text: string; source: AssetTextSource }[];
 }
 
-const sameUse = (a: AssetUse, b: AssetUse) => JSON.stringify(a) === JSON.stringify(b);
-
 /**
  * 素材の名前の変更で、書き換えられずに手で直す所（書き換えたあとの中身で探す）。台本の書き換えられなかった参照、
  * liminalia.json の ui・extra・items に残った参照、前の名前が文字として出てくる所（式に渡す文字、データ、訳、テンプレート、プラグインなど）の順。
@@ -65,7 +63,7 @@ export function assetRenameLeft(after: AssetRenameAfter, commands: Registry, kin
   const left: AssetUse[] = after.scriptLeft.map((l) => ({ in: "script", file: l.file, line: l.line }));
   const config = [...extraAssetReferences(after.config.extra as ExtraConfig | undefined), ...itemAssetReferences(after.config.items), ...uiAssetReferences(after.config.ui as UiConfig | undefined)];
   for (const r of config) if (r.folder === kind && moves.has(r.path)) left.push({ in: "config", where: r.where });
-  for (const use of leftAssetMentions(after, commands, kind, moves)) if (!left.some((l) => sameUse(l, use))) left.push(use);
+  addAssetMentions(left, after, commands, kind, moves);
   return left;
 }
 
@@ -73,18 +71,21 @@ export function assetRenameLeft(after: AssetRenameAfter, commands: Registry, kin
  * 名前を替えたあとにも、前の名前が文字として出てくる所（台本は行、ほかは作品のフォルダからのパスと行）。探す所は lim unused と同じ
  * （@liminalia/project の assetTextFiles）。名前が替わったものは前の名前（拡張子つきか拡張子なし）、フォルダだけを替えたものは前のパスで探す。
  */
-function leftAssetMentions(after: AssetRenameAfter, commands: Registry, kind: string, moves: ReadonlyMap<string, string>): AssetUse[] {
+function addAssetMentions(left: AssetUse[], after: AssetRenameAfter, commands: Registry, kind: string, moves: ReadonlyMap<string, string>): void {
   const names = new Set(after.scenarios.map((s) => s.file));
   // 台本の、素材を参照する行（このフォルダの参照は書き換え済みか left にある。ほかのフォルダの同じ名前の素材の行は挙げない）
   const macros = projectMacros(after.scenarios.map((s) => [s.file, s.script] as const));
   const refLines = new Map(after.scenarios.map((s) => [s.file, new Set(assetReferences(s.script, commands, macros).map((r) => r.line))]));
   // liminalia.json と cast.json は構文で書き換える（ほかの所に出てくる名前は、ほかのフォルダの同じ名前の素材のことが多いので挙げない）
   const texts = [...after.scenarios.map((s) => ({ where: s.file, text: s.text })), ...after.texts.filter((t) => !["scenario", "theme", "config", "cast"].includes(t.source))];
-  const out: AssetUse[] = [];
+  const seen = new Set(left.map((use) => JSON.stringify(use)));
   const add = (where: string, line: number) => {
     if (refLines.get(where)?.has(line)) return;
     const use: AssetUse = names.has(where) ? { in: "script", file: where, line } : { in: "text", where, line, scenario: false };
-    if (!out.some((u) => sameUse(u, use))) out.push(use);
+    const key = JSON.stringify(use);
+    if (seen.has(key)) return;
+    seen.add(key);
+    left.push(use);
   };
   const renamed = [...moves].filter(([a, b]) => posix.basename(a) !== posix.basename(b)).map(([a]) => ({ folder: kind, path: a }));
   for (const uses of assetTextUses(texts, renamed).values()) for (const u of uses) if (u.how === "name") add(u.where, u.line);
@@ -92,10 +93,20 @@ function leftAssetMentions(after: AssetRenameAfter, commands: Registry, kind: st
   if (moved.length > 0) {
     for (const t of texts) {
       const text = nfc(t.text);
-      for (const old of moved) for (let i = text.indexOf(old); i >= 0; i = text.indexOf(old, i + 1)) add(t.where, text.slice(0, i).split("\n").length);
+      for (const old of moved) {
+        if (!old) continue;
+        let line = 1;
+        let newline = text.indexOf("\n");
+        for (let i = text.indexOf(old); i >= 0; i = text.indexOf(old, i + 1)) {
+          while (newline >= 0 && newline < i) {
+            line++;
+            newline = text.indexOf("\n", newline + 1);
+          }
+          add(t.where, line);
+        }
+      }
     }
   }
-  return out;
 }
 
 /** 手で直す所の場所の書き方（lim rename asset の出力と、VS Code の知らせ）。 */

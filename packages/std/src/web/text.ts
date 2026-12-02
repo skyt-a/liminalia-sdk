@@ -1,5 +1,5 @@
 import * as T from "../commands/text.ts";
-import type { StageState, Value } from "@liminalia/runtime";
+import { argWritten, type StageState, type Value } from "@liminalia/runtime";
 import { transitionKeyframes, type Renderer, type RenderContext, type Restorer } from "@liminalia/web";
 import * as S from "../commands/image.ts";
 import { fadeIn, imageLayer, layerItems, registerLayerItem } from "./image.ts";
@@ -57,10 +57,11 @@ async function layerText(ctx: RenderContext, a: Args, wait: boolean): Promise<vo
     if (existing.length > 0) {
       for (const el of existing) {
         el.textContent = item.text;
-        if (num(a.x)) el.style.left = `${num(a.x)}px`;
-        if (num(a.y)) el.style.top = `${num(a.y)}px`;
-        if (typeof a.color === "string" && a.color !== "#ffffff") el.style.color = a.color;
-        if (num(a.size, 26) !== 26) el.style.fontSize = `${num(a.size)}px`;
+        // 台本に書いた値だけ書き換える（既定値で埋まったものは動かさない）
+        if (argWritten(a, "x")) el.style.left = `${num(a.x)}px`;
+        if (argWritten(a, "y")) el.style.top = `${num(a.y)}px`;
+        if (argWritten(a, "color")) el.style.color = item.color;
+        if (argWritten(a, "size")) el.style.fontSize = `${num(a.size, 26)}px`;
       }
       return;
     }

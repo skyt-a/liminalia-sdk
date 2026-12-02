@@ -36,6 +36,26 @@ describe("素材の先読み", () => {
     ]);
   });
 
+  it("地の文を越えて話者順にボイスを8件先読みし、ジャンプで戻ったときは現在の設定で番号を決める", async () => {
+    const source = [
+      '@voice-auto ユイ pattern="y{n}.ogg"', '@voice-auto レン pattern="r{n}.ogg" next=5',
+      "# again", "先読み", ...Array(45).fill("地の文"), ...Array(5).fill('レン「一」\nユイ「二」'),
+      "@if !game.done", "@set game.done = true", "@voice-auto-off レン", "@jump #again", "@end",
+    ].join("\n");
+    const host = new HeadlessHost({ loadSource: async () => source });
+    const pages: string[][] = [];
+    const runtime = new Runtime(Object.assign(host, {
+      prefetch(items: PrefetchItem[]) {
+        if (runtime.at?.line === 4) pages.push(items.flatMap((item) => item.kind === "asset" && item.folder === "voice" ? [item.path] : []));
+      },
+    }), { speakers: ["ユイ", "レン"] });
+    await runtime.start("a");
+    expect(pages).toEqual([
+      ["r5.ogg", "y1.ogg", "r6.ogg", "y2.ogg", "r7.ogg", "y3.ogg", "r8.ogg", "y4.ogg"],
+      ["y6.ogg", "y7.ogg", "y8.ogg", "y9.ogg", "y10.ogg"],
+    ]);
+  });
+
   it("見る範囲は limit 個の命令まで", () => {
     const unit = unitOf(["一", "@bg a.jpg", "二", "@bg b.jpg"].join("\n"));
     expect(collectPrefetch(unit, 0, registry, 2)).toEqual([{ kind: "asset", folder: "bgimage", path: "a.jpg" }]);

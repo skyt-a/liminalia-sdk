@@ -1,6 +1,6 @@
-import { truthy, type Args, type CommandContext, type PickOutcome, type Value } from "@liminalia/runtime";
-import { t, type CommandDefinition } from "@liminalia/plugin-host";
-import { exprEvaluator, INVESTIGATION_FILE, sceneTarget, type InvestigationRect } from "./investigate.ts";
+import { truthy, type Value } from "@liminalia/runtime";
+import { nativeInteraction, t, type CommandDefinition } from "@liminalia/plugin-host";
+import { INVESTIGATION_FILE, sceneTarget, type InvestigationRect } from "./investigate.ts";
 
 /**
  * 地図で行き先を選ぶ（@map-choice）。地図（背景）の上の地点を押すと説明の欄に名前、絵、説明を出し、「ここに決める」で選ぶ
@@ -66,37 +66,11 @@ export function mapState(map: ChoiceMap, evaluate: ((src: string) => Value) | nu
 /** 地点の飛び先（無ければ null）。 */
 export const mapTarget = (map: ChoiceMap, spot: MapSpot): string | null => (spot.target ? sceneTarget(map, spot.target) : null);
 
-/** 起こりうる結果の一覧（ctx.pick と地図の矢印）。先頭は画面なしの既定の選び方（押せる地点の最初）。 */
-export function mapOutcomes(map: ChoiceMap, visible: readonly MapSpot[], locked: readonly string[]): PickOutcome<string>[] {
-  return visible.filter((s) => !locked.includes(s.id)).map((s) => ({ label: s.label, target: mapTarget(map, s), value: s.id }));
-}
+export const mapSelection = (id: string): string => JSON.stringify(["select", id]);
 
-async function runMapChoice(args: Args, ctx: CommandContext): Promise<void> {
-  const id = String(args.id ?? "");
-  const map = readMap(await ctx.data(INVESTIGATION_FILE), id);
-  if (!map) {
-    ctx.runtime.report("error", "unknown-map", `地図 ${id} が data/${INVESTIGATION_FILE} の maps にありません`);
-    return;
-  }
-  const { visible, locked } = mapState(map, exprEvaluator(ctx));
-  const outcomes = mapOutcomes(map, visible, locked);
-  if (outcomes.length === 0) {
-    ctx.runtime.report("warning", "empty-map", `地図 ${id} に選べる地点がありません（次の行へ進みます）`);
-    return;
-  }
-  ctx.resumeHere();
-  const returned = await ctx.present({ ...args, id, visible: visible.map((s) => s.id), locked }, true);
-  if (ctx.signal.aborted) return;
-  const answer = typeof returned === "string" && outcomes.some((o) => o.value === returned) ? returned : null;
-  const chosen = await ctx.pick(outcomes, answer);
-  if (chosen === null || chosen === undefined) return;
-  const spot = visible.find((s) => s.id === chosen)!;
-  if (typeof args.result === "string" && args.result !== "") ctx.runtime.setVariable(args.result, spot.id);
-  const target = mapTarget(map, spot);
-  if (target) await ctx.runtime.jump(target);
-}
+const loadMap = () => import("./map-interaction.ts");
 
-const mapChoice: CommandDefinition = {
+const mapChoice = nativeInteraction({
   name: "map-choice",
   summary:
     "地図で行き先を選ばせる。地点を押すと説明の欄に名前、絵、説明を出し、「ここに決める」で選ぶ。選んだ地点の id を result の変数に入れ、地点の飛び先へ飛ぶ（無ければ次の行へ）。地図は data/investigation.json の maps",
@@ -109,7 +83,8 @@ const mapChoice: CommandDefinition = {
   waits: true,
   category: "flow",
   keywords: ["地図", "行き先", "移動", "選ぶ", "マップ", "map"],
-  run: runMapChoice,
+  run: async (args, ctx) => (await loadMap()).runMapChoice(args, ctx),
+  autoplay: () => undefined,
   targets: (args, data) => {
     const map = readMap(data(INVESTIGATION_FILE), args.id ?? "");
     if (!map) return { targets: [] };
@@ -117,6 +92,6 @@ const mapChoice: CommandDefinition = {
     // どの地点にも飛び先があれば、かならずどこかへ飛ぶ
     return { targets: [...new Set(targets)], leaves: map.spots.length > 0 && map.spots.every((s) => isRecord(s) && !!s.target) };
   },
-};
+}, { id: "std.map-choice", load: async () => (await loadMap()).mapContract });
 
 export const COMMANDS: CommandDefinition[] = [mapChoice];

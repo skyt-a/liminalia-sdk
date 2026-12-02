@@ -113,7 +113,7 @@ export function parseScenarioTests(source: string, file: string, options: { entr
       case "set": {
         const s = /^(\S+?)\s*=\s*(.+)$/.exec(rest);
         if (!s || !isVariablePath(s[1]!)) {
-          bad(line, "set は `set 変数 = 式` の形で書きます（変数は game.・system.・temp.）", "set game.trust = 2");
+          bad(line, "set は `set 変数 = 式` の形で書きます（変数は game.、system.、temp.）", "set game.trust = 2");
           break;
         }
         const value = expr(s[2]!, line);
@@ -175,7 +175,7 @@ export function parseScenarioTests(source: string, file: string, options: { entr
     const ending = /^ending\s+(.+)$/.exec(text);
     if (ending) return { ...base, kind: "ending", name: unquote(ending[1]!.trim()) };
     if (text === "") {
-      bad(line, "expect には確かめることを書きます", "expect game.trust == 2");
+      bad(line, "expect には確認することを書きます", "expect game.trust == 2");
       return null;
     }
     const e = expr(text, line);

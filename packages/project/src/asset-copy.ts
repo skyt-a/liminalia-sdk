@@ -138,8 +138,8 @@ export function assetCopySummary(r: AssetCopyResult, language: "ja" | "en" = "ja
   const parts = [`素材 ${r.copied.length} 件をコピーしました（${mb} MB）`];
   if (r.same > 0) parts.push(`同じものがあった ${r.same} 件`);
   if (r.kept.length > 0) parts.push(`中身の違うものがあったので上書きしなかった ${r.kept.length} 件`);
-  if (r.missing.length > 0) parts.push(`取り込み元に無かった ${r.missing.length} 件`);
-  if (r.outside.length > 0) parts.push(`取り込み元のフォルダの外を指していた ${r.outside.length} 件`);
+  if (r.missing.length > 0) parts.push(`インポート元に見つからなかった ${r.missing.length} 件`);
+  if (r.outside.length > 0) parts.push(`インポート元のフォルダ外を指していた ${r.outside.length} 件`);
   return parts.join("、");
 }
 
@@ -156,8 +156,8 @@ export function assetCopyReport(r: AssetCopyResult, names: readonly { name: stri
     for (const n of names.slice(0, 500)) lines.push(`| ${n.name.replace(/\|/g, "\\|")} | ${n.to.replace(/\|/g, "\\|")} |`);
     if (names.length > 500) lines.push(`| ほか ${names.length - 500} 件 | |`);
   }
-  list("上書きしなかった素材（作品の素材を残しました）", r.kept);
-  list("取り込み元に無かった素材", r.missing);
-  list("取り込み元のフォルダの外を指していた素材（読んでいません）", r.outside);
+  list("上書きしなかった素材（プロジェクトの素材を残しました）", r.kept);
+  list("インポート元に見つからなかった素材", r.missing);
+  list("インポート元のフォルダ外を指していた素材（読み込んでいません）", r.outside);
   return `${lines.join("\n")}\n`;
 }

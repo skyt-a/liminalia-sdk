@@ -78,14 +78,14 @@ describe("lim new", { timeout: 60_000 }, () => {
     expect(lim(["new", "my game"], work).out).toContain('lim dev "my game"');
   });
 
-  it("作ったあとの案内の一行目に、制作画面（lim studio と制作アプリ）を出す", () => {
+  it("作ったあとの案内の一行目にテストプレイ（lim dev）を出し、制作アプリも案内する", () => {
     const r = lim(["new", "first-story"], work);
     expect(r.code).toBe(0);
     const steps = r.out.split("\n").filter((l) => l.startsWith("  "));
-    expect(steps[0]).toContain("Studio:");
-    expect(steps[0]).toContain("lim studio first-story");
+    expect(steps[0]).toContain("lim dev first-story");
     expect(r.out).toContain("Liminalia Studio");
-    expect(r.out).toContain("lim dev first-story");
+    expect(r.out).toContain("first-story");
+    expect(r.out).not.toContain("lim studio");
   });
 
   it("空のフォルダには作れる", () => {

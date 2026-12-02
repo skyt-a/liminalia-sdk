@@ -61,6 +61,12 @@ export interface ParamSpec {
   /** 必ず書く。ただし、ここに挙げた引数のどれかを書けば要らない（@bg の image と color のように、どちらか一つを書くもの）。 */
   requiredUnless?: readonly string[];
   /**
+   * この名前の真偽値の引数が有効なら、書いた値は既定値と同じでも意味がある。省略時は作品の既定値も見る。
+   * 「書いたかどうか」で動きが変わる命令の引数に付ける（@layer-text の overwrite がある行の x=0 など）。
+   * 既定値と同じ値を外す診断（same-as-default）と、書き戻しの比較（既定値と同じ引数を省く commandKey）の両方が対象にしない。
+   */
+  significantIf?: string;
+  /**
    * default を作品の設定（liminalia.json の commandDefaults）で決めたなら true。standardDefault はそのときの、コマンドの仕様の既定値
    * （無ければ書かない）。applyCommandDefaults が付ける。
    */
@@ -148,6 +154,7 @@ export const CORE_COMMANDS: readonly CommandSpec[] = withEnglish<CommandSpec>([
       "hide-window": flag("true なら、切り替えている time の間はメッセージウィンドウを非表示にし、次の本文を表示するときに再表示する。省けば表示したままで、一枚絵の差分を替えるときもメッセージウィンドウは残る", false),
       "keep-text": flag("true なら、クリックでページを送ってすぐこの行に来たとき、前のページの名前と本文を消さずに次の本文まで残す（一枚絵の差分を替える間も台詞を見せておく）。前の行で消えていれば戻らない。liminalia.json の ui.message.keepText で作品全体を以前の動きに戻せる", false),
       alt: { type: { kind: "string", translate: "text" }, doc: "絵の説明。画面には出さず、次の本文と一緒にスクリーンリーダーとテキスト読み上げに渡す" },
+      grade: { type: { kind: "string", suggest: ["morning", "dusk", "night", "none"] }, doc: "背景画像に掛ける色調。morning、dusk、night、none、または ui.backgroundGrades の名前" },
       tone: { type: { kind: "string", suggest: [...Object.keys(BUILTIN_TONES), "none"], tone: true }, doc: "この背景が出ている間、立ち絵に掛ける色調（@tone と同じ名前。none は掛けない）。省くと liminalia.json の ui.backgroundTones のもの。@tone で色調を決めた立ち絵は @tone の色調のまま" },
       ...RULE_PARAMS,
       skip: SKIP_PARAM,
@@ -340,12 +347,23 @@ export const CORE_COMMANDS: readonly CommandSpec[] = withEnglish<CommandSpec>([
     example: "@stop-bgm time=600ms",
   },
   {
+    name: "audio-mix",
+    summary: "場面の音量とローパスをまとめて切り替える",
+    positional: ["name"],
+    params: {
+      name: { type: { kind: "string" }, required: true, doc: "ui.sound.mixes の名前。none で解除" },
+      time: duration("音量の切り替え時間", "0ms"),
+    },
+    example: "@audio-mix indoors time=800ms",
+  },
+  {
     name: "se",
     summary: "効果音を鳴らす",
     positional: ["file"],
     params: {
       file: { type: { kind: "asset", folder: "sound" }, required: true, doc: "音声ファイル" },
       channel: { type: { kind: "int", min: 0 }, default: "0", doc: "再生チャンネル。同じチャンネルの音は上書きされる" },
+      bus: { type: { kind: "enum", values: ["se", "ambience"] }, doc: "音量の系統。ambience は環境音" },
       volume,
       time: duration("フェードインにかける時間", "0ms"),
       loop: flag("繰り返す", false),

@@ -126,12 +126,12 @@ export const SCREEN_CATALOG: readonly ScreenCatalogEntry[] = [
     parts: [part(".lm-gate", "クリックで開始の面", "Click-to-start layer", [])],
     without: {
       theme: { ja: "音を鳴らせるようにするための一回目の押しを受ける黒い面で、作品の値を読む前に出す", en: "A black layer that takes the first press so sound can play; it shows before the game's values are read" },
-      replace: { ja: "同じ理由で差し替えない。起動の演出は splash で差し替える", en: "Not replaceable for the same reason; replace the opening sequence with splash" },
+      replace: { ja: "同じ理由で差し替えない。起動ロゴと注意書きは splash で差し替える", en: "Not replaceable for the same reason; replace the opening sequence with splash" },
     },
   },
   {
     id: "splash",
-    name: { ja: "起動の演出", en: "Opening sequence" },
+    name: { ja: "起動ロゴと注意書き", en: "Startup logos and notice" },
     owner: "web",
     texts: [],
     theme: ["splash"],
@@ -140,7 +140,7 @@ export const SCREEN_CATALOG: readonly ScreenCatalogEntry[] = [
     replace: ["splash", "endSplash"],
     parts: [
       part(".lm-splash-logo-image", "ロゴ", "Logo", [v("splash.logos")]),
-      part(".lm-splash-screen", "起動の演出の画面", "Splash screen", [v("splash.notice.background"), v("splash.notice.color")]),
+      part(".lm-splash-screen", "起動ロゴと注意書きの画面", "Splash screen", [v("splash.notice.background"), v("splash.notice.color")]),
     ],
     without: { texts: { ja: "文はすべて ui.splash に作品が書く", en: "All text is written by the game in ui.splash" } },
   },
@@ -329,7 +329,7 @@ export const SCREEN_CATALOG: readonly ScreenCatalogEntry[] = [
   },
   {
     id: "backlog",
-    name: { ja: "バックログ", en: "Backlog" },
+    name: { ja: "バックログ", en: "Log" },
     owner: "web",
     texts: ["backlog.*"],
     theme: ["system", "backlog", "backlogChoices"],
@@ -367,7 +367,7 @@ export const SCREEN_CATALOG: readonly ScreenCatalogEntry[] = [
   },
   {
     id: "ending",
-    name: { ja: "結末の名前", en: "Ending name" },
+    name: { ja: "エンディング画面", en: "Ending screen" },
     owner: "web",
     texts: ["ending.*"],
     theme: ["ending", "system.titleBg", "system.fg", "system.accent"],
@@ -614,7 +614,7 @@ export const SCREEN_CATALOG: readonly ScreenCatalogEntry[] = [
   },
   {
     id: "chapter",
-    name: { ja: "章の扉と章末（@chapter-card、@chapter-end）", en: "Chapter card and chapter end (@chapter-card, @chapter-end)" },
+    name: { ja: "章タイトル画面（@chapter-card、@chapter-end）", en: "Chapter title screen (@chapter-card, @chapter-end)" },
     owner: "std",
     texts: ["chapter.*"],
     theme: ["chapter", "system.titleBg", "system.fg", "system.accent"],

@@ -19,17 +19,21 @@ function lockOf(ws: StudioWorkspace): VoiceLock | null {
   }
 }
 
-function rows(ws: StudioWorkspace): { rows: VoiceScriptRow[]; hashes: Record<string, string> } {
-  const files = [...ws.files()].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+export type ParsedScriptsInput = readonly (readonly [string, ReturnType<StudioWorkspace["script"]>])[];
+
+function rows(ws: StudioWorkspace, parsed?: ParsedScriptsInput, lock?: VoiceLock | null): { rows: VoiceScriptRow[]; hashes: Record<string, string>; scripts: Map<string, ReturnType<StudioWorkspace["script"]>["script"]> } {
+  const ordered = parsed ? [...parsed].sort((a, b) => a[0].localeCompare(b[0], "en", { numeric: true })) : [...ws.files()].sort((a, b) => a.localeCompare(b, "en", { numeric: true })).map((file) => [file, ws.script(file)] as const);
   const scripts = new Map<string, { script: ReturnType<StudioWorkspace["script"]>["script"]; text: string }>();
+  const scriptOnly = new Map<string, ReturnType<StudioWorkspace["script"]>["script"]>();
   const hashes: Record<string, string> = {};
-  for (const file of files) {
-    const { script, text, hash } = ws.script(file);
-    scripts.set(file, { script, text });
-    hashes[file] = hash;
+  for (const [file, s] of ordered) {
+    scripts.set(file, { script: s.script, text: s.text });
+    scriptOnly.set(file, s.script);
+    hashes[file] = s.hash;
   }
+  const resolvedLock = lock === undefined ? lockOf(ws) : lock;
   // 演技のメモの行は lim voice-script と同じ（liminalia.json の voiceScript.notes）
-  return { rows: voiceScriptRows(scripts, lockOf(ws), { notes: ws.project.config.voiceScript?.notes, entry: ws.project.config.entry }), hashes };
+  return { rows: voiceScriptRows(scripts, resolvedLock, { notes: ws.project.config.voiceScript?.notes, entry: ws.project.config.entry }), hashes, scripts: scriptOnly };
 }
 
 /** GET /voices。 */
@@ -80,13 +84,14 @@ function patternRegex(pattern: string): RegExp {
  * @voice-auto で鳴らすボイスの使用箇所。@voice-auto の型のファイルは assetReferences に載らないので、足さないと「使われていない」に見える。
  * 番号が固定された台詞はその行。番号の固定がまだ無いときは鳴らす順で番号が決まるので、型に当たるファイルをすべて @voice-auto の行で使うものとする。
  */
-export function autoVoiceUses(ws: StudioWorkspace): { folder: string; path: string; use: AssetUse }[] {
+export function autoVoiceUses(ws: StudioWorkspace, parsed?: ParsedScriptsInput): { folder: string; path: string; use: AssetUse }[] {
   const out: { folder: string; path: string; use: AssetUse }[] = [];
-  for (const r of rows(ws).rows) if (r.how === "auto") out.push({ folder: r.folder, path: r.voice, use: { in: "script", file: r.file, line: r.line } });
-  if (lockOf(ws)) return out;
+  const lock = lockOf(ws);
+  const computed = rows(ws, parsed, lock);
+  for (const r of computed.rows) if (r.how === "auto") out.push({ folder: r.folder, path: r.voice, use: { in: "script", file: r.file, line: r.line } });
+  if (lock) return out;
   const assets = ws.assets();
-  const scripts = new Map(ws.files().map((file) => [file, ws.script(file).script]));
-  for (const list of voiceAutoSettings(scripts).values()) {
+  for (const list of voiceAutoSettings(computed.scripts).values()) {
     for (const s of list) {
       const re = patternRegex(s.pattern);
       for (const path of assets[s.folder] ?? []) if (re.test(path)) out.push({ folder: s.folder, path, use: { in: "script", file: s.file, line: s.line } });

@@ -1,6 +1,6 @@
 import { parseExpr, type DataDeclaration } from "@liminalia/lang";
-import { EvalError, truthy, type Args, type CommandContext, type PickOutcome, type Value } from "@liminalia/runtime";
-import { d, t, type CommandDefinition } from "@liminalia/plugin-host";
+import { EvalError, truthy, type CommandContext, type PickOutcome, type Value } from "@liminalia/runtime";
+import { d, nativeInteraction, t, type CommandDefinition } from "@liminalia/plugin-host";
 
 /**
  * 調べる場所（@investigate）。背景の上に矩形の場所を置いて選ばせ、選んだ場所の場面を呼び出す。
@@ -220,20 +220,6 @@ export function readInvestigation(data: unknown, id: string): Investigation | nu
   return place as unknown as Investigation;
 }
 
-/** 調べた印（場所の id → true）。 */
-export function examinedOf(game: Scope, id: string): Scope {
-  const all = isRecord(game[INVESTIGATION_KEY]) ? (game[INVESTIGATION_KEY] as Scope) : (game[INVESTIGATION_KEY] = {});
-  return isRecord(all[id]) ? (all[id] as Scope) : (all[id] = {});
-}
-
-/** 調べる場所の今の様子（最後の視点・入った視点・扉の題を出したか）。 */
-export function placeStateOf(game: Scope, id: string): { view?: string; opened?: boolean; entered: Scope } {
-  const all = isRecord(game[INVESTIGATION_STATE_KEY]) ? (game[INVESTIGATION_STATE_KEY] as Scope) : (game[INVESTIGATION_STATE_KEY] = {});
-  const s = isRecord(all[id]) ? (all[id] as Scope) : (all[id] = {});
-  if (!isRecord(s.entered)) s.entered = {};
-  return s as unknown as { view?: string; opened?: boolean; entered: Scope };
-}
-
 /** 飛び先を `ファイル#ラベル` にする（`#ラベル` は file のラベル）。 */
 export function sceneTarget(place: { file?: string }, target: string): string {
   return target.startsWith("#") && place.file ? `${place.file}${target}` : target;
@@ -302,16 +288,11 @@ export function incompleteTarget(place: Investigation, view: string): string | n
   return end ? sceneTarget(place, end) : null;
 }
 
-/** 描画側が返す答え。enter は札で初めてその視点へ切り替えた。 */
-export type InvestigationAnswer = { action: "spot"; view: string; spot: string } | { action: "finish"; view: string } | { action: "enter"; view: string };
-
-function parseAnswer(v: Value | void, place: Investigation, visible: Map<string, InvestigationSpot[]>, complete: boolean, entered: Scope): InvestigationAnswer | null {
-  if (!isRecord(v) || typeof v.view !== "string" || !visible.has(v.view)) return null;
-  if (v.action === "finish") return complete || incompleteTarget(place, v.view) !== null ? { action: "finish", view: v.view } : null;
-  if (v.action === "enter") return place.views.find((x) => x.id === v.view)?.enter && entered[v.view] !== true ? { action: "enter", view: v.view } : null;
-  if (v.action === "spot" && typeof v.spot === "string" && visible.get(v.view)!.some((s) => s.id === v.spot)) return { action: "spot", view: v.view, spot: v.spot };
-  return null;
-}
+/** 操作画面から返すイベント。 */
+export type InvestigationAnswer =
+  | { action: "spot"; view: string; spot: string }
+  | { action: "finish" | "enter" | "view"; view: string }
+  | { action: "reveal" | "dismiss" };
 
 /** 場所を調べたときに呼ぶ場面（二度目からは again があればそれ）。 */
 export function spotTarget(place: Investigation, spot: InvestigationSpot, examined: boolean): string {
@@ -342,93 +323,9 @@ export function investigationOutcomes(place: Investigation, view: string, visibl
   return out;
 }
 
-/** 調べる場所を終える（今の様子を消す）。 */
-function closePlace(game: Scope, id: string): void {
-  const all = game[INVESTIGATION_STATE_KEY];
-  if (isRecord(all) && isRecord(all[id])) {
-    const s = all[id] as Scope;
-    delete s.view;
-    delete s.opened;
-  }
-}
+const loadInvestigation = () => import("./investigate-interaction.ts");
 
-/** 完了の飛び先へ（無ければ次の行へ）。 */
-async function finish(place: Investigation, id: string, ctx: CommandContext): Promise<void> {
-  closePlace(ctx.state.game, id);
-  if (place.done) await ctx.runtime.jump(sceneTarget(place, place.done));
-}
-
-async function runInvestigate(args: Args, ctx: CommandContext): Promise<void> {
-  const id = String(args.id ?? "");
-  const place = readInvestigation(await ctx.data(INVESTIGATION_FILE), id);
-  if (!place || place.views.length === 0) {
-    ctx.runtime.report("error", "unknown-investigation", `調べる場所 ${id} が data/${INVESTIGATION_FILE} にありません`);
-    return;
-  }
-  const evaluate = exprEvaluator(ctx);
-  const game = ctx.state.game;
-  const examined = examinedOf(game, id);
-  const state = placeStateOf(game, id);
-  const { visible, complete } = investigationState(place, examined, evaluate);
-  if (complete && place.finish !== "button") return finish(place, id, ctx);
-  // 途中のセーブから戻ったら、そのときの視点から。場面から戻ったら、最後に見ていた視点から
-  const extra = ctx.state.stage.extra;
-  const saved = isRecord(extra["std.investigation"]) && extra["std.investigation"].id === id ? (extra["std.investigation"] as Scope) : null;
-  const requested = typeof saved?.view === "string" ? saved.view : typeof state.view === "string" ? state.view : typeof args.view === "string" ? args.view : "";
-  const view = place.views.some((v) => v.id === requested) ? requested : place.views[0]!.id;
-  // 扉の題は、初めて入ったときだけ（途中のセーブから戻ったとき・場面から戻ったときは出さない）
-  const opening = !state.opened && !saved && args.opening !== false ? (place.opening ?? "") : "";
-  state.opened = true;
-  state.view = view;
-  ctx.resumeHere();
-  extra["std.investigation"] = { id, view };
-  const entered = state.entered;
-  const returned = await ctx.present(
-    {
-      ...args,
-      id,
-      view,
-      complete,
-      examined: Object.keys(examined).filter((k) => examined[k] === true),
-      visible: Object.fromEntries([...visible].map(([k, v]) => [k, v.map((s) => s.id)])),
-      entered: Object.keys(entered).filter((k) => entered[k] === true),
-      ...(opening ? { openingTitle: opening } : {}),
-    },
-    true,
-  );
-  delete extra["std.investigation"];
-  if (ctx.signal.aborted) return;
-  const answer = await ctx.pick(investigationOutcomes(place, view, visible, examined, complete, entered), parseAnswer(returned, place, visible, complete, entered));
-  if (!answer) return;
-  const shownView = place.views.find((v) => v.id === answer.view)!;
-  // 画面を閉じたあとも、その視点の背景を見せておく（場面の本文はこの背景の上で読む）
-  ctx.state.stage.background = shownView.background;
-  delete ctx.state.stage.backgroundColor;
-  ctx.runtime.unlockCgImage("bgimage", shownView.background);
-  state.view = shownView.id;
-  if (answer.action === "finish") {
-    if (complete) return finish(place, id, ctx);
-    const end = incompleteTarget(place, answer.view);
-    closePlace(game, id);
-    if (end) await ctx.runtime.jump(end);
-    return;
-  }
-  if (answer.action === "enter") {
-    entered[shownView.id] = true;
-    if (shownView.enterFlag) ctx.runtime.setVariable(shownView.enterFlag.includes(".") ? shownView.enterFlag : `game.${shownView.enterFlag}`, true);
-    await ctx.runtime.callScene(sceneTarget(place, shownView.enter!), true);
-    return;
-  }
-  const spot = shownView.spots.find((s) => s.id === answer.spot)!;
-  const before = examined[spot.id] === true;
-  examined[spot.id] = true;
-  if (spot.flag) ctx.runtime.setVariable(spot.flag.includes(".") ? spot.flag : `game.${spot.flag}`, true);
-  // 呼ぶ場面の中で、初めて調べたかを分けられる
-  ctx.runtime.setVariable(FIRST_VISIT, !before);
-  await ctx.runtime.callScene(spotTarget(place, spot, before), true);
-}
-
-const investigate: CommandDefinition = {
+const investigate = nativeInteraction({
   name: "investigate",
   summary:
     "調べる場所。背景の上の場所を選ばせ、その場面を呼ぶ（場面は次のラベルで @return なしに戻る）。必須の場所を調べ終えたら done へ進む。視点の顔の札、初めて入る視点の場面、二度目からの場面（temp.first_visit）、調べ足りないまま終える飛び先も書ける。場所は data/investigation.json",
@@ -442,8 +339,8 @@ const investigate: CommandDefinition = {
   waits: true,
   category: "flow",
   keywords: ["調べる", "探索", "クリック", "ポイント", "現場", "investigate"],
-  run: runInvestigate,
-  // 自動確認では画面を出さず、場所の一覧を選択肢にして選ぶ（ctx.pick。調べていない必須の場所が先）
+  run: async (args, ctx) => (await loadInvestigation()).runInvestigate(args, ctx),
+  // 自動確認では描画を省き、同じイベント一覧から選ぶ。
   autoplay: () => undefined,
   targets: (args, data) => {
     const place = readInvestigation(data(INVESTIGATION_FILE), args.id ?? "");
@@ -462,7 +359,7 @@ const investigate: CommandDefinition = {
     // 完了の飛び先があれば、調べ終えても調べ足りないまま終えても必ずどこかへ飛ぶ（incomplete・視点の end だけでは、調べ終えたあと次の行へ進みうる）
     return { targets: [...targets], leaves: !!place.done };
   },
-};
+}, { id: "std.investigation", load: async () => (await loadInvestigation()).investigationContract });
 
 const investigateReset: CommandDefinition = {
   name: "investigate-reset",
@@ -474,13 +371,7 @@ const investigateReset: CommandDefinition = {
   example: "@investigate-reset room",
   category: "flow",
   keywords: ["調べる", "やり直す"],
-  async run(args, ctx) {
-    const id = String(args.id ?? "");
-    for (const key of [INVESTIGATION_KEY, INVESTIGATION_STATE_KEY]) {
-      const all = ctx.state.game[key];
-      if (isRecord(all)) delete (all as Scope)[id];
-    }
-  },
+  async run(args, ctx) { (await loadInvestigation()).resetInvestigation(args, ctx); },
 };
 
 export const COMMANDS: CommandDefinition[] = [investigate, investigateReset];

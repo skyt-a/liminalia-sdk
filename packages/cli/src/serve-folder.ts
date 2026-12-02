@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { open, realpath } from "node:fs/promises";
+import { open, realpath, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -43,6 +43,11 @@ async function sendFile(root: string, req: IncomingMessage, res: ServerResponse)
     res.writeHead(400).end();
     return;
   }
+  return sendFolderFile(root, pathname, req, res);
+}
+
+/** 選んだフォルダ内の通常ファイルを返す。呼び出し側で接続先、HTTP メソッド、公開するパスを確かめる。root は実体の絶対パス。 */
+export async function sendFolderFile(root: string, pathname: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const requested = join(root, pathname.endsWith("/") ? `${pathname}index.html` : pathname);
   // 消えたファイルや壊れたリンクは 404 にする。
   const file = inside(root, requested) ? await realpath(requested).catch(() => null) : null;
@@ -58,7 +63,11 @@ async function sendFile(root: string, req: IncomingMessage, res: ServerResponse)
   }
   try {
     const info = await handle.stat();
-    if (!info.isFile()) {
+    // 確認したパスを開く間に親フォルダが置き換わっても、外のファイルは返さない。
+    const actual = await realpath(requested).catch(() => null);
+    // この間に消えた場合も同じ 404 にする。
+    const current = actual && inside(root, actual) ? await stat(actual).catch(() => null) : null;
+    if (!info.isFile() || !current || current.dev !== info.dev || current.ino !== info.ino) {
       res.writeHead(404).end();
       return;
     }

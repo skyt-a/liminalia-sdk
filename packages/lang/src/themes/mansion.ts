@@ -4,7 +4,7 @@ const GOLD = "#c9a45c";
 const WINE = "#2a0d13";
 
 /** 飾り枠。二重の金線の四隅に小さな菱形を置く。角を伸ばさないよう切り分けて使う。 */
-const frame = (size: number, fill: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+const frame = /* @__NO_SIDE_EFFECTS__ */ (size: number, fill: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
 <rect x="1.5" y="1.5" width="${size - 3}" height="${size - 3}" fill="${fill}" stroke="${GOLD}" stroke-width="2"/>
 <rect x="6.5" y="6.5" width="${size - 13}" height="${size - 13}" fill="none" stroke="${GOLD}" stroke-opacity="0.45"/>
 ${[
@@ -19,7 +19,7 @@ ${[
 `;
 
 /** 小さなボタンと名前の札の枠。文字にかからないよう、線と四隅の小さな印だけにする。 */
-const small = (fill: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+const small = /* @__NO_SIDE_EFFECTS__ */ (fill: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
 <rect x="1" y="1" width="22" height="22" fill="${fill}" stroke="${GOLD}" stroke-width="1.5"/>
 <path d="M1 5 V1 H5 M19 1 H23 V5 M23 19 V23 H19 M5 23 H1 V19" fill="none" stroke="#f0d9a0" stroke-width="2"/>
 </svg>

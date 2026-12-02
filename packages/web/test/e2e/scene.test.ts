@@ -350,4 +350,24 @@ describe.skipIf(!e2e)("場面転換（ブラウザ）", { timeout: 180_000 }, ()
       await p.close();
     }
   });
+
+  it("@scene-change の途中で別シーンへ切り替えても、中断した場面転換の背景や暗転が後から上書きしない", async () => {
+    for (const { name, browser } of list) {
+      const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      await p.goto(`${project.url}?autostart=1&start=a`);
+      await p.waitForFunction('window.__liminalia?.host.waiting === true && document.querySelector(".message .text")?.textContent.includes("はじまり")');
+      const save = (await p.evaluate("JSON.stringify(window.__liminalia.runtime().save())")) as string;
+      expect(await look(p), name).toMatchObject({ sprites: 1, bg: "hill_dusk.webp", mask: "0", windowHidden: false });
+      await p.evaluate("window.__liminalia.host.advance()");
+      // 暗転の途中（fade-out が進み始めたタイミング）で元の行へ移動する
+      await p.waitForFunction('Number(getComputedStyle(document.querySelector(".layer.mask")).opacity) > 0.1');
+      await p.evaluate((raw) => window.__liminalia!.system.loadSave!(JSON.parse(raw), { instant: true }), save);
+      // 中断した @scene-change（400ms + 200ms + 400ms）の予定時間を過ぎるまで待っても、元の背景・立ち絵・本文が保たれる
+      await p.waitForTimeout(1200);
+      expect(await look(p), name).toMatchObject({ sprites: 1, bg: "hill_dusk.webp", mask: "0", windowHidden: false });
+      expect(await p.evaluate('document.querySelector(".message .text")?.textContent ?? ""'), name).toContain("はじまり");
+      expect(await p.evaluate('document.querySelectorAll(".layer.background > *").length'), name).toBe(1);
+      await p.close();
+    }
+  });
 });

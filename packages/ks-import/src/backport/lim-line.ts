@@ -205,6 +205,9 @@ export function commandKey(name: string, args: readonly Argument[], registry?: R
   if (spec) {
     for (const [key, p] of Object.entries(spec.params)) {
       if (p.default === undefined || !named.has(key)) continue;
+      // @layer-text の overwrite などが有効なときは、既定値と同じ値でも意味がある
+      const sig = p.significantIf;
+      if (sig !== undefined && (named.get(sig) ?? (spec.params[sig]?.default === "true" ? "b:true" : "b:false")) !== "b:false") continue;
       const def = parseArgs(p.default, 1).args[0];
       if (def && literalKey(def.value) === named.get(key)) named.delete(key);
     }

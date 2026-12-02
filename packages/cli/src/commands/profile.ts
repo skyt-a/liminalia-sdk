@@ -37,7 +37,7 @@ export async function runProfile(dirArg: string, o: ProfileOptions): Promise<boo
   const en = o.language === "en";
   const project = loadProject(dirArg);
   const target = o.target === undefined ? project.config.entry : resolveShotTarget(project, o.target);
-  const { server, url } = await startPlayerServer(project, 0, true);
+  const { server, gameUrl: url } = await startPlayerServer(project, 0, true);
   let report;
   try {
     const page = await playwrightProvider.open(profileUrl(url, target), project.screen);

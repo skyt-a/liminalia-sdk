@@ -21,7 +21,7 @@ describe.skipIf(!e2e)("台詞を目立たせる", { timeout: 120_000 }, () => {
         localStorage.setItem("liminalia.studio.tourDone", "1");
         localStorage.setItem("liminalia.studio.blocks", "1");
       });
-      await page.goto(`${project.url}__liminalia/studio?file=start&line=27`);
+      await page.goto(`${project.studioUrl}__liminalia/studio?file=start&line=27`);
       const row = page.locator(".blk-text-row.is-say").first();
       await row.waitFor({ state: "visible" });
       await row.hover();

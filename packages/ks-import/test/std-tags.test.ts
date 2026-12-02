@@ -168,6 +168,12 @@ describe("標準の命令の変換: 文字と動画", () => {
     expect(lim('[ptext layer="message0" text="名前" x="0" y="0"]')).toBe("\n");
   });
 
+  it("[ptext] の overwrite=true では既定値と同じ指定も残す", () => {
+    expect(lim('[ptext text="章題" name="chapter" overwrite="true" x="0" y="0" size="26" color="0xffffff"]')).toBe(
+      "@layer-text 章題 x=0 y=0 name=chapter size=26 color=#ffffff overwrite=true\n",
+    );
+  });
+
   it("TyranoBuilder の tb_ptext_show / tb_ptext_hide", () => {
     expect(lim('[tb_ptext_show  x="100"  y="200"  size="30"  color="0xffffff"  time="1000"  anim="false"  text="駅前"  fadeout="false"  wait="true"  in_effect="fadeIn"  out_effect="fadeOut"  edge=""  shadow=""  ]')).toBe(
       "@layer-text 駅前 x=100 y=200 layer=fg2 size=30 time=1s\n",

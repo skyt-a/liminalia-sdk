@@ -1,0 +1,334 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ConsultSession } from "@liminalia/agents";
+import { ROUTINE_RUNS_KEEP, type AiRoutine } from "@liminalia/editor/routine-types";
+import { newRoutine } from "../src/model/ai-routines.ts";
+import { cleanAiFindings, findingId, reviewPrompt, REVIEW_INSTRUCTIONS, ROUTINE_RUNS_FILE, RoutineRunner, type RoutineDiagnostic, type RoutineHost } from "../src/server/routines/runner.ts";
+
+/** 定期実行の実行と記録（偽の口で）。AI の読み直しは、読み取りだけの会話を開く口を、偽のものに替える。 */
+
+let root: string;
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "liminalia-routines-"));
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const START = ["アカリ「こんにちは」", "ハル「明日からは、もうだれもここをのぼらない」", "地の文。", "@jump #end", "未到達の行"];
+const diag = (over: Partial<RoutineDiagnostic>): RoutineDiagnostic => ({ file: "start", line: 1, severity: "error", code: "x", message: "m", ...over });
+
+interface Fake {
+  host: RoutineHost;
+  calls: string[];
+  clock: { now: number };
+  asked: string[];
+  opened: { agent: string; instructions: string; options?: Record<string, string> }[];
+}
+
+function fake(routines: AiRoutine[], over: Partial<RoutineHost> & { answer?: string | (() => Promise<string>); ask?: ConsultSession["ask"] } = {}): Fake {
+  const calls: string[] = [];
+  const asked: string[] = [];
+  const opened: Fake["opened"] = [];
+  const clock = { now: Date.UTC(2026, 10, 29, 2, 0) };
+  const host: RoutineHost = {
+    routines: () => routines,
+    instructions: () => "口調は丁寧に。",
+    scripts: async () => [{ file: "start", text: START.join("\n") }],
+    check: async () => {
+      calls.push("check");
+      return [diag({ line: 1, severity: "warning", message: "立ち位置の指定が揺れています", code: "pos" }), diag({ line: 4, severity: "error", message: "飛び先 #end がありません", hint: "#end を作る" }), diag({ line: 2, severity: "info", message: "提案", code: "info" })];
+    },
+    coverage: async () => {
+      calls.push("coverage");
+      return { diagnostics: [diag({ line: 4, severity: "error", message: "飛び先 #end がありません" })], files: [{ file: "start", unreached: [5, 6] }, { file: "other", unreached: [] }] };
+    },
+    variants: async () => ["出来る／できる（出来る 2、できる 5）"],
+    openConsult: async (agent, o) => {
+      calls.push("openConsult");
+      opened.push({ agent, ...o });
+      const session: ConsultSession = {
+        ask:
+          over.ask ??
+          (async (prompt) => {
+            asked.push(prompt);
+            const answer = typeof over.answer === "function" ? await over.answer() : (over.answer ?? JSON.stringify({ findings: [] }));
+            return { text: answer, reason: "done" };
+          }),
+        close: async () => undefined,
+      };
+      return session;
+    },
+    now: () => clock.now,
+    ...over,
+  };
+  return { host, calls, clock, asked, opened };
+}
+
+const routine = (extra: Partial<AiRoutine> = {}): AiRoutine => ({ ...newRoutine("night", "毎晩の全ルート確認"), run: ["routeTest", "check", "unreached", "aiReview"], agent: { id: "claude", options: { model: "opus" } }, ...extra });
+
+async function runOnce(r: RoutineRunner, id = "night", trigger: "manual" | "schedule" | "save" | "open" = "manual") {
+  const started = r.start(id, trigger);
+  await r.settled();
+  return { started, state: r.state() };
+}
+
+describe("定期実行の実行", () => {
+  it("チェック、全ルートテスト、未到達の行、AI の読み直しを順に動かし、指摘を重いものから並べて記録する", async () => {
+    const f = fake([routine()], {
+      answer: JSON.stringify({
+        findings: [
+          { kind: "contradiction", file: "start", line: 2, message: "階段をのぼるシーンがありません", detail: "#watch を通る流れでは出ません" },
+          { kind: "variant", file: "start", line: 3, more: 2, message: "文末の揺れ" },
+        ],
+      }),
+    });
+    const r = new RoutineRunner(root, f.host);
+    const { started, state } = await runOnce(r);
+    expect(started).toEqual({ started: true });
+    const run = state.runs[0]!;
+    expect(run.status).toBe("ok");
+    expect(run.ran).toEqual(["check", "routeTest", "unreached", "aiReview"]);
+    expect(run.skipped).toEqual([]);
+    expect(run.findings.map((x) => [x.kind, x.file, x.line, x.more])).toEqual([
+      ["error", "start", 4, 0],
+      ["warning", "start", 1, 0],
+      ["contradiction", "start", 2, 0],
+      ["variant", "start", 3, 2],
+      ["unreached", "start", 5, 1],
+    ]);
+    // 提案（info）は指摘にしない。チェックと全ルートテストが同じ診断を出したときは、一つにまとめる
+    expect(run.findings.filter((x) => x.kind === "error")).toHaveLength(1);
+    // その行の中身を添える（画面が話者と台詞に分けて出す）
+    expect(run.findings.find((x) => x.kind === "contradiction")?.quote).toBe("ハル「明日からは、もうだれもここをのぼらない」");
+    expect(run.findings.find((x) => x.kind === "error")?.detail).toBe("#end を作る");
+    // 動いていない
+    expect(state.running).toBeNull();
+    expect(state.last.night?.trigger).toBe("manual");
+    // 全ルートテストと未到達の行は同じ一回の実行から取る
+    expect(f.calls.filter((c) => c === "coverage")).toHaveLength(1);
+  });
+
+  it("結果は .liminalia/routine-runs.json に覚え、新しく作った実行側でも読める", async () => {
+    const f = fake([routine({ run: ["check"] })]);
+    await runOnce(new RoutineRunner(root, f.host));
+    expect(existsSync(join(root, ROUTINE_RUNS_FILE))).toBe(true);
+    const again = new RoutineRunner(root, f.host).state();
+    expect(again.runs).toHaveLength(1);
+    expect(again.runs[0]?.name).toBe("毎晩の全ルート確認");
+    expect(again.last.night).toBeDefined();
+  });
+
+  it("AI の読み直しは読み取りだけの会話に、シナリオを文として渡す（プロジェクトの指示と選んだ項目を添える。コマンドや書き込みの口は渡さない）", async () => {
+    const f = fake([routine({ run: ["aiReview"] })]);
+    await runOnce(new RoutineRunner(root, f.host));
+    expect(f.opened).toHaveLength(1);
+    expect(f.opened[0]!.agent).toBe("claude");
+    expect(f.opened[0]!.options).toEqual({ model: "opus" });
+    expect(f.opened[0]!.instructions).toContain("読み取りだけ");
+    expect(f.opened[0]!.instructions).toContain("口調は丁寧に。");
+    expect(f.asked[0]).toContain("1: アカリ「こんにちは」");
+    expect(f.asked[0]).toContain("出来る／できる");
+  });
+
+  it("エージェントを決めていない、起こせない、答えが読めない、失敗したときは、その部分だけを飛ばして理由を残す。ほかは実行する", async () => {
+    // エージェントを決めていない
+    const none = fake([routine({ run: ["check", "aiReview"] })]);
+    delete (none.host.routines()[0] as { agent?: unknown }).agent;
+    const a = (await runOnce(new RoutineRunner(root, none.host))).state.runs[0]!;
+    expect(a.status).toBe("partial");
+    expect(a.ran).toEqual(["check"]);
+    expect(a.skipped).toEqual([{ kind: "aiReview", reason: "agent" }]);
+    // 起こせない
+    rmSync(join(root, ROUTINE_RUNS_FILE), { force: true });
+    const cannot = fake([routine({ run: ["check", "aiReview"] })], {
+      openConsult: async () => {
+        throw new Error("エージェント claude が見つかりません");
+      },
+    });
+    const b = (await runOnce(new RoutineRunner(root, cannot.host))).state.runs[0]!;
+    expect(b.skipped).toEqual([{ kind: "aiReview", reason: "agent" }]);
+    // 答えが読めない
+    rmSync(join(root, ROUTINE_RUNS_FILE), { force: true });
+    const odd = fake([routine({ run: ["check", "aiReview"] })], { answer: "お答えします。" });
+    const c = (await runOnce(new RoutineRunner(root, odd.host))).state.runs[0]!;
+    expect(c.skipped).toEqual([{ kind: "aiReview", reason: "unreadable" }]);
+    expect(c.ran).toEqual(["check"]);
+    // 答える途中の失敗
+    rmSync(join(root, ROUTINE_RUNS_FILE), { force: true });
+    const broken = fake([routine({ run: ["check", "aiReview"] })], {
+      ask: async () => {
+        throw new Error("切れました");
+      },
+    });
+    const d = (await runOnce(new RoutineRunner(root, broken.host))).state.runs[0]!;
+    expect(d.skipped).toEqual([{ kind: "aiReview", reason: "failed" }]);
+  });
+
+  it("実行するものがすべて失敗したら、失敗として残す（理由つき）", async () => {
+    const f = fake([routine({ run: ["check"] })], {
+      check: async () => {
+        throw new Error("読めませんでした");
+      },
+    });
+    const run = (await runOnce(new RoutineRunner(root, f.host))).state.runs[0]!;
+    expect(run.status).toBe("failed");
+    expect(run.error).toBe("読めませんでした");
+    expect(run.ran).toEqual([]);
+  });
+
+  it("全ルートテストが失敗しても、チェックの結果は残る", async () => {
+    const f = fake([routine({ run: ["check", "routeTest", "unreached"] })], {
+      coverage: async () => {
+        throw new Error("流せませんでした");
+      },
+    });
+    const run = (await runOnce(new RoutineRunner(root, f.host))).state.runs[0]!;
+    expect(run.status).toBe("partial");
+    expect(run.ran).toEqual(["check"]);
+    expect(run.skipped.map((s) => s.kind)).toEqual(["routeTest", "unreached"]);
+    expect(run.findings.length).toBeGreaterThan(0);
+  });
+});
+
+describe("AI の答えを信用しない", () => {
+  const scripts = new Map([["start", START]]);
+
+  it("渡していないファイル、行の外、種類の違うもの、中身の無いものは捨てる。数と長さを区切る", () => {
+    const out = cleanAiFindings(
+      JSON.stringify({
+        findings: [
+          { kind: "contradiction", file: "start", line: 2, message: "ok" },
+          { kind: "contradiction", file: "../secret", line: 1, message: "道筋" },
+          { kind: "contradiction", file: "other", line: 1, message: "渡していない" },
+          { kind: "contradiction", file: "start", line: 99, message: "行の外" },
+          { kind: "contradiction", file: "start", line: 0, message: "行の外" },
+          { kind: "error", file: "start", line: 1, message: "種類が違う" },
+          { kind: "variant", file: "start", line: 1, message: "" },
+          { kind: "variant", file: "start", line: 1, message: "x".repeat(500), detail: "y".repeat(900), more: 100_000 },
+        ],
+      }),
+      scripts,
+    )!;
+    expect(out.map((f) => f.message.length)).toEqual([2, 120]);
+    expect(out[1]!.detail).toHaveLength(300);
+    expect(out[1]!.more).toBe(999);
+    expect(out[0]!.quote).toBe("ハル「明日からは、もうだれもここをのぼらない」");
+    const many = cleanAiFindings(JSON.stringify({ findings: Array.from({ length: 80 }, (_, i) => ({ kind: "variant", file: "start", line: 1, message: `m${i}` })) }), scripts)!;
+    expect(many).toHaveLength(30);
+  });
+
+  it("説明の文に囲まれた JSON（コードの囲みつき）も読み、JSON でなければ null", () => {
+    expect(cleanAiFindings('```json\n{"findings":[{"kind":"variant","file":"start","line":1,"message":"a"}]}\n```', scripts)).toHaveLength(1);
+    expect(cleanAiFindings("お答えします。", scripts)).toBeNull();
+    expect(cleanAiFindings('{"other":1}', scripts)).toBeNull();
+    expect(cleanAiFindings("[]", scripts)).toEqual([]);
+  });
+
+  it("頼みの文には、行番号つきのシナリオを字数の上限まで入れる（越える分のファイルは渡さない）", () => {
+    const big = [{ file: "a", text: "あ".repeat(60) }, { file: "b", text: "い".repeat(60) }, { file: "c", text: "う".repeat(60) }];
+    const { prompt, files } = reviewPrompt(big, [], 150);
+    expect(files).toEqual(["a", "b"]);
+    expect(prompt).toContain("### a.lim");
+    expect(prompt).not.toContain("### c.lim");
+    expect(REVIEW_INSTRUCTIONS).toContain("読み取りだけ");
+  });
+
+  it("指摘の鍵は行の番号が動いても同じ（種類、ファイル、中身から決まる）", () => {
+    expect(findingId("warning", "start", "m", "q")).toBe(findingId("warning", "start", "m", "q"));
+    expect(findingId("warning", "start", "m", "q")).not.toBe(findingId("error", "start", "m", "q"));
+  });
+});
+
+describe("始めるときの断り", () => {
+  it("動いているあいだは別の定期実行を始めない（busy）。保存していない定期実行は 404", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((done) => (release = done));
+    const f = fake([routine({ run: ["check"] }), { ...routine({ run: ["check"] }), id: "other", name: "別" }], {
+      check: async () => {
+        await gate;
+        return [];
+      },
+    });
+    const r = new RoutineRunner(root, f.host);
+    expect(r.start("night", "manual")).toEqual({ started: true });
+    expect(r.state().running?.routine).toBe("night");
+    expect(r.start("other", "manual")).toEqual({ started: false, reason: "busy" });
+    expect(r.start("night", "manual")).toEqual({ started: false, reason: "busy" });
+    expect(() => r.start("nothing", "manual")).toThrow(/ありません/);
+    release();
+    await r.settled();
+    expect(r.state().running).toBeNull();
+  });
+
+  it("同じ定期実行を近すぎる間隔で、時計の引き金から続けて始めない。今すぐ実行は、いつでも", async () => {
+    const f = fake([routine({ run: ["check"] })]);
+    const r = new RoutineRunner(root, f.host);
+    expect((await runOnce(r, "night", "open")).started).toEqual({ started: true });
+    // 画面を読み直した直後（同じ「開いたとき」）は始めない
+    f.clock.now += 60_000;
+    expect(r.start("night", "open")).toEqual({ started: false, reason: "recent" });
+    // 時計の予定も、近すぎれば始めない
+    expect(r.start("night", "schedule")).toEqual({ started: false, reason: "recent" });
+    // 今すぐ実行は断らない
+    expect(r.start("night", "manual")).toEqual({ started: true });
+    await r.settled();
+    // 間隔が空けば始める
+    f.clock.now += 11 * 60_000;
+    expect(r.start("night", "open")).toEqual({ started: true });
+    await r.settled();
+    // 始めたことは覚えている（開発サーバーを立て直しても、同じ引き金で重ねて始めない）
+    expect(new RoutineRunner(root, f.host).start("night", "open")).toEqual({ started: false, reason: "recent" });
+  });
+
+  it("切にした定期実行は、時計の引き金からは始めない。今すぐ実行はできる", async () => {
+    const f = fake([routine({ run: ["check"], enabled: false })]);
+    const r = new RoutineRunner(root, f.host);
+    expect(r.start("night", "schedule")).toEqual({ started: false, reason: "disabled" });
+    expect(r.start("night", "manual")).toEqual({ started: true });
+    await r.settled();
+  });
+});
+
+describe("履歴と無視", () => {
+  it("履歴は定期実行ごとに新しい ROUTINE_RUNS_KEEP 件まで残し、新しい順に返す", async () => {
+    const f = fake([routine({ run: ["check"] })]);
+    const r = new RoutineRunner(root, f.host);
+    for (let i = 0; i < ROUTINE_RUNS_KEEP + 5; i++) {
+      f.clock.now += 1000;
+      await runOnce(r);
+    }
+    const runs = r.state().runs;
+    expect(runs).toHaveLength(ROUTINE_RUNS_KEEP);
+    expect(runs[0]!.at > runs[1]!.at).toBe(true);
+  });
+
+  it("指摘を無視でき、外せる。覚える数に上限がある", async () => {
+    const f = fake([routine({ run: ["check"] })]);
+    const r = new RoutineRunner(root, f.host);
+    r.ignore("abc123", true);
+    expect(r.state().ignored).toEqual(["abc123"]);
+    r.ignore("abc123", true);
+    expect(r.state().ignored).toEqual(["abc123"]);
+    r.ignore("abc123", false);
+    expect(r.state().ignored).toEqual([]);
+    expect(() => r.ignore("../x", true)).toThrow();
+    for (let i = 0; i < 600; i++) r.ignore(`k${i}`, true);
+    expect(r.state().ignored).toHaveLength(500);
+    expect(r.state().ignored.at(-1)).toBe("k599");
+    // 覚えている
+    expect(new RoutineRunner(root, f.host).state().ignored).toHaveLength(500);
+  });
+
+  it("壊れた記録のファイル、形の合わない実行は、無いものとして始める（制作画面を止めない）", () => {
+    mkdirSync(join(root, ".liminalia"), { recursive: true });
+    writeFileSync(join(root, ROUTINE_RUNS_FILE), "{ これは JSON ではない");
+    expect(new RoutineRunner(root, fake([]).host).state()).toMatchObject({ runs: [], ignored: [], last: {}, running: null });
+    writeFileSync(join(root, ROUTINE_RUNS_FILE), JSON.stringify({ runs: [{ id: "x" }, null, "y"], ignored: [1, "ok", "x".repeat(100)], last: { a: { at: "bad", trigger: "manual" }, b: { at: "2026-11-29T02:00:00.000Z", trigger: "open" } } }));
+    const state = new RoutineRunner(root, fake([]).host).state();
+    expect(state.runs).toEqual([]);
+    expect(state.ignored).toEqual(["ok"]);
+    expect(Object.keys(state.last)).toEqual(["b"]);
+    expect(JSON.parse(readFileSync(join(root, ROUTINE_RUNS_FILE), "utf8")).ignored).toBeDefined();
+  });
+});

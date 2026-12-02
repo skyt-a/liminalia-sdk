@@ -56,15 +56,31 @@ describe("式の関数", () => {
     expect(ev('sort(["b", "a"])')).toEqual(["a", "b"]);
     expect(ev("reverse([1, 2])")).toEqual([2, 1]);
     expect(ev("unique([1, 1, 2])")).toEqual([1, 2]);
+    expect(ev("unique(items)", { items: [0, "0", null, { a: 1, b: 2 }, [1], 0, { b: 2, a: 1 }, [1], false] })).toEqual([0, "0", null, { a: 1, b: 2 }, [1], false]);
     expect(ev("keys(o)", { o: { a: 1, b: 2 } })).toEqual(["a", "b"]);
     expect(ev('has(o, "a") && !has(o, "toString")', { o: { a: 1 } })).toBe(true);
   });
 
-  it("現実の日時", () => {
-    const d = new Date();
-    expect(ev("year()")).toBe(d.getFullYear());
-    expect(ev("month()")).toBe(d.getMonth() + 1);
-    expect(ev("weekday() >= 0 && weekday() <= 6")).toBe(true);
-    expect(typeof ev("now()")).toBe("number");
+  it("unique は入れ子の辞書の順序を無視し、検索の鍵が重なる異なる値と最初の要素を保つ", () => {
+    const first = { name: "a,b", extra: [{ x: 1, y: 2 }] };
+    const duplicate = { extra: [{ y: 2, x: 1 }], name: "a,b" };
+    const a = { deep: [[{ id: 1 }]] };
+    const b = { deep: [[{ id: 2 }]] };
+    const result = ev("unique(items)", { items: [first, duplicate, a, b, a, "null", null, [null], [Infinity], [Infinity]] }) as Value[];
+    expect(result).toEqual([first, a, b, "null", null, [null], [Infinity]]);
+    expect(result[0]).toBe(first);
+  });
+
+  it("注入された時刻とタイムゾーンから日時を読む", () => {
+    const ms = Date.UTC(2026, 11, 31, 17, 42);
+    const time = (src: string) => evaluate(parseExpr(src), {
+      lookup: () => null,
+      random: () => 0.5,
+      clock: () => ({ ms, offsetMinutes: -540 }),
+    });
+    expect(time("year()")).toBe(2027);
+    expect(time("month()")).toBe(1);
+    expect(time("hour()")).toBe(2);
+    expect(time("now()")).toBe(ms);
   });
 });

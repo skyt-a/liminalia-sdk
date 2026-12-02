@@ -23,7 +23,7 @@ describe("診断を黙らせる（// lim-ignore と check.severity）", () => {
     const shown = suppressDiagnostics(all, { scripts, reportUnused: true });
     expect(short(shown)).toEqual(["a:5 error unknown-command", "a:4 info unused-ignore"]);
     const unused = shown.find((d) => d.code === "unused-ignore")!;
-    expect(unused.message).toContain("エラーを黙らせられません");
+    expect(unused.message).toContain("エラーを非表示にできません");
     expect(unused.fix).toEqual({ kind: "delete-line", text: "// lim-ignore unknown-command" });
   });
 

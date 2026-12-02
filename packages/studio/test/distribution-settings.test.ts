@@ -42,8 +42,8 @@ describe("配布の設定", () => {
   });
 
   it("署名の設定の誤りは書かない", () => {
-    expect(problem({ mac: { notarize: "yes" } })).toContain("build.mac");
-    expect(problem({ windows: { sign: { ifMissing: "later" } } })).toContain("build.windows.sign");
+    expect(problem({ mac: { notarize: "yes" } })).toContain("Mac の署名と公証");
+    expect(problem({ windows: { sign: { ifMissing: "later" } } })).toContain("Windows の署名");
     expect(problem({ windows: { sign: { command: ["jsign"] } } })).toContain("{file}");
   });
 
@@ -51,22 +51,22 @@ describe("配布の設定", () => {
     expect(problem({ windows: { installer: true } })).toBe("");
     expect(problem({ windows: { installer: { perMachine: true, languages: ["en"] } } })).toBe("");
     expect(config().build.windows.installer).toEqual({ perMachine: true, languages: ["en"] });
-    expect(problem({ windows: { installer: { languages: ["fr"] } } })).toContain("build.windows.installer");
+    expect(problem({ windows: { installer: { languages: ["fr"] } } })).toContain("Windows インストーラー");
   });
 
   it("アップデートの確認は https の URL で書く", () => {
     expect(problem({ update: { url: "https://example.com/update.json", checkOnStartup: false } })).toBe("");
-    expect(problem({ update: { url: "http://example.com/update.json" } })).toContain("build.update");
-    expect(problem({ update: { checkOnStartup: true } })).toContain("build.update");
+    expect(problem({ update: { url: "http://example.com/update.json" } })).toContain("自動アップデート");
+    expect(problem({ update: { checkOnStartup: true } })).toContain("自動アップデート");
   });
 
   it("ストアの商品とプラグインとライブラリを書ける", () => {
     const store = { products: { full: { ios: "com.example.full", android: "full_unlock", steam: 480, gog: "123" } }, desktop: { module: "plugins/gog/store.cjs", options: { clientId: "x" } }, android: { libraries: ["libs/billing.aar"] } };
     expect(problem({ store })).toBe("");
     expect(config().build.store).toEqual(store);
-    expect(problem({ store: { products: { full: { steam: "480" } } } })).toContain("build.store.products");
-    expect(problem({ store: { desktop: { options: { a: 1 } } } })).toContain("build.store.desktop");
-    expect(problem({ store: { android: { libraries: "a.aar" } } })).toContain("build.store.android");
+    expect(problem({ store: { products: { full: { steam: "480" } } } })).toContain("商品の設定");
+    expect(problem({ store: { desktop: { options: { a: 1 } } } })).toContain("デスクトップ版のストアプラグイン");
+    expect(problem({ store: { android: { libraries: "a.aar" } } })).toContain("Google Play 課金用のライブラリファイル");
   });
 
   it("Steam ワークショップと Steam Input を書ける。操作はデスクトップ版が受けるものだけ", () => {

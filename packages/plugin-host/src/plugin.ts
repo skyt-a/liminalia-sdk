@@ -1,5 +1,5 @@
 import { CORE_COMMANDS, CORE_FUNCTIONS, dataFlagsSet, normalizeBooleanArgs, PLUGIN_API_VERSION, scriptLabels, setPluginFunctions, type Argument, type CommandSpec, type Diagnostic, type Statement } from "@liminalia/lang";
-import { setPluginFunctionImpls, type Value } from "@liminalia/runtime";
+import { compileInteraction, setPluginFunctionImpls, type Value } from "@liminalia/runtime";
 import { toImplementation, toSpec, type CommandDefinition, type CommandDiagnostic } from "./command.ts";
 import { checkDeclaredData, declaredData } from "./data.ts";
 
@@ -11,7 +11,17 @@ import type { CommandPlugin, PluginCheckProject, PluginDiagnostic, PluginFunctio
 
 /** プラグインが値を入れる変数（宣言 variables）と、作品のデータが立てるフラグ。変数の綴り違いの検査に渡す。 */
 export function pluginWrittenVariables(plugins: readonly CommandPlugin[], read: (name: string) => unknown): string[] {
-  return [...plugins.flatMap((p) => p.variables ?? []), ...dataFlagsSet(declaredData(plugins, read))];
+  const paths = new Set(plugins.flatMap((plugin) => plugin.variables ?? []));
+  for (const plugin of plugins) for (const command of plugin.commands) {
+    for (const options of Object.values(command.interaction?.screens ?? {})) {
+      if (!Array.isArray(options)) continue;
+      for (const option of options) {
+        if (!Array.isArray(option?.gamePatches)) continue;
+        for (const patch of option.gamePatches) if (typeof patch?.path === "string") paths.add(patch.path);
+      }
+    }
+  }
+  return [...paths, ...dataFlagsSet(declaredData(plugins, read))];
 }
 
 
@@ -281,6 +291,16 @@ export function runPluginChecks(plugins: readonly CommandPlugin[], project: Plug
   const problem = (name: string, code: string, message: string, messageEn: string, hint: string, hintEn: string) => out.push({ severity: "error", code, message, messageEn, file: "liminalia.json", line: 1, hint, hintEn, plugin: name });
   // プラグインの口の版と、式の関数の名前
   checkPluginApi(plugins, out);
+  for (const plugin of plugins) for (const command of plugin.commands) {
+    if (!command.interaction) continue;
+    try {
+      if (command.run || command.apply || command.autoplay) throw new Error("interaction already defines execution");
+      compileInteraction(command.interaction);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      problem(plugin.name, "plugin-check-failed", `@${command.name} の操作画面を定義できません: ${detail}`, `Invalid interaction for @${command.name}: ${detail}`, "プラグインの interaction 定義を直します", "Fix the plugin's interaction definition");
+    }
+  }
   // 命令ごとの検査（validate）とデータの名前の引数（t.dataKey）
   checkCommandLines(plugins, project, out);
   // データの形の宣言（data）の検査。投げても全体のチェックは止めない

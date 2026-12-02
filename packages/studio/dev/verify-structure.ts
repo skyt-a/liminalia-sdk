@@ -395,13 +395,14 @@ async function answer(page: Page, text: string): Promise<void> {
   await page.waitForFunction(() => /ページがメッセージウィンドウからあふれます|あふれるページはありません/.test(document.querySelector(".check-overflow")?.textContent ?? ""), undefined, { timeout: 120_000 });
   const line = (await page.locator(".check-overflow-head").textContent()) ?? "";
   const rows = await page.locator(".check-problems li", { hasText: "メッセージウィンドウからあふれます" }).allTextContents();
-  ok("あふれるページ: 長い本文の行と、訳であふれる行を言語ごとにチェックの一覧に出す", /^2 ページ/.test(line) && rows.length === 2 && rows.every((r) => r.includes("long")) && rows.filter((r) => r.includes("en の訳で")).length === 1, { line, rows });
+  ok("あふれるページ: 長い本文の行と、訳であふれる行を言語ごとにチェックの一覧に出す", /(^|\D)2 ページ/.test(line) && rows.length === 2 && rows.every((r) => r.includes("long")) && rows.filter((r) => r.includes("en の訳で")).length === 1, { line, rows });
   ok("あふれるページ: 結果の場所と本文を検査のすぐ下に出す", (await page.locator(".check-overflow-result").count()) === 2 && (await page.locator(".check-overflow-result").first().textContent())!.includes("long.lim:2"));
   await page.screenshot({ path: join(shots, "overflow.png") });
   // 計る言語を原文だけにすると、訳の行は知らせない
   await page.locator(".check-overflow-lang").selectOption("ja");
   await page.locator(".check-overflow-run").click();
-  await page.waitForFunction(() => /^1 ページ/.test(document.querySelector(".check-overflow-head")?.textContent ?? ""), undefined, { timeout: 120_000 }).catch(() => undefined);
+  // 見出しは「文字のはみ出し」の名前のあとに、ページの数が続く
+  await page.waitForFunction(() => /(^|\D)1 ページ/.test(document.querySelector(".check-overflow-head")?.textContent ?? ""), undefined, { timeout: 120_000 }).catch(() => undefined);
   const only = await page.locator(".check-problems li", { hasText: "メッセージウィンドウからあふれます" }).allTextContents();
   ok("あふれるページ: 計る言語を原文だけにできる", only.length === 1 && !only[0]!.includes("en の訳で"), only);
   await page.locator(".check-overflow-lang").selectOption("*");

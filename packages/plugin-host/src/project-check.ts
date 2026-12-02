@@ -187,6 +187,7 @@ export interface ProjectCheckInput {
     files?: (folder: string) => readonly string[] | undefined;
     actual?: (folder: string, path: string) => string | null | undefined;
     head?: (folder: string, path: string) => Uint8Array | null | undefined;
+    svgText?: (folder: string, path: string) => string | null | undefined;
   } | null;
   /** voice-lock.json の字面（無ければ null）。 */
   voiceLockText?: string | null;
@@ -368,7 +369,7 @@ export function projectDiagnostics(input: ProjectCheckInput, cache?: ProjectFile
   out.push(...checkAutoLayout(config.autoLayout, input.cast));
   // エンディングの種類（ending= の種類、前の書き方の文言、endingKinds、避ける指定、実績の endings、式の endings()）
   out.push(...checkEndings({ scripts, registry, endingKinds: config.endingKinds, format: config.format, playtest: config.playtest, extra: config.extra }));
-  out.push(...checkAfterLoad(config.afterLoad, scripts));
+  out.push(...checkAfterLoad(config.afterLoad));
   // ゲームの設定（ui）の形と色調、持ち物
   out.push(...checkUi(ui), ...checkTones(scripts, ui), ...checkNvlStyles(scripts, ui), ...checkItems(config.items, scripts));
   // 作品の CSS（ui.css。無いファイル、読めない CSS、url() の無い素材と作品の外を指すもの）
@@ -412,6 +413,7 @@ export function projectDiagnostics(input: ProjectCheckInput, cache?: ProjectFile
         ...(assets.files ? { files: assets.files } : {}),
         ...(assets.actual ? { actual: assets.actual } : {}),
         ...(assets.head ? { head: assets.head } : {}),
+        ...(assets.svgText ? { svgText: assets.svgText } : {}),
       }),
     );
   }

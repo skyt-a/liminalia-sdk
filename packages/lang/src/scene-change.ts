@@ -253,7 +253,7 @@ export function sceneChangeCandidates(script: Script, registry: Registry): Diagn
         if (replacement) {
           const lines = [s, next, wait, off].map(shapeOf);
           const fix = { kind: "replace-lines" as const, lines, with: replacement };
-          out.push({ severity: "info", code: "scene-change-candidate", message: "全消しと暗転・待機・明転は、暗転と同時に消す @scene-change 一つにまとめられます", file: script.file, line: s.line, hint: `${replacement} にします`, fix, fixes: [fix] });
+          out.push({ severity: "info", code: "scene-change-candidate", message: "全消しと暗転、待機、明転は、暗転と同時に消す @scene-change 一つにまとめられます", file: script.file, line: s.line, hint: `${replacement} にします`, fix, fixes: [fix] });
           i += 3;
           clear = true;
           continue;
@@ -263,7 +263,7 @@ export function sceneChangeCandidates(script: Script, registry: Registry): Diagn
         const replacement = mergeHideAndScene(s, next, registry);
         if (replacement) {
           const fix = { kind: "replace-lines" as const, lines: [shapeOf(s), shapeOf(next)], with: replacement };
-          out.push({ severity: "info", code: "scene-change-candidate", message: "立ち絵の退場と場面転換の2行は、暗転と同時に消す @scene-change 一つにまとめられます", file: script.file, line: s.line, hint: `${replacement} にします`, fix, fixes: [fix] });
+          out.push({ severity: "info", code: "scene-change-candidate", message: "立ち絵の退場とシーン切り替えの2行は、暗転と同時に消す @scene-change 一つにまとめられます", file: script.file, line: s.line, hint: `${replacement} にします`, fix, fixes: [fix] });
         }
       }
       if (s.name === "mask") {

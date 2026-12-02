@@ -63,13 +63,13 @@ export async function runPatch(dir: string, o: PatchOptions): Promise<boolean> {
   const project = loadProject(dir);
   const work = mkdtempSync(join(tmpdir(), "liminalia-patch-"));
   try {
-    console.log(`前の書き出しを読む: ${o.base}`);
+    console.log(`前の書き出しを読み込み: ${o.base}`);
     const before = readBuild(resolve(o.base), join(work, "base"));
     if (before.feedback && !o.allowTest) {
-      console.error(`${o.base} はテスト版の書き出しです（lim build --feedback）。製品に当てるパッチは、製品の書き出しを --base に渡して作ります（テスト版に当てるなら --allow-test を付けます）`);
+      console.error(`${o.base} はテスト版の書き出しです。製品に適用するパッチは、製品版の書き出しを基準に作成してください`);
       return false;
     }
-    console.log("今の作品を書き出す（比べるため。作業用の場所に）");
+    console.log("現在のプロジェクトを書き出して比較します");
     const outDir = join(work, "now");
     const built: string[] = [];
     if (!(await runBuild(dir, { targets: ["browser"], import: false, verify: false, outDir, forPatch: before.kind === "browser" ? "browser" : "desktop", results: built, ...(o.variant ? { variant: o.variant } : {}) }))) return false;
@@ -80,11 +80,11 @@ export async function runPatch(dir: string, o: PatchOptions): Promise<boolean> {
     // 本体が変わっていたら、パッチでは直せない
     const codeChanged = [...new Set([...before.code.keys(), ...now.code.keys()])].filter((f) => before.code.get(f) !== now.code.get(f));
     if (codeChanged.length > 0) {
-      console.log(`\n本体（プレイヤーのプログラムか liminalia.json の設定）が前の書き出しと違います（${codeChanged.length} ファイル）。`);
-      console.log("  エンジンを更新したか、liminalia.json の ui・extra・items などを変えると、ここが変わります。パックでは直せないので、本体を配り直してください。");
+      console.log(`\nゲーム本体またはプロジェクト設定が前の書き出しから変更されています（${codeChanged.length} ファイル）。`);
+      console.log("  エンジンの更新や、画面設定、おまけ、アイテムなどの変更はパッチでは反映できないため、ゲーム本体を再配布してください。");
       for (const f of codeChanged.slice(0, 10)) console.log(`  ${f}`);
       if (!o.force) {
-        console.log("  シナリオ・データ・素材の差分だけでパッチを作るなら --force を付けます（本体の設定の変更は入りません）。");
+        console.log("  シナリオ、データ、素材の差分だけでパッチを作る場合は --force を付けて実行してください（本体や設定の変更は含まれません）。");
         return false;
       }
     }
@@ -127,7 +127,7 @@ export async function runPatch(dir: string, o: PatchOptions): Promise<boolean> {
     }
 
     const id = o.id ?? `patch-${(project.config.version ?? "").replace(/[^A-Za-z0-9_-]/g, "_") || new Date().toISOString().slice(0, 10).replace(/-/g, "")}`;
-    if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error(`パッチの名前 ${id} は英数字、_、- で書きます（--id）`);
+    if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error(`パッチ名「${id}」には英数字、_、- のみ使用できます`);
     const requires = before.version ?? undefined;
     writeFileSync(join(src, "pack.json"), JSON.stringify({ id, title: project.config.title, ...(project.config.version ? { version: project.config.version } : {}), ...(requires ? { requires } : {}), order: Math.floor(Date.now() / 1000) }, null, 2));
     const out = resolve(o.out ?? join(project.paths.out, "patches"));
@@ -159,13 +159,13 @@ export async function runPatch(dir: string, o: PatchOptions): Promise<boolean> {
 
     o.results?.push(dest, ...zips);
     console.log(`\nパッチ ${id}（${requires ? `バージョン ${requires} の本体向け` : "以前の書き出しバージョンが分からないため、すべてのバージョンに適用可能"}${before.key ? "。前の書き出しと同じ鍵で暗号化" : ""}）:`);
-    console.log(`  シナリオ ${r.manifest.files!.scenario.length}、データ ${r.manifest.files!.data.length}、素材 ${r.manifest.files!.assets.length}${r.manifest.files!.cast ? "、キャスト" : ""}${r.manifest.files!.lang?.length ? `、訳 ${r.manifest.files!.lang.join("・")}` : ""}`);
+    console.log(`  シナリオ ${r.manifest.files!.scenario.length}、データ ${r.manifest.files!.data.length}、素材 ${r.manifest.files!.assets.length}${r.manifest.files!.cast ? "、キャラクター" : ""}${r.manifest.files!.lang?.length ? `、翻訳 ${r.manifest.files!.lang.join("、")}` : ""}`);
     for (const c of changed) console.log(`  変わったもの: ${c}`);
     for (const x of removed) console.log(`  消えたもの（パッチでは消せず、本体に残ります）: ${x}`);
-    console.log(`\n- ${relative(project.root, dest)}/（lim update-manifest --pack でアップデートの確認から配る）`);
+    console.log(`\n- ${relative(project.root, dest)}/（アップデート配信用のパッチフォルダ）`);
     for (const z of zips) console.log(`- ${relative(project.root, z)}`);
-    console.log(before.kind === "mac" ? "  Mac 版はアプリの中を書き換えられないので、アップデートの確認で配ります。" : `  zip を${before.kind === "browser" ? "ブラウザ版の配置先" : "ゲームのフォルダ"}に展開して上書きします。`);
-    if (requires && project.config.version === requires) console.log(`  liminalia.json の version が前の書き出しと同じ ${requires} です。パッチを配るならバージョンを上げておくと、どのパッチを入れたかを見分けられます。`);
+    console.log(before.kind === "mac" ? "  Mac 版はアプリの中を書き換えられないため、アップデート機能で配信してください。" : `  zip を${before.kind === "browser" ? "ブラウザ版の公開フォルダ" : "ゲームのフォルダ"}に展開して上書きしてください。`);
+    if (requires && project.config.version === requires) console.log(`  プロジェクトのバージョンが前の書き出しと同じ ${requires} です。パッチを配布する場合はバージョンを上げておくと、適用状況を見分けられます。`);
     return true;
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -199,7 +199,7 @@ export function withoutServiceWorker(html: string): string {
 function readBuild(path: string, extract: string | null): BuildContent {
   let root = path;
   if (statSync(path).isFile()) {
-    if (!/\.zip$/i.test(path)) throw new Error(`${path} は書き出したフォルダか zip を指定します`);
+    if (!/\.zip$/i.test(path)) throw new Error(`${path} には書き出し済みのフォルダまたは zip ファイルを指定してください`);
     if (!extract) throw new Error("zip を展開する場所がありません");
     root = join(extract, "unzipped");
     mkdirSync(root, { recursive: true });
@@ -207,10 +207,10 @@ function readBuild(path: string, extract: string | null): BuildContent {
     else execFileSync("unzip", ["-q", path, "-d", root]);
   }
   const found = findWeb(root, 0);
-  if (!found) throw new Error(`${path} の中に書き出したゲーム（project/assets.json か app.asar）が見つかりません`);
+  if (!found) throw new Error(`${path} の中に書き出し済みのゲームデータが見つかりません`);
   let web = found;
   if (found.endsWith(".asar")) {
-    if (!extract) throw new Error("asar を展開する場所がありません");
+    if (!extract) throw new Error("アプリデータを展開する作業場所がありません");
     const to = join(extract, "app");
     extractAll(found, to);
     web = join(to, "web");

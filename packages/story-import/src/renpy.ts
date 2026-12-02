@@ -59,7 +59,13 @@ export interface RenpyTranslation {
   strings: { source: string; text: string }[];
 }
 
-export type RenpyResult = StoryImportResult & { cast: RenpyCast; assets: RenpyAsset[]; translations: RenpyTranslation[] };
+export type RenpyResult = StoryImportResult & {
+  cast: RenpyCast;
+  assets: RenpyAsset[];
+  translations: RenpyTranslation[];
+  /** Ren'Py の始まり（label start）の場所（書き出した .lim の名前とラベル）。無ければ null。 */
+  start: { file: string; label: string } | null;
+};
 
 const ID = /^[\p{L}_][\p{L}\p{N}_]*/u;
 
@@ -733,7 +739,7 @@ export function importRenpy(all: readonly RenpySource[], o: RenpyOptions = {}): 
       });
     }
   }
-  return { ...s.result(out), cast, assets, translations: [...translations.values()].filter((t) => t.lines.length > 0 || t.strings.length > 0) };
+  return { ...s.result(out), cast, assets, translations: [...translations.values()].filter((t) => t.lines.length > 0 || t.strings.length > 0), start: start ?? null };
 }
 
 /** Ren'Py の言語の名前（translate english の english）→ 訳のファイルの言語（lang/<言語>.json）。 */

@@ -17,7 +17,7 @@ describe.skipIf(!e2e)("対象を先に選ぶ画面", { timeout: 120_000 }, () =>
   const open = async (browser: Browser): Promise<Page> => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "ja-JP" });
     await page.addInitScript(() => localStorage.setItem("liminalia.studio.tourDone", "1"));
-    await page.goto(`${project.url}__liminalia/studio`);
+    await page.goto(`${project.studioUrl}__liminalia/studio`);
     await page.locator(".ed-title").waitFor();
     await page.locator(".toc-file").first().waitFor();
     return page;

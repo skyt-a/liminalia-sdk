@@ -108,16 +108,16 @@ export const AHEAD_RUNTIME_OPTIONS: Readonly<Record<keyof RuntimeOptions, "copy"
   inlineChoices: "copy",
   stripQuotes: "copy",
   gameVersion: "copy",
+  saveMigrations: "copy",
   // 読んだ台本の控え。本文が同じときだけ使うので、先へ流す実行器も同じ控えを使ってよい
   programCache: "copy",
+  // 画面なしの軽量流しは walk 自身が切り替える
+  fastHeadless: "play",
   // 作品の画面が開いている間と、制作画面のブレークポイントで止めるためのもの。先へ流すときは止めない
   beforeStep: "play",
   // 制作画面が値を決めた行を控えるためのもの（walk は自分のものを使う）
   onAssign: "play",
   onStep: "play",
-  // ロードの直後に呼ぶ所。先へ流す実行器は今の位置のセーブを読んで始めるので、渡すと、遊んでいるときには起きない afterLoad が
-  // 先流しの頭で動く（飛んだ先は、遊ぶ実行器がそのセーブを読むときに afterLoad を呼ぶ）
-  afterLoad: "play",
   // 言語と訳は遊んでいる間に替わるので、作ったときの値ではなく今の値
   language: "ahead",
   translator: "ahead",

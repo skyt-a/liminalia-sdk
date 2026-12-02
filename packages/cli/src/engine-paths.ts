@@ -29,15 +29,6 @@ export function webDir(): string {
   }
 }
 
-/**
- * npm で入れた lim が持つ公式のプラグインの一覧（cli の plugins/。scripts/npm-pack.mjs が catalog.json とプラグインを入れる）。無ければ null。
- * 制作画面と lim mcp の install_plugin は、一覧を環境変数 LIMINALIA_PLUGIN_CATALOG かこのリポジトリの catalog/ で探す（@liminalia/studio の catalog.ts）。
- */
-export function bundledCatalogDir(): string | null {
-  const dir = join(CLI_ROOT, "plugins");
-  return existsSync(join(dir, "catalog.json")) ? dir : null;
-}
-
 /** cli の package.json。 */
 function cliPackage(): { version?: string; engines?: { node?: string }; liminalia?: { electron?: string } } {
   return JSON.parse(readFileSync(join(CLI_ROOT, "package.json"), "utf8")) as ReturnType<typeof cliPackage>;

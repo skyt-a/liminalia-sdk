@@ -1,6 +1,8 @@
-import type { TextStyle } from "./host.ts";
+import type { PendingInteraction } from "./interaction.ts";
+import type { ChoiceLook, PresentEvent, TextStyle } from "./host.ts";
 import type { TextOrigin } from "./retranslate.ts";
 import type { Scope, Value } from "./value.ts";
+import { jsonSnapshot } from "./json.ts";
 import { SAVE_VERSION } from "./save.ts";
 export { voiceFile } from "@liminalia/lang";
 
@@ -65,6 +67,7 @@ export interface Sprite {
 
 /** 音の鳴らし方（@bgm・@se のパラメータ）。ループの位置はミリ秒、pan は -100（左）〜100（右）、rate は再生速度（1 で等速）。 */
 export interface SoundOptions {
+  ambience?: boolean;
   loopStart?: number;
   loopEnd?: number;
   pan?: number;
@@ -114,6 +117,7 @@ export interface NvlPage {
 
 export interface StageState {
   background: string | null;
+  backgroundGrade?: string;
   /** 単色の背景（@bg color=・@scene-change bg-color=。#rrggbb など）。background があればそちらが勝ち、背景の絵を出す命令で外れる。 */
   backgroundColor?: string;
   /**
@@ -132,9 +136,11 @@ export interface StageState {
   /**
    * paused は @pause-bgm で一時停止しているとき true。pausedAt は止めた位置（秒。描画側が書く）で、ロードしたあとの @resume-bgm はそこから続ける。
    */
-  bgm: ({ file: string; volume: number; loop: boolean; paused?: boolean; pausedAt?: number } & SoundOptions) | null;
+  bgm: ({ file: string; volume: number; loop: boolean; paused?: boolean; pausedAt?: number; position?: number } & SoundOptions) | null;
   /** ループ再生中の効果音（チャンネルごと）。単発の効果音は状態に残らない。 */
   loopingSe: Record<string, { file: string; volume: number; paused?: boolean } & SoundOptions>;
+  /** 名前付きの音声ミックス（ui.sound.mixes）。 */
+  audioMix?: string;
   window: boolean;
   /** 暗転・場面転換などで、次の本文まで一時的に枠を隠している。@window hide とは別。 */
   windowSuppressed?: boolean;
@@ -248,6 +254,8 @@ export interface VoiceAuto {
  */
 export interface CallFrame {
   return: Position;
+  choice?: PresentedChoice;
+  dialogue?: PresentedDialogue;
   locals: Scope;
   result?: string;
   content?: string;
@@ -264,6 +272,7 @@ export interface Snapshot {
   locals: Scope;
   callStack: CallFrame[];
   game: Scope;
+  plugins?: Record<string, PluginSnapshot>;
   stage: StageState;
   seed: number;
   visits?: Record<string, number>;
@@ -272,6 +281,30 @@ export interface Snapshot {
 }
 
 /** セーブデータ。この値を JSON にして保存し、そのまま戻せば再開できる。 */
+export interface InlineFrame {
+  style: TextStyle;
+  index: number;
+  alternate: number | null;
+}
+
+export interface PresentedDialogue {
+  position: Position;
+  header: Extract<PresentEvent, { type: "page" }>;
+  page: NvlPage;
+  language: string;
+  speakerName: string;
+  /** 文中のクリック待ちでは、次の断片から再開する。 */
+  continuation?: { frames: InlineFrame[]; variantIndex: number; noclick: boolean; contentHash: string };
+}
+
+export interface PresentedChoice {
+  position: Position;
+  options: { sourceIndex: number; text: string; original: string; look: ChoiceLook | null; target: string | null; origin: TextOrigin }[];
+  timeout: number | null;
+  fallback: number | null;
+  inline: boolean;
+}
+
 export interface SaveData {
   /** セーブの形の版（save.ts の SAVE_VERSION）。読み込むときに今の版へ変換する。 */
   version: number;
@@ -279,6 +312,14 @@ export interface SaveData {
   locals: Scope;
   callStack: CallFrame[];
   game: Scope;
+  /** 古いセーブでは省略される。 */
+  system?: Scope;
+  temp?: Scope;
+  plugins?: Record<string, PluginSnapshot>;
+  interaction?: PendingInteraction | null;
+  choice?: PresentedChoice | null;
+  dialogue?: PresentedDialogue | null;
+  clock?: { ms: number; offsetMinutes: number };
   stage: StageState;
   seed: number;
   /** @sleep-game で取っておいた状態（@awake-game で戻る）。 */
@@ -301,10 +342,23 @@ export interface SaveData {
   gameVersion?: string;
 }
 
-export interface GameState extends SaveData {
-  /** そのプレイ中だけの変数。セーブには入らない。 */
-  temp: Scope;
+export interface PluginSnapshot {
+  version: number;
+  state: Value;
 }
+
+/** 実行器が所有する状態。セーブの旧形式とは別に、全スコープを必須にする。 */
+export interface RuntimeSnapshot extends SaveData {
+  system: Scope;
+  temp: Scope;
+  plugins: Record<string, PluginSnapshot>;
+  interaction: PendingInteraction | null;
+  choice: PresentedChoice | null;
+  dialogue: PresentedDialogue | null;
+  clock: { ms: number; offsetMinutes: number };
+}
+
+export type GameState = RuntimeSnapshot;
 
 export function initialStage(): StageState {
   return {
@@ -327,15 +381,20 @@ export function createState(unit: string, seed = 1): GameState {
     locals: {},
     callStack: [],
     game: {},
+    system: {},
     temp: {},
+    plugins: {},
+    interaction: null,
+    choice: null,
+    dialogue: null,
+    clock: { ms: 0, offsetMinutes: 0 },
     stage: initialStage(),
     seed,
   };
 }
 
-export function toSaveData(state: GameState): SaveData {
-  const { temp: _, ...save } = state;
-  return clonePlain(save);
+export function toSaveData(state: RuntimeSnapshot): RuntimeSnapshot {
+  return jsonSnapshot(state);
 }
 
 /**
@@ -344,10 +403,21 @@ export function toSaveData(state: GameState): SaveData {
  */
 export function clonePlain<T>(value: T): T {
   if (value === null || typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.map(clonePlain) as T;
+  if (Array.isArray(value)) {
+    const n = value.length;
+    const arr = new Array(n);
+    for (let i = 0; i < n; i++) arr[i] = clonePlain(value[i]);
+    return arr as T;
+  }
   const proto = Object.getPrototypeOf(value);
   if (proto !== Object.prototype && proto !== null) return structuredClone(value);
   const out: Record<string, unknown> = {};
-  for (const key of Object.keys(value)) out[key] = clonePlain((value as Record<string, unknown>)[key]);
+  const src = value as Record<string, unknown>;
+  for (const key in src) {
+    if (!Object.prototype.hasOwnProperty.call(src, key)) continue;
+    const v = clonePlain(src[key]);
+    if (key === "__proto__") Object.defineProperty(out, key, { value: v, enumerable: true, writable: true, configurable: true });
+    else out[key] = v;
+  }
   return out as T;
 }

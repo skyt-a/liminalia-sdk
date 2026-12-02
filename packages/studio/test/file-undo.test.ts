@@ -5,7 +5,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadProject } from "@liminalia/project";
 import { DataStore } from "../src/server/data-store.ts";
-import { applyThemeUndoable, setUiCssRules, writeUiCss, renameAsset, renameCast, restoreTrash, trashAsset, trashAssets } from "../src/server/manage.ts";
+import { applyThemeUndoable, setUiCssRules, writeUiCss, renameAsset, replaceAsset, renameCast, restoreTrash, trashAsset, trashAssets } from "../src/server/manage.ts";
 import { addScreenScript, copyScreenUndoable, resetScreenUndoable, writeScreenFile } from "../src/server/screen-files.ts";
 import { setScreenTemplateRules } from "../src/server/screens.ts";
 import { WRITE_ROUTES } from "../src/server/undo-routes.ts";
@@ -174,6 +174,11 @@ const ROUND_TRIPS: Record<string, () => Promise<void>> = {
     // 立ち絵のフォルダの名前を変えると、cast.json と台本の参照も書き換わる。戻すと両方とも前のまま
     await roundTrip(() => renameAsset(ws, "fgimage", "akari", "heroine/akari").undo);
     await roundTrip(() => renameAsset(ws, "bgimage", "hill_dusk.webp", "dusk/hill.webp").undo);
+  },
+  "POST /assets/replace": async () => {
+    // 同名差し替えと、拡張子変更を伴う差し替え（参照も書き換える）。戻すとファイルも参照も前のまま
+    await roundTrip(() => replaceAsset(ws, "bgimage", "hill_dusk.webp", "hill_dusk.webp", png(3)).undo);
+    await roundTrip(() => replaceAsset(ws, "bgimage", "hill_dusk.webp", "hill_dusk.png", png(4)).undo);
   },
   "POST /assets/trash": async () => {
     await roundTrip(() => trashAsset(ws, "bgimage", "hill_night.webp").undo);

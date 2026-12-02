@@ -83,7 +83,7 @@ function readRules(raw: unknown, out: Diagnostic[]): ProjectRule[] {
   const rules: ProjectRule[] = [];
   for (const r of raw) {
     if (!isRecord(r) || !(PROJECT_RULES as readonly string[]).includes(String(r.rule))) {
-      out.push({ severity: "error", code: "bad-rules", message: `check.rules の ${JSON.stringify(isRecord(r) ? r.rule : r)} は使える決まりではありません（${PROJECT_RULES.join("・")}）`, messageEn: `${JSON.stringify(isRecord(r) ? r.rule : r)} in check.rules isn't a known rule (${PROJECT_RULES.join(", ")})`, file: FILE, line: 1 });
+      out.push({ severity: "error", code: "bad-rules", message: `check.rules の ${JSON.stringify(isRecord(r) ? r.rule : r)} は使える決まりではありません（${PROJECT_RULES.join("、")}）`, messageEn: `${JSON.stringify(isRecord(r) ? r.rule : r)} in check.rules isn't a known rule (${PROJECT_RULES.join(", ")})`, file: FILE, line: 1 });
       continue;
     }
     if (r.rule === "appearance-era" && !isRecord(r.eras)) {
@@ -100,7 +100,7 @@ function readScenes(raw: unknown, scripts: ReadonlyMap<string, Script>, labels: 
   const map = new Map<string, SceneInfo>();
   if (raw === undefined) return map;
   if (!isRecord(raw)) {
-    out.push({ severity: "error", code: "bad-scenes", message: "scenes は `ファイル` か `ファイル#ラベル` → 場面の情報 で書きます", messageEn: "Write scenes as `file` or `file#label` → scene info", file: FILE, line: 1 });
+    out.push({ severity: "error", code: "bad-scenes", message: "scenes は `ファイル` か `ファイル#ラベル` → シーンの情報 で書きます", messageEn: "Write scenes as `file` or `file#label` → scene info", file: FILE, line: 1 });
     return map;
   }
   for (const [key, info] of Object.entries(raw)) {
@@ -110,7 +110,7 @@ function readScenes(raw: unknown, scripts: ReadonlyMap<string, Script>, labels: 
       continue;
     }
     if (!scripts.has(file) || (label !== undefined && !labels.get(file)?.has(label))) {
-      out.push({ severity: "warning", code: "bad-scenes", message: `scenes の ${key} の場面がシナリオにありません`, messageEn: `The scene ${key} in scenes isn't in the scenario`, file: FILE, line: 1 });
+      out.push({ severity: "warning", code: "bad-scenes", message: `scenes の ${key} のシーンがシナリオにありません`, messageEn: `The scene ${key} in scenes isn't in the scripts`, file: FILE, line: 1 });
       continue;
     }
     map.set(key, info as SceneInfo);
@@ -231,17 +231,17 @@ export function checkProjectRules(input: RulesInput): Diagnostic[] {
           if (rule.rule === "appearance-change-while-shown" && before !== undefined && written !== null && written !== before)
             push(rule, "rule-appearance-change", file, s.line, `${who} を出したまま立ち絵セットを ${before} から ${written} に替えています`, `${who}'s appearance changes from ${before} to ${written} while shown`, "衣装替えは @chara-hide で消してから出し直します", "Hide the character with @chara-hide, then show it again");
           if (rule.rule === "no-pov-sprite" && typeof scene.pov === "string" && castName(who).includes(scene.pov) && !(rule.allow ?? []).includes(appearance))
-            push(rule, "rule-pov-sprite", file, s.line, `場面 ${sceneName} の視点の人物（${scene.pov}）の立ち絵を出しています`, `The point-of-view character (${scene.pov}) of ${sceneName} is shown as a sprite`, "視点の人物の立ち絵は出しません（出すなら scenes の pov か決まりの allow を見直します）", "Don't show the narrator's sprite (or revise pov in scenes or the rule's allow)");
+            push(rule, "rule-pov-sprite", file, s.line, `シーン ${sceneName} の視点の人物（${scene.pov}）の立ち絵を出しています`, `The point-of-view character (${scene.pov}) of ${sceneName} is shown as a sprite`, "視点の人物の立ち絵は出しません（出すなら scenes の pov か決まりの allow を見直します）", "Don't show the narrator's sprite (or revise pov in scenes or the rule's allow)");
           if (rule.rule === "appearance-era") {
             const field = rule.field ?? "era";
             const want = typeof scene[field] === "string" ? (scene[field] as string) : null;
             const era = eraOf(appearance);
             const has = (e: string) => Object.keys(cast[who]?.appearances ?? {}).some((a) => eraOf(a) === e);
             if (want !== null && era !== want && has(want))
-              push(rule, "rule-appearance-era", file, s.line, `場面 ${sceneName} は ${want} なのに、${who} を ${era ?? "時代の無い"} の立ち絵セット ${appearance} で出しています`, `${sceneName} is ${want}, but ${who} uses ${appearance} (${era ?? "no era"})`, `${who} の ${want} の立ち絵セットにします`, `Use ${who}'s ${want} appearance`);
+              push(rule, "rule-appearance-era", file, s.line, `シーン ${sceneName} は ${want} なのに、${who} を ${era ?? "時代の無い"} の立ち絵セット ${appearance} で出しています`, `${sceneName} is ${want}, but ${who} uses ${appearance} (${era ?? "no era"})`, `${who} の ${want} の立ち絵セットにします`, `Use ${who}'s ${want} appearance`);
             if (want === null && era !== null) {
               if (st.eras.size > 0 && !st.eras.has(era))
-                push(rule, "rule-appearance-era", file, s.line, `一つの場面に ${[...st.eras].join("・")} と ${era} の立ち絵セットを混ぜています（${who} の ${appearance}）`, `${[...st.eras].join(", ")} and ${era} appearances are mixed in one scene (${who}: ${appearance})`, "場面を分けるか、scenes に時代を書きます", "Split the scene, or set the era in scenes");
+                push(rule, "rule-appearance-era", file, s.line, `一つのシーンに ${[...st.eras].join("、")} と ${era} の立ち絵セットを混ぜています（${who} の ${appearance}）`, `${[...st.eras].join(", ")} and ${era} appearances are mixed in one scene (${who}: ${appearance})`, "シーンを分けるか、scenes に時代を書きます", "Split the scene, or set the era in scenes");
               st.eras.add(era);
             }
           }

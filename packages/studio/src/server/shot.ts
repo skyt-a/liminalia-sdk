@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type { Project } from "@liminalia/project";
-import type { ShotRequest, ShotResult, StageReply } from "../protocol.ts";
+import type { ReviewStageMark, ShotRequest, ShotResult, StageReply } from "../protocol.ts";
 import { describePage, type BrowserPage, type BrowserProvider } from "./browser.ts";
 import { StudioError } from "./workspace.ts";
 
@@ -28,6 +28,12 @@ export function uniqueShotName(dir: string, base: string): string {
 
 /** 撮って書く。base は開発サーバーの URL（http://127.0.0.1:5180 など）。 */
 export async function takeShot(project: Project, provider: BrowserProvider, base: string, req: ShotRequest): Promise<ShotResult> {
+  const png = await captureShot(project, provider, base, req);
+  return { ...saveShot(project.root, req.file, req.line, png), width: project.screen.width, height: project.screen.height };
+}
+
+/** 撮るだけ（PNG を返す。ファイルには書かない。コメントに付けるスクリーンショットは、reviews/ の側に書く）。mark があれば枠やピンを重ねて撮る。 */
+export async function captureShot(project: Project, provider: BrowserProvider, base: string, req: Pick<ShotRequest, "show" | "cast"> & { mark?: ReviewStageMark }): Promise<Buffer> {
   const size = project.screen;
   const page = await provider.open(`${base.replace(/\/$/, "")}/?studio=1`, size);
   let png: Buffer;
@@ -73,11 +79,54 @@ export async function takeShot(project: Project, provider: BrowserProvider, base
       await Promise.all([...document.images].map((img) => (img.complete ? null : img.decode().catch(() => null))));
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     }, null);
+    if (req.mark) {
+      await page.evaluate((mark) => {
+        const host = document.querySelector<HTMLElement>(".stage") ?? document.body;
+        const r = host.getBoundingClientRect();
+        const layer = document.createElement("div");
+        layer.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;pointer-events:none;z-index:2147483600;`;
+        if (mark.box) {
+          const rect = document.createElement("div");
+          rect.style.cssText = [
+            "position:absolute",
+            "box-sizing:border-box",
+            `left:${mark.box.x * 100}%`,
+            `top:${mark.box.y * 100}%`,
+            `width:${mark.box.width * 100}%`,
+            `height:${mark.box.height * 100}%`,
+            "border:3px solid #ffda60",
+            "outline:2px solid rgba(16,16,20,0.92)",
+            "box-shadow:inset 0 0 0 1px rgba(16,16,20,0.85)",
+            "background:rgba(255,218,96,0.12)",
+            "border-radius:3px",
+          ].join(";");
+          layer.append(rect);
+        } else {
+          const pin = document.createElement("div");
+          pin.style.cssText = [
+            "position:absolute",
+            "box-sizing:border-box",
+            `left:${mark.x * 100}%`,
+            `top:${mark.y * 100}%`,
+            "width:24px",
+            "height:24px",
+            "transform:translate(-50%,-50%)",
+            "border-radius:50%",
+            "border:3px solid #ffda60",
+            "outline:2px solid rgba(16,16,20,0.92)",
+            "background:rgba(124,92,255,0.45)",
+          ].join(";");
+          layer.append(pin);
+        }
+        document.body.append(layer);
+        return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      }, req.mark);
+    }
     png = await page.screenshot();
   } finally {
     await page.close().catch(() => undefined);
   }
-  return { ...saveShot(project.root, req.file, req.line, png), width: size.width, height: size.height };
+  return png;
 }
 
 /** exports/shots/<ファイル>-<行>.png に書く（あれば数を付ける）。作品のフォルダからの相対パスを返す。 */
@@ -125,7 +174,7 @@ export async function takePlayShot(project: Project, provider: BrowserProvider, 
     else {
       await untilReady(page, page.waitFor((n) => !!window.__liminalia?.shotState?.(n), skip, 90_000), 90);
       const state = await page.evaluate((n) => window.__liminalia?.shotState?.(n) ?? null, skip);
-      if (state && "blocked" in state) throw new StudioError(422, `${skip} ページ目より前の選択肢で止まりました（撮影は選択肢を選びません）。選択肢はその前のラベルから skip なしで、選んだ先はそのラベルから撮ってください`);
+      if (state && "blocked" in state) throw new StudioError(422, `${skip} ページ目より前の選択肢で止まりました（撮影時は選択肢を自動で選びません）。選択肢の画面はその前のラベルからページ送りを指定せずに、選んだ先はジャンプ先のラベルから撮影してください`);
     }
     await page.waitFor(() => window.__liminalia?.shotReady?.() !== false, null, 60_000).catch(() => undefined);
     await page.evaluate(async () => {
@@ -151,6 +200,7 @@ async function untilReady(page: BrowserPage, wait: Promise<void>, seconds: numbe
   try {
     await wait;
   } catch {
-    throw new Error(`${seconds} 秒待っても、ページが用意できません（${await describePage(page)}）`);
+    console.error(`Studio: ${seconds} 秒待っても、ページが用意できません`, await describePage(page));
+    throw new Error(`${seconds} 秒待っても、ページが用意できません`);
   }
 }

@@ -225,6 +225,7 @@ export function parse(source: string, file: string, options: ParseOptions = {}):
    * 選択肢の飛び先から後ろで知らせる（区切りとして読まれず、命令や名前の一部になって見つけにくい誤りになるため）。
    */
   const lintSpaces = (raw: string, line: number, kind: "command" | "option" | "text", shift = 0) => {
+    if (!ZERO_WIDTH.test(raw) && (kind === "text" || !ODD_SPACE.test(raw))) return;
     const from = kind === "option" ? Math.max(0, raw.lastIndexOf(" -> ")) : 0;
     let quoted = false;
     // "…" の中の \" は書き逃し（"…" の外の \ はそのままの文字）。\\ の直後の " は本物の引用符（args.ts の読み方と同じ）
@@ -369,13 +370,13 @@ export function parse(source: string, file: string, options: ParseOptions = {}):
       const close = stranger.speaker.length + NAME_OPEN.length + stranger.inner.length + 1;
       report("warning", "unknown-speaker", lineNo, `${stranger.speaker} は話者に登録されていないため、この行は台詞ではなく地の文になります（{name …} は話者の台詞にだけ書けます）`, {
         column: col,
-        hint: `${stranger.speaker} を話者（cast.json の speakers）に追加すると、名前の欄を ${stranger.inner} にした台詞になります`,
+        hint: `${stranger.speaker} を話者（cast.json の speakers）に追加すると、名前欄を ${stranger.inner} にした台詞になります`,
         fixes: [{ kind: "add-speaker", name: stranger.speaker }],
       });
       frame.body.push({ kind: "prose", content: [{ kind: "text", text: stranger.speaker }, ...inline(text.slice(close), lineNo, col + close)], line: lineNo, ...withId });
     } else {
       if (/^- .+ -> \S/.test(text)) {
-        report("warning", "option-outside-choice", lineNo, "選択肢の行（- … -> 飛び先）が @choice の外にあるため、本文になります", { column: col, hint: "選択肢の行の前に @choice、後に @end を書きます" });
+        report("warning", "option-outside-choice", lineNo, "選択肢の行（- … -> ジャンプ先）が @choice の外にあるため、本文になります", { column: col, hint: "選択肢の行の前に @choice、後に @end を書きます" });
       }
       frame.body.push({ kind: "prose", content: inline(text, lineNo, col), line: lineNo, ...withId });
     }
@@ -398,7 +399,7 @@ export function parse(source: string, file: string, options: ParseOptions = {}):
     if (tagged.bad) report("warning", "bad-line-id", lineNo, "行 ID に使えるのは英数字、_、- だけです（#line: から後ろも本文として表示されます）", { column: col + tagged.column, hint: "ユイ「おはよう」 #line:a1b2c3d4" });
     if (!tagged.id) return { body: tagged.body, id: undefined };
     const first = seenIds.get(tagged.id);
-    if (first !== undefined) report("error", "duplicate-line-id", lineNo, `行 ID ${tagged.id} は ${first} 行目でも使われています`, { column: col + tagged.column, hint: "どちらかの #line: を消して、lim i18n --stamp-ids で振り直します" });
+    if (first !== undefined) report("error", "duplicate-line-id", lineNo, `行 ID ${tagged.id} は ${first} 行目でも使われています`, { column: col + tagged.column, hint: "どちらかの #line: を削除して、lim i18n --stamp-ids で振り直します" });
     else seenIds.set(tagged.id, lineNo);
     return { body: tagged.body, id: tagged.id };
   }
@@ -432,7 +433,7 @@ export function parse(source: string, file: string, options: ParseOptions = {}):
     // 行末の // は命令の続きとして読まれ、見当違いの誤りになる。誤りにして、残りの行だけを読む
     const cut = trailingComment(line, true);
     if (cut >= 0) {
-      report("error", "trailing-comment", lineNo, "行末のコメントは書けません", { column: col + cut, hint: "コメントは命令の前の行に // で書きます", fix: { kind: "replace", find: line.slice(cut), with: "" } });
+      report("error", "trailing-comment", lineNo, "行末のコメントは書けません", { column: col + cut, hint: "コメントはコマンドの前の行に // で書きます", fix: { kind: "replace", find: line.slice(cut), with: "" } });
       line = line.slice(0, cut).trimEnd();
     }
     // 命令名の後ろの区切りは空白なら何でも読む（ノーブレークスペースなどは lintSpaces が警告する）
@@ -606,18 +607,18 @@ export function parse(source: string, file: string, options: ParseOptions = {}):
           return end;
         }
         case "set": {
-          const s = /^(.+?)\s*(\+=|-=|\*=|\/=|=)\s*(.*)$/.exec(rest);
+          const s = splitSetOp(rest);
           if (!s) {
             report("error", "bad-set", lineNo, "@set は `@set 変数 = 式`（= += -= *= /=）の形で書きます", { column: restCol, hint: "@set game.trust += 1" });
             return;
           }
-          const target = expr(s[1]!, lineNo, restCol);
-          const value = expr(s[3]!, lineNo, restCol + rest.indexOf(s[3]!));
+          const target = expr(s.target, lineNo, restCol);
+          const value = expr(s.value, lineNo, restCol + s.valueAt);
           if (target && !isAssignable(target)) {
             report("error", "bad-set-target", lineNo, "@set の左辺は変数（game.x / system.x / temp.x / ローカル変数）です", { column: restCol });
             return;
           }
-          if (target && value) frame.body.push({ kind: "set", target, op: s[2] as "=", value, line: lineNo });
+          if (target && value) frame.body.push({ kind: "set", target, op: s.op as "=", value, line: lineNo });
           return;
         }
         case "let": {
@@ -931,4 +932,38 @@ function closingParen(text: string): number {
 /** to= の候補（`#a,#b,ch2#start`。区切りはカンマ）。 */
 function splitCandidates(text: string): string[] {
   return text.split(",").map((t) => t.trim()).filter((t) => t !== "");
+}
+
+/**
+ * @set の `左辺 演算子 右辺` を分ける。'…'・"…"・括弧（() [] {}）の中の = は演算子にしない
+ * （`@set game.d["x=y"] = 1` の添字の文字列の = で分かないため）。無ければ null。
+ */
+export function splitSetOp(rest: string): { target: string; op: string; value: string; valueAt: number } | null {
+  let quoted: string | null = null;
+  let depth = 0;
+  const at = (opStart: number, opEnd: number) => {
+    let v = opEnd;
+    while (rest[v] === " " || rest[v] === "\t") v++;
+    return { target: rest.slice(0, opStart).trimEnd(), op: rest.slice(opStart, opEnd), value: rest.slice(v), valueAt: v };
+  };
+  for (let i = 0; i < rest.length; i++) {
+    const c = rest[i]!;
+    if (quoted !== null) {
+      if (c === "\\") i++;
+      else if (c === quoted) quoted = null;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quoted = c;
+    } else if (c === "(" || c === "[" || c === "{") {
+      depth++;
+    } else if (c === ")" || c === "]" || c === "}") {
+      depth = Math.max(0, depth - 1);
+    } else if (depth === 0 && c === "=") {
+      return at(i, i + 1);
+    } else if (depth === 0 && (c === "+" || c === "-" || c === "*" || c === "/") && rest[i + 1] === "=") {
+      return at(i, i + 2);
+    }
+  }
+  return null;
 }

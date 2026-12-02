@@ -141,8 +141,7 @@ export function playerInfo(p: Project, o: { dev?: boolean } = {}): Record<string
     entry: p.config.entry,
     titleScreen: p.config.titleScreen ?? true,
     screen: p.screen,
-    ...(p.config.saves?.protect || p.config.saves?.carryFrom ? { saves: { ...(p.config.saves.protect ? { protect: true } : {}), ...(p.config.saves.carryFrom ? { carryFrom: p.config.saves.carryFrom } : {}) } } : {}),
-    ...(p.config.afterLoad ? { afterLoad: p.config.afterLoad } : {}),
+    ...(p.config.saves?.protect || p.config.saves?.carryFrom || p.config.saves?.migrations ? { saves: { ...(p.config.saves.protect ? { protect: true } : {}), ...(p.config.saves.carryFrom ? { carryFrom: p.config.saves.carryFrom } : {}), ...(p.config.saves.migrations === undefined ? {} : { migrations: p.config.saves.migrations }) } } : {}),
     ...(p.config.build?.crashReport?.url ? { crashReport: { url: p.config.build.crashReport.url } } : {}),
     // 遊ばれ方の統計（任意。遊ぶ人に尋ねて、送ると答えたときだけ）
     ...(p.config.build?.analytics?.url ? { analytics: { url: p.config.build.analytics.url } } : {}),

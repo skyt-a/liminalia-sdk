@@ -28,12 +28,12 @@ export interface CommandMeta {
   advanced?: true;
 }
 
-const screen = (keywords: string[], preview?: CommandPreview): CommandMeta => ({ category: "screen", keywords, ...(preview ? { preview } : {}) });
-const sprite = (keywords: string[], preview?: CommandPreview): CommandMeta => ({ category: "sprite", keywords, ...(preview ? { preview } : {}) });
-const sound = (keywords: string[]): CommandMeta => ({ category: "sound", keywords });
-const motion = (keywords: string[], preview?: CommandPreview): CommandMeta => ({ category: "motion", keywords, ...(preview ? { preview } : {}) });
-const flow = (keywords: string[]): CommandMeta => ({ category: "flow", keywords });
-const system = (keywords: string[]): CommandMeta => ({ category: "system", keywords });
+const screen = /* @__NO_SIDE_EFFECTS__ */ (keywords: string[], preview?: CommandPreview): CommandMeta => ({ category: "screen", keywords, ...(preview ? { preview } : {}) });
+const sprite = /* @__NO_SIDE_EFFECTS__ */ (keywords: string[], preview?: CommandPreview): CommandMeta => ({ category: "sprite", keywords, ...(preview ? { preview } : {}) });
+const sound = /* @__NO_SIDE_EFFECTS__ */ (keywords: string[]): CommandMeta => ({ category: "sound", keywords });
+const motion = /* @__NO_SIDE_EFFECTS__ */ (keywords: string[], preview?: CommandPreview): CommandMeta => ({ category: "motion", keywords, ...(preview ? { preview } : {}) });
+const flow = /* @__NO_SIDE_EFFECTS__ */ (keywords: string[]): CommandMeta => ({ category: "flow", keywords });
+const system = /* @__NO_SIDE_EFFECTS__ */ (keywords: string[]): CommandMeta => ({ category: "system", keywords });
 
 const META: Readonly<Record<string, CommandMeta>> = {
   // ---- 背景と画面 ----

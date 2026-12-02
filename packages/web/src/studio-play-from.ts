@@ -17,3 +17,24 @@ export function readPlayFrom(id: string | null, storage: Pick<Storage, "getItem"
     return null;
   }
 }
+
+/** 開発サーバーの、預けたセーブを id で返す口（@liminalia/studio の protocol.ts の STUDIO_API + PLAY_FROM_SAVE_ROUTE と同じ）。 */
+const PLAY_FROM_SAVE = "/__liminalia/studio/api/play-from/save";
+
+/**
+ * 「ここから遊ぶ」のセーブを読む。制作画面とゲームのオリジンを分けた開発サーバーでは localStorage を分け合わないので、
+ * 制作画面が開発サーバーに預けたものを id で受け取る（無ければ、同じオリジンの localStorage の分）。
+ */
+export async function fetchPlayFrom(id: string | null, fetcher: (url: string) => Promise<Response> = (url) => fetch(url, { cache: "no-store" })): Promise<SaveData | null> {
+  if (!id) return null;
+  try {
+    const r = await fetcher(`${PLAY_FROM_SAVE}?id=${encodeURIComponent(id)}`);
+    if (r.ok) {
+      const v = (await r.json()) as { save?: unknown };
+      if (v.save && typeof v.save === "object") return v.save as SaveData;
+    }
+  } catch {
+    // 開発サーバーが答えなければ、localStorage の分を見る
+  }
+  return readPlayFrom(id);
+}

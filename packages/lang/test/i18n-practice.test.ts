@@ -159,7 +159,7 @@ describe("訳の受け渡しの実務", () => {
     expect(xliff).toContain(
       '<source>「<ph id="1" ctype="x-ruby">{r 黄昏|たそがれ}</ph>の<g id="2" ctype="bold">空</g>だ<x id="3" ctype="lb" equiv-text="{br}"/>きれい<ph id="4" ctype="x-command">{@wait 1s}</ph>」</source>',
     );
-    expect(xliff).toContain("<note>話者: ユイ\n場面: north\n位置: a.lim 3 行目\n前の行: 朝だ。\n次の行: - 行く\n長さの目安: 原文 11 字</note>");
+    expect(xliff).toContain("<note>話者: ユイ\nシーン: north\n位置: a.lim 3 行目\n前の行: 朝だ。\n次の行: - 行く\n長さの目安: 原文 11 字</note>");
     const en = translationToXliff(base, "ja", { context: exchangeContext(files), noteLanguage: "en" });
     expect(en).toContain("<note>Speaker: ユイ\nScene: north\nPosition: a.lim line 3\nPrevious line: 朝だ。\nNext line: - 行く\nLength: 11 characters in the source</note>");
   });
@@ -189,7 +189,7 @@ describe("訳の受け渡しの実務", () => {
   it("表: 書き方の読めない訳は書かず、表の行と訳の何文字目かを返す。原文が変わった行の鍵を返す。文脈の列に場所と前後の行", () => {
     const rows = parseCsv(translationToCsv(base, { context: exchangeContext(files) }));
     const say = rows.find((r) => r[0] === sayKey)!;
-    expect(say[7]).toBe("場面: north\n位置: a.lim 3 行目\n前の行: 朝だ。\n次の行: - 行く\n長さの目安: 原文 11 字");
+    expect(say[7]).toBe("シーン: north\n位置: a.lim 3 行目\n前の行: 朝だ。\n次の行: - 行く\n長さの目安: 原文 11 字");
     const edited = rows.map((r) => (r[0] === sayKey ? [...r.slice(0, 4), "“Dusk {r }”", ...r.slice(5)] : r[1] === "choice" ? [r[0]!, r[1]!, r[2]!, "行こう", "Go"] : r));
     const back = applyTranslationTable(base, toCsv(edited));
     expect(back.rejected).toEqual([{ key: sayKey, at: { row: rows.findIndex((r) => r[0] === sayKey) + 1 }, column: 7, message: expect.any(String) }]);

@@ -1,11 +1,10 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { PLUGIN_API_VERSION } from "@liminalia/lang";
 import { pluginEntry, resolvePackageDir } from "@liminalia/project";
-import type { CatalogInstallResult, CatalogPluginInfo, PartWrite, PluginInfo, PluginPart } from "../protocol.ts";
-import { compareVersions, copyPluginFolder, readCatalog, type CatalogItem } from "./catalog.ts";
+import type { PartWrite, PluginInfo, PluginPart } from "../protocol.ts";
 import { updateConfigPart } from "./manage-shared.ts";
-import { BACKUP_DIR, versionStamp, writeAtomic } from "./versions.ts";
+import { writeAtomic } from "./versions.ts";
 import { StudioError, type StudioWorkspace } from "./workspace.ts";
 
 // ---- プラグイン ----
@@ -111,79 +110,6 @@ export function createPlugin(ws: StudioWorkspace, name: string, parts: PluginPar
   }
   setPlugins(ws, [...specs, spec]);
   return spec;
-}
-
-// ---- 公式のプラグイン（同梱の一覧から入れる。./catalog.ts） ----
-
-/** 入れ直す前の版を残す数（プラグインごと）。 */
-const PLUGIN_BACKUP_KEEP = 3;
-
-/** 作品の plugins/<id> に入っているもの（同じパッケージなら版、別のものなら other）。 */
-function installedCatalogPlugin(ws: StudioWorkspace, item: CatalogItem): { version: string | null; other?: string } {
-  const file = join(ws.project.root, "plugins", item.entry.id, "package.json");
-  if (!existsSync(join(ws.project.root, "plugins", item.entry.id))) return { version: null };
-  try {
-    const pkg = JSON.parse(readFileSync(file, "utf8")) as { name?: string; version?: string };
-    if (pkg.name !== item.packageName) return { version: null, other: pkg.name ?? item.entry.id };
-    return { version: pkg.version ?? "" };
-  } catch {
-    // 入っているものの package.json が読めなければ、別のものとして上書きを確かめる
-    return { version: null, other: item.entry.id };
-  }
-}
-
-/** 公式のプラグインの一覧と、作品に入れてあるかどうか。catalog は一覧のフォルダ（catalogDir()）。 */
-export function catalogPlugins(ws: StudioWorkspace, catalog: string | null): CatalogPluginInfo[] {
-  const specs = ws.readConfig().plugins ?? [];
-  return readCatalog(catalog).map((item) => {
-    const { entry } = item;
-    const installed = installedCatalogPlugin(ws, item);
-    const error = !item.dir
-      ? `同梱のフォルダが見つかりません（${entry.folderEnv ? `環境変数 ${entry.folderEnv} か、` : ""}${entry.folder}）`
-      : installed.other
-        ? `plugins/${entry.id} に別のプラグイン（${installed.other}）があるため入れられません`
-        : undefined;
-    return {
-      id: entry.id,
-      name: entry.name,
-      nameEn: entry.nameEn,
-      description: entry.description,
-      descriptionEn: entry.descriptionEn,
-      version: item.version,
-      entries: item.entries,
-      installed: installed.version,
-      added: specs.includes(`./plugins/${entry.id}`),
-      update: installed.version !== null && item.version !== "" && compareVersions(item.version, installed.version) > 0,
-      ...(error ? { error } : {}),
-      ...(!item.dir ? { unavailable: true as const } : {}),
-    };
-  });
-}
-
-/**
- * 公式のプラグインを作品の plugins/<id> に写し、liminalia.json の plugins に ./plugins/<id> を足す（起動し直すと効く）。
- * すでに入れてあれば入れ直す（前の版は .liminalia/backups/plugins/<id>-<日時> に残す）。
- */
-export function installPlugin(ws: StudioWorkspace, catalog: string | null, id: string): CatalogInstallResult {
-  const item = readCatalog(catalog).find((i) => i.entry.id === id);
-  if (!item) throw new StudioError(404, `公式のプラグイン ${id} はありません`);
-  if (!item.dir) throw new StudioError(404, `公式のプラグイン ${id} のフォルダが見つかりません`);
-  const installed = installedCatalogPlugin(ws, item);
-  if (installed.other) throw new StudioError(409, `plugins/${id} に別のプラグイン（${installed.other}）があります。フォルダの名前を変更してから入れてください`);
-  const dest = join(ws.project.root, "plugins", id);
-  if (existsSync(dest)) {
-    const backups = join(ws.project.root, BACKUP_DIR, "plugins");
-    mkdirSync(backups, { recursive: true });
-    renameSync(dest, join(backups, `${id}-${versionStamp(new Date())}`));
-    const old = readdirSync(backups).filter((n) => n.startsWith(`${id}-`)).sort().reverse();
-    for (const name of old.slice(PLUGIN_BACKUP_KEEP)) rmSync(join(backups, name), { recursive: true, force: true });
-  }
-  mkdirSync(dirname(dest), { recursive: true });
-  copyPluginFolder(item.dir, dest);
-  const spec = `./plugins/${id}`;
-  const specs = ws.readConfig().plugins ?? [];
-  if (!specs.includes(spec)) setPlugins(ws, [...specs, spec]);
-  return { spec, version: item.version };
 }
 
 /** ひな形が読むパッケージ（プラグインとの約束 @liminalia/sdk の入口。制作画面のサーバーは描画側を読まないので、名前は文字列として書く）。 */

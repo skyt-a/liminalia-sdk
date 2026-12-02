@@ -1,3 +1,6 @@
+import type { PlayRecording, PlayState } from "@liminalia/editor/play-recording";
+import { recordPlay } from "./play-recording.ts";
+import { markFeedbackShot } from "./feedback-mark.ts";
 import { saveFile } from "./system/download.ts";
 import { TEXT } from "./system/strings.ts";
 import { captureStage } from "./system/thumbnail.ts";
@@ -29,6 +32,7 @@ export interface FeedbackRecord {
   time: string;
   /** スクリーンショット（data:image/jpeg;base64,…）。 */
   shot?: string;
+  recording?: PlayRecording;
   userAgent: string;
 }
 
@@ -36,6 +40,7 @@ export interface FeedbackOptions {
   stage: HTMLElement;
   project: { id: string; version?: string; variant?: { name: string }; feedback?: { url?: string } };
   build: { date?: string } | null;
+  playState(): PlayState;
   where(): { file: string; line: number; key?: string } | null;
 }
 
@@ -90,6 +95,7 @@ function layerOf(stage: HTMLElement): HTMLElement {
 /** 舞台の隅のボタンと F8 を置く。 */
 export function installFeedback(o: FeedbackOptions): void {
   const T = TEXT.feedback;
+  const recording = recordPlay(o.stage, o.project.id, o.playState);
   const open = () => {
     if (o.stage.querySelector(".lm-feedback-backdrop")) return;
     // 欄を開く前に撮る（欄が写らないように）
@@ -102,7 +108,7 @@ export function installFeedback(o: FeedbackOptions): void {
     } catch {
       // 撮れなくても文だけで送れる
     }
-    showDialog(o, shot);
+    showDialog(o, shot, recording());
   };
   const trigger = button("lm-button lm-feedback-button", T.button, open);
   trigger.title = T.buttonTitle;
@@ -117,7 +123,7 @@ export function installFeedback(o: FeedbackOptions): void {
   installStyle();
 }
 
-function showDialog(o: FeedbackOptions, shot: string): void {
+function showDialog(o: FeedbackOptions, shot: string, recording: PlayRecording | null): void {
   const T = TEXT.feedback;
   const at = o.where();
   const body = el("textarea", "lm-feedback-body");
@@ -132,15 +138,17 @@ function showDialog(o: FeedbackOptions, shot: string): void {
   const status = el("p", "lm-feedback-status");
   const send = button("lm-button lm-primary", o.project.feedback?.url ? T.send : T.save, () => void submit());
   const cancel = button("lm-button", T.cancel, () => close(), "cancel");
-  const img = shot ? Object.assign(el("img", "lm-feedback-shot"), { src: shot, alt: T.shot }) : null;
+  const markedShot = shot ? markFeedbackShot(shot) : null;
+  const attach = Object.assign(el("input"), { type: "checkbox" });
   const box = el(
     "div",
     "lm-dialog lm-feedback",
     el("h2", "lm-screen-title", T.title),
     el("p", "lm-feedback-where", at ? T.where(at.file, at.line) : T.nowhere),
-    ...(img ? [img] : []),
+    ...(markedShot ? [markedShot.element] : []),
     body,
     el("label", "lm-feedback-label", T.name, name),
+    ...(recording ? [el("label", "lm-feedback-label", attach, T.attachRecording)] : []),
     status,
     el("div", "lm-dialog-buttons", cancel, send),
   );
@@ -179,7 +187,8 @@ function showDialog(o: FeedbackOptions, shot: string): void {
       body: text,
       author: name.value.trim(),
       time: new Date().toISOString(),
-      ...(shot ? { shot } : {}),
+      ...(markedShot ? { shot: markedShot.image() } : {}),
+      ...(recording && attach.checked ? { recording } : {}),
       userAgent: navigator.userAgent,
     };
     const done = await deliverFeedback(record, o.project.feedback?.url);
@@ -212,7 +221,10 @@ function installStyle(): void {
 .lm-feedback .lm-screen-title { margin: 0; font-size: 18px; }
 .lm-feedback-where, .lm-feedback-status { margin: 0; font-size: 14px; color: var(--lm-fg-muted); }
 .lm-feedback-status:empty { display: none; }
-.lm-feedback-shot { width: 100%; max-height: 180px; object-fit: contain; background: var(--lm-thumb-bg, #000); border: 0.5px solid var(--lm-border); }
+.lm-feedback-mark { display: grid; justify-items: center; gap: 6px; min-width: 0; }
+.lm-feedback-mark-frame { position: relative; max-width: 100%; cursor: crosshair; touch-action: none; }
+.lm-feedback-shot { display: block; max-width: 100%; max-height: min(180px, 28vh); width: auto; height: auto; pointer-events: none; }
+.lm-feedback-mark-outline { position: absolute; box-sizing: border-box; border: 1px solid #ffda60; box-shadow: 0 0 0 1px #101014, inset 0 0 0 1px #101014; pointer-events: none; }
 .lm-feedback-body, .lm-feedback-name { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; color: var(--lm-fg); background: var(--lm-control-bg); border: 0.5px solid var(--lm-border); border-radius: var(--lm-radius); padding: 6px 8px; }
 .lm-feedback-body { resize: vertical; }
 .lm-feedback-label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }

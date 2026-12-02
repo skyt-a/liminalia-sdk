@@ -5,7 +5,6 @@ import {
   normalizeBooleanArgs,
   chapterOf,
   check,
-  contextAt,
   countEndings,
   endingKinds,
   endingRecordKey,
@@ -19,7 +18,6 @@ import {
   castForSpeaker,
   createRegistry,
   paramLocalName,
-  FORBIDDEN_PROPERTIES,
   parse,
   parseInline,
   parseLiteral,
@@ -36,7 +34,6 @@ import {
   type Argument,
   type CastEntry,
   type ChapterInfo,
-  type ChoiceOption,
   type CommandDefaults,
   type CommandSpec,
   type Diagnostic,
@@ -51,13 +48,15 @@ import {
 } from "@liminalia/lang";
 import { chatDialogueActive, chatPartsText, pushChatMessage, type ChatDialogue } from "./chat.ts";
 import { CORE_IMPLEMENTATIONS } from "./commands.ts";
+import { assertJson, interactionContext, type PluginContract } from "./interaction.ts";
+import { createStep, type StageInput, type UserInput } from "./transition.ts";
 import type { ChoiceLook, CoSpeaker, Host, PresentEvent, TextStyle } from "./host.ts";
-import { buildProgram, type Instruction, type Program, type Unit, type UserFunction } from "./program.ts";
+import { buildProgram, unitContextAt, type Instruction, type Program, type Unit, type UserFunction } from "./program.ts";
 import { collectPrefetch } from "./prefetch.ts";
-import { argOrigin, noteArgOrigin, textOrigins, withOrigins, type TextOrigin } from "./retranslate.ts";
-import { migrateSave } from "./save.ts";
-import { clonePlain, createState, toSaveData, voiceFile, voiceFilterFor, type NvlPage, type NvlPart, type GameState, type Position, type SaveData, type Snapshot, type VoiceCue } from "./state.ts";
-import { checkedDivision, display, evaluate, EvalError, nextRandom, truthy, type EvalEnv, type Scope, type Value } from "./value.ts";
+import { argOrigin, noteArgOrigin, noteWrittenArgs, textOrigins, withOrigins, type TextOrigin } from "./retranslate.ts";
+import { migrateProjectSave, migrateSave, readSaveMigrations } from "./save.ts";
+import { clonePlain, createState, toSaveData, voiceFile, voiceFilterFor, type NvlPage, type NvlPart, type InlineFrame, type GameState, type Position, type PresentedChoice, type PresentedDialogue, type RuntimeSnapshot, type SaveData, type StageState, type Snapshot, type VoiceAuto, type VoiceCue } from "./state.ts";
+import { display, equals, evaluate, EvalError, truthy, type EvalEnv, type Scope, type Value } from "./value.ts";
 
 export type Args = Record<string, Value>;
 
@@ -66,6 +65,9 @@ export interface CommandContext {
   state: GameState;
   /** 状態を更新したあとに呼び、描画側に反映させる。 */
   present(args: Args, wait: boolean): Promise<Value | void>;
+  /** 組み込み画面の状態を進める。画面の入力と探索は同じイベントを使う。 */
+  interact(args: Args): Promise<Value | undefined>;
+  applyStage(input: StageInput): void;
   signal: AbortSignal;
   /** @end までの行をそのまま持つ命令（@html）の中身（字下げをそろえたもの）。ほかの命令では無い。 */
   body?: string;
@@ -118,9 +120,18 @@ export interface PickOutcome<T> {
   value: T;
 }
 
+/** 標準の画面を使うときと、そのセーブを読むときだけロードする。 */
+export interface NativeInteractionProvider {
+  readonly id: string;
+  load(): Promise<PluginContract>;
+}
+
 /** 命令の実装。仕様（spec）はレジストリと共有する。 */
 export interface CommandImpl {
   spec: CommandSpec;
+  interaction?: PluginContract;
+  /** 組み込み命令がデータを読み、ctx.interact を起動するための契約。 */
+  nativeInteraction?: NativeInteractionProvider;
   run(args: Args, ctx: CommandContext): void | Promise<void>;
   /**
    * 自動確認（Host.automated。lim playtest・lim shot・全ルートテスト）での進め方。あれば、ctx.present は描画側へ描かせずに
@@ -134,11 +145,13 @@ export interface CommandImpl {
  * 実行器をまたいで使う、読んだ台本の控え（ファイル → 本文と、それを読み解いたもの）。巻き戻しやロードで実行器を作り直しても、
  * 本文が同じなら読み解き直さない。本文が変われば（開発中の書き換え）読み直す。中身は読むだけで書き換えない。
  */
-export type ProgramCache = Map<string, { source: string; speakers: string; program: Program; script: Script }>;
+export type ProgramCache = Map<string, { source: string; speakers: string; program: Program; script: Script; diagnostics?: Diagnostic[]; diagnosticsRegistry?: Registry }>;
 
 export interface RuntimeOptions {
   /** 実行器をまたいで使う読んだ台本の控え（遊ぶ側が一回のプレイを作り直すたびに渡す）。 */
   programCache?: ProgramCache;
+  /** ヘッドレス探索・sweep 用の高速モード（各台詞行ごとの再開スナップショット生成や dialogue 検証を省く）。 */
+  fastHeadless?: boolean;
   /** 話者として認める名前（project.lim.json の speakers）。 */
   speakers?: Iterable<string>;
   /** 作品固有の命令。組み込みの命令と同名なら上書きする。 */
@@ -212,11 +225,6 @@ export interface RuntimeOptions {
    */
   voiceLock?: VoiceLock | null;
   /**
-   * ロードの直後に呼び出す位置（`ファイル#ラベル`。liminalia.json の afterLoad）。セーブに入らない temp を計算し直すなど。
-   * @return でロードしたページへ戻る。
-   */
-  afterLoad?: string;
-  /**
    * CG として解放する画像か（@liminalia/lang の cgMatcher(extra)。liminalia.json の extra.cg と extra.cgAuto）。あれば、CG として解放する印の
    * あるパラメータ（@bg の image など）で出した画像を system.cg_unlocked に入れる。描画しない実行（道筋の探索・網羅）やスキップ中でも同じに効く。
    */
@@ -237,10 +245,10 @@ export interface RuntimeOptions {
    */
   stripQuotes?: () => boolean;
   /**
-   * 作品の版（liminalia.json の version）。セーブに入れ、式の save.version で読める（ロードの後の処理 afterLoad で、
-   * 前の版のセーブの変数を付け替えるため）。
+   * 作品の版（liminalia.json の version）。セーブに入れ、式の save.version で読める。
    */
   gameVersion?: string;
+  saveMigrations?: unknown;
 }
 
 /** start の指定。 */
@@ -279,15 +287,24 @@ export type RunResult =
  * lim build の前の検査で済んでいるので、書き出したゲームでは読み込みの誤りだけを知らせ、検査を束に入れない。
  */
 declare const __LIMINALIA_EXPORT__: boolean | undefined;
+declare const __LIMINALIA_SAVE_MIGRATIONS__: boolean | undefined;
 export class Runtime {
   state: GameState;
-  /** 全セーブ共通の変数。保存は Host 側で行う。 */
-  system: Scope = {};
+  private revision = 0;
+  private reconciledDialogue: PresentedDialogue | null = null;
+  /** 同じ実行器でプレイを始め直したり過去の状態を開いたりした回数。 */
+  get restoreRevision(): number { return this.revision; }
+  /** 既存のホスト向けの口。渡された変数は実行器の所有する写しにする。 */
+  get system(): Scope { return this.state.system; }
+  set system(value: Scope) { this.state.system = clonePlain(value); }
   /** 訳（多言語）。null なら原文。遊んでいる途中で言語を替えたら、次のページから効く。 */
   translator: Translator | null = null;
 
   private readonly programs = new Map<string, Program>();
   private readonly implementations = new Map<string, CommandImpl>();
+  private step: ReturnType<typeof createStep>;
+  private readonly pluginContracts = new Map<string, PluginContract>();
+  private readonly nativeProviders = new Map<string, NativeInteractionProvider>();
   readonly registry: Registry;
   private readonly speakers: string[];
   private readonly maxSteps: number;
@@ -296,8 +313,6 @@ export class Runtime {
   private readonly onAssign: RuntimeOptions["onAssign"];
   private readonly onStep: RuntimeOptions["onStep"];
   private readonly beforeStep: RuntimeOptions["beforeStep"];
-  /** ロードの直後に呼び出す位置（options.afterLoad）。 */
-  private readonly afterLoad: string | undefined;
   /** 作品のコマンドの既定値（options.commandDefaults）。@define のマクロを呼ぶときに重ねる。 */
   private readonly commandDefaults: CommandDefaults | undefined;
   /** 変数の初期値（options.variables を置き場所ごとに分けたもの）。 */
@@ -318,7 +333,7 @@ export class Runtime {
    * resumeAt に着いた時点の状態。ページの途中でセーブしたら、位置だけでなく状態もページの頭のものにする。
    * そうしないと、ロードしてページを頭から流し直したとき、本文中の命令（{@…}）が二度効く。
    */
-  private resumeState: SaveData | null = null;
+  private resumeState: RuntimeSnapshot | null = null;
   private steps = 0;
   /** 本文のページを出している最中か（本文の中の命令を実行しているとき true）。 */
   private inPage = false;
@@ -351,6 +366,15 @@ export class Runtime {
       const spec = applyCommandDefaults(impl.spec, options.commandDefaults);
       this.implementations.set(impl.spec.name, spec === impl.spec ? impl : { ...impl, spec });
     }
+    for (const impl of this.implementations.values()) {
+      if (impl.nativeInteraction) this.nativeProviders.set(impl.nativeInteraction.id, impl.nativeInteraction);
+      const interaction = impl.interaction;
+      if (!interaction) continue;
+      const prior = this.pluginContracts.get(interaction.id);
+      if (prior && prior !== interaction) throw new EvalError(`Duplicate plugin id: ${interaction.id}`);
+      this.pluginContracts.set(interaction.id, interaction);
+    }
+    this.step = createStep([...this.pluginContracts.values()]);
     this.registry = createRegistry([...this.implementations.values()].map((i) => i.spec));
     this.speakers = [...(options.speakers ?? [])];
     this.maxSteps = options.maxSteps ?? 1_000_000;
@@ -359,7 +383,6 @@ export class Runtime {
     this.onAssign = options.onAssign;
     this.onStep = options.onStep;
     this.beforeStep = options.beforeStep;
-    this.afterLoad = options.afterLoad;
     this.commandDefaults = options.commandDefaults;
     this.isCg = options.cg ?? null;
     this.cast = options.cast;
@@ -392,7 +415,9 @@ export class Runtime {
    */
   async start(target: string, options: StartOptions = {}): Promise<RunResult> {
     const [file = "", label = null] = target.split("#");
-    this.state = { ...createState(file, this.state.seed), temp: this.state.temp };
+    this.revision++;
+    this.state = { ...createState(file, this.state.seed), system: this.system, temp: this.state.temp };
+    this.updateClock();
     if (this.gameVersion) this.state.gameVersion = this.gameVersion;
     this.state.game = structuredClone(this.gameDefaults);
     this.fillSystemDefaults();
@@ -412,9 +437,35 @@ export class Runtime {
   }
 
   /** 現在の状態をセーブデータにする。ページや選択肢の途中なら、そのページ（選択肢）から再開する位置にする。 */
-  save(): SaveData {
-    const data = this.resumeAt && this.resumeState ? clonePlain(this.resumeState) : toSaveData(this.state);
-    if (this.resumeAt) data.position = { ...this.resumeAt };
+  save(sample?: { choiceRemaining?: number; bgm?: { file: string; position: number } }): RuntimeSnapshot {
+    let data: RuntimeSnapshot;
+    if (!this.state.dialogue && this.resumeAt && this.resumeState) {
+      data = clonePlain(this.resumeState);
+    } else if (this.options.fastHeadless) {
+      data = clonePlain(this.state);
+      if (!this.state.dialogue && this.resumeAt && this.resumeStagePatch) {
+        const p = this.resumeStagePatch;
+        data.stage.window = p.window;
+        if (p.noclickPage === undefined) delete data.stage.noclickPage;
+        else data.stage.noclickPage = clonePlain(p.noclickPage);
+        if (p.windowSuppressed === undefined) delete data.stage.windowSuppressed;
+        else data.stage.windowSuppressed = p.windowSuppressed;
+      }
+    } else {
+      data = toSaveData(this.state);
+    }
+    if (data.interaction) data.position = { ...data.interaction.position };
+    else if (data.dialogue) data.position = { ...data.dialogue.position };
+    else if (data.choice) data.position = { ...data.choice.position };
+    else if (this.resumeAt) data.position = { ...this.resumeAt };
+    if (!this.options.fastHeadless || Object.keys(data.plugins).length > 0) this.validatePlugins(data.plugins);
+    if (data.choice && data.choice.timeout !== null && sample?.choiceRemaining !== undefined && Number.isFinite(sample.choiceRemaining)) {
+      data.choice.timeout = Math.max(0, Math.min(data.choice.timeout, sample.choiceRemaining));
+    }
+    if (data.stage.bgm && !data.stage.bgm.paused && sample?.bgm?.file === data.stage.bgm.file
+      && Number.isFinite(sample.bgm.position) && sample.bgm.position >= 0) {
+      data.stage.bgm.position = sample.bgm.position;
+    }
     // 今の作品の版を入れる（ロードした前の版のセーブも、セーブし直せば今の版のものになる）
     if (this.gameVersion) data.gameVersion = this.gameVersion;
     const anchor = this.anchorOf(data.position);
@@ -425,6 +476,25 @@ export class Runtime {
       return a ? { ...frame, return: { ...frame.return, anchor: a } } : frame;
     });
     return data;
+  }
+
+  private async loadNativeContract(provider: NativeInteractionProvider): Promise<PluginContract> {
+    const previous = this.pluginContracts.get(provider.id);
+    if (previous) return previous;
+    const contract = await provider.load();
+    if (contract.id !== provider.id) throw new EvalError(`Invalid native interaction: ${provider.id}`);
+    this.pluginContracts.set(provider.id, contract);
+    this.step = createStep([...this.pluginContracts.values()]);
+    return contract;
+  }
+
+  private validatePlugins(plugins: RuntimeSnapshot["plugins"]): void {
+    assertJson(plugins);
+    for (const [id, slot] of Object.entries(plugins)) {
+      const contract = this.pluginContracts.get(id);
+      if (!contract || !slot || slot.version !== contract.version) throw new EvalError(`Invalid or incompatible plugin state: ${id}`);
+      contract.validate(slot.state as Parameters<PluginContract["validate"]>[0]);
+    }
   }
 
   /** 読み込み済みの実行単位（無ければ undefined。save は同期なので読み込まない）。 */
@@ -526,14 +596,22 @@ export class Runtime {
   /**
    * セーブデータから再開する。描画側には現在の状態をそのまま渡し直す。
    * options.call は、再開したページから場面（`#ラベル`・`ファイル#ラベル`）を呼ぶ（常駐のボタンの call=）。呼んだ場面は @return か、
-   * 次のラベルかファイルの終わりで戻り、そのページを出し直す。options.afterLoad を false にすると、作品の afterLoad を呼ばない
-   * （同じプレイの続きを組み立て直すとき）。
+   * 次のラベルかファイルの終わりで戻り、そのページを出し直す。
    */
-  async load(raw: SaveData, options: { call?: string; afterLoad?: boolean } = {}): Promise<RunResult> {
+  async load(raw: SaveData, options: {
+    call?: string;
+    /** 通常のスロットロードでは、ストレージ層から最新のプロフィールを渡す。 */
+    system?: Scope;
+    /** 制作画面の本文更新。移動先の同じページを表示していて舞台を引き継げたら true。 */
+    reusePage?(stage: StageState, file: string, line: number): boolean;
+  } = {}): Promise<RunResult> {
     // 古い版のセーブは今の版にする。新しい版・壊れたセーブは読まない
     let save: SaveData;
     try {
       save = migrateSave(raw);
+      if (typeof __LIMINALIA_SAVE_MIGRATIONS__ === "undefined" || __LIMINALIA_SAVE_MIGRATIONS__) {
+        save = migrateProjectSave(save, readSaveMigrations(this.options.saveMigrations), this.gameVersion);
+      }
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.host.onDiagnostic?.({ severity: "error", code: "save-version", message, file: "", line: 0 });
@@ -542,9 +620,47 @@ export class Runtime {
     await this.program(fileOf(save.position.unit));
     // 捨てた実行器は組み立て直さない（読み込みの途中で捨てられたとき、ほかの画面を上書きしないため）
     if (this.abort.signal.aborted) return { reason: "stopped", at: { ...save.position } };
-    this.state = { ...save, temp: this.state.temp };
+    this.revision++;
+    this.state = { ...save, temp: save.temp ?? this.state.temp, system: clonePlain(options.system ?? save.system ?? this.system), plugins: save.plugins ?? {}, interaction: save.interaction ?? null, choice: save.choice ?? null, dialogue: save.dialogue ?? null, clock: save.clock ?? this.state.clock };
+    try {
+      await Promise.all(Object.keys(this.state.plugins).flatMap((id) => {
+        const provider = this.nativeProviders.get(id);
+        return provider ? [this.loadNativeContract(provider)] : [];
+      }));
+      if (this.abort.signal.aborted) return { reason: "stopped", at: { ...save.position } };
+      this.validatePlugins(this.state.plugins);
+      if (this.state.interaction) {
+        const { command } = this.state.interaction;
+        const impl = this.implementations.get(command);
+        const contract = impl?.interaction ?? (impl?.nativeInteraction && this.pluginContracts.get(impl.nativeInteraction.id));
+        if (!contract) throw new EvalError(`Missing plugin for @${command}`);
+        interactionContext(contract, this.state);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.host.onDiagnostic?.({ severity: "error", code: "save-plugin", message, file: fileOf(save.position.unit), line: 0 });
+      return { reason: "error", at: { ...save.position }, message };
+    }
     this.state.position = await this.relocate(this.state.position);
     delete this.state.position.anchor;
+    if (this.state.choice) this.state.choice.position = { ...this.state.position };
+    if (this.state.dialogue) this.state.dialogue.position = { ...this.state.position };
+    if (this.state.interaction) {
+      const pos = this.state.position;
+      const unit = await this.unit(pos.unit);
+      const current = unit.instructions[pos.index];
+      if (current?.op !== "command" || current.name !== this.state.interaction.command) {
+        const previous = this.state.interaction;
+        const candidates = unit.instructions.flatMap((ins, index) => ins.op === "command" && ins.name === previous.command ? [index] : []);
+        if (candidates.length !== 1) {
+          const message = `Cannot locate saved interaction @${previous.command}`;
+          this.host.onDiagnostic?.({ severity: "error", code: "save-plugin", message, file: unit.file, line: current?.line ?? 0 });
+          return { reason: "error", at: { ...pos }, message };
+        }
+        pos.index = candidates[0]!;
+      }
+      this.state.interaction.position = { ...pos };
+    }
     await this.relocateReturns();
     // 初期値を足したあとのセーブにない変数は、初期値で補う
     for (const [k, v] of Object.entries(this.gameDefaults)) if (!(k in this.state.game)) this.state.game[k] = structuredClone(v);
@@ -552,15 +668,22 @@ export class Runtime {
     // セーブしたときと違う言語で遊んでいれば、置いたままの文字を今の言語にする
     this.retranslate();
     this.pageRead = false;
-    await this.host.present({ type: "command", name: "restore", args: {}, wait: false, stage: this.state.stage }, this.abort.signal);
+    const pos = this.state.position;
+    const unit = this.loadedUnit(pos.unit);
+    const instruction = unit?.instructions[pos.index];
+    const reused = !options.call && unit && instruction?.op === "say" && options.reusePage?.(this.state.stage, unit.file, instruction.line);
+    this.reconciledDialogue = null;
+    if (!reused) {
+      const saved = this.state.dialogue;
+      const dialogue = !options.call && unit && instruction?.op === "say" && saved?.language === this.language
+        && saved.page.origin?.source === printInline(instruction.content) && saved.header.speaker === instruction.speaker
+        ? { ...saved, header: { ...saved.header, at: { file: unit.file, line: instruction.line } } }
+        : null;
+      await this.reconcileStage(dialogue);
+      if (dialogue && this.host.reconcile) this.reconciledDialogue = saved;
+    }
     // 再開したページから場面を呼ぶ（戻ったらそのページを出し直す）
     if (options.call) await this.callScene(options.call, false, "here");
-    if (this.afterLoad && options.afterLoad !== false) {
-      // ロードしたページへ @return で戻るように呼び出す
-      this.state.callStack.push({ return: { ...this.state.position }, locals: this.state.locals });
-      this.state.locals = {};
-      await this.jump(this.afterLoad);
-    }
     return this.run();
   }
 
@@ -577,8 +700,14 @@ export class Runtime {
     const at = this.state.position;
     // here は、今の位置（まだ実行していない命令）へ戻る（ロードしたページを出し直す）
     const back = from === "here" ? { ...at } : again ? { unit: at.unit, index: Math.max(0, at.index - 1) } : { ...at };
-    this.state.callStack.push({ return: back, locals: this.state.locals, scene: true });
-    this.state.locals = {};
+    this.applyControl({
+      type: "call",
+      frame: {
+        return: back, locals: this.state.locals, scene: true,
+        ...(from === "here" && this.state.choice ? { choice: this.state.choice } : {}),
+        ...(from === "here" && this.state.dialogue ? { dialogue: this.state.dialogue } : {}),
+      },
+    });
     await this.jump(target);
     // 呼んだ場面のラベルそのものでは戻らないよう、ラベルを踏んでから始める（入った回数は数える）
     const unit = await this.unit(this.state.position.unit);
@@ -591,14 +720,12 @@ export class Runtime {
 
   /** 場面の呼び出しの枠から戻る（次のラベルかファイルの終わりに着いた）。 */
   private returnFromScene(): void {
-    const frame = this.state.callStack.pop()!;
-    this.state.position = { ...frame.return };
-    this.state.locals = frame.locals;
+    this.applyControl({ type: "return" });
   }
 
   /** 場面の呼び出しの中で、ほかへ飛んだ（戻らない）。 */
   private leaveScene(): void {
-    if (this.state.callStack.at(-1)?.scene) this.state.callStack.pop();
+    this.applyControl({ type: "leave-scene" });
   }
 
   /** 読んだ作品のデータ（名前 → 値）。 */
@@ -629,14 +756,9 @@ export class Runtime {
 
   /** `game.x` のような変数に値を入れる（命令の結果を受け取るとき）。 */
   setVariable(path: string, value: Value): void {
-    const parts = path.split(".");
-    const root = parts.shift();
+    const [root, ...parts] = path.split(".");
     if (root !== "game" && root !== "system" && root !== "temp") throw new EvalError(`変数 ${path} には代入できません`);
-    checkKeys(parts);
-    let o = this.env.lookup(root) as Record<string, Value>;
-    for (const p of parts.slice(0, -1)) o = (o[p] && typeof o[p] === "object" ? o[p] : (o[p] = {})) as Record<string, Value>;
-    o[parts.at(-1)!] = value;
-    this.assigned(path, value);
+    this.applyAssignment({ type: "assign", scope: root, keys: parts, operator: "=", value });
   }
 
   /** キャストの定義（options.cast）。開発中に cast.json を書き換えたときは、プレイヤーが差し替える。 */
@@ -683,8 +805,9 @@ export class Runtime {
     return { file: unit.file, label };
   }
 
-  waitClick(): Promise<void> {
-    return this.host.waitClick(this.abort.signal);
+  async waitClick(): Promise<void> {
+    await this.host.waitClick(this.abort.signal);
+    if (!this.abort.signal.aborted && !this.halt) this.updateClock();
   }
 
   /** 読み込んだファイルの、本文の行 → ページの鍵（既読を覚えるのに使う）。まだ読み込んでいなければ undefined。 */
@@ -711,8 +834,8 @@ export class Runtime {
 
   /** 今の状態を取っておく。位置は実行中の命令の次。 */
   snapshot(): Snapshot {
-    const { position, locals, callStack, game, stage, seed, visits, chosen, variants } = this.state;
-    return structuredClone({ position, locals, callStack, game, stage, seed, ...(visits ? { visits } : {}), ...(chosen ? { chosen } : {}), ...(variants ? { variants } : {}) });
+    const { position, locals, callStack, game, plugins, stage, seed, visits, chosen, variants } = this.state;
+    return structuredClone({ position, locals, callStack, game, plugins, stage, seed, ...(visits ? { visits } : {}), ...(chosen ? { chosen } : {}), ...(variants ? { variants } : {}) });
   }
 
   /**
@@ -725,11 +848,20 @@ export class Runtime {
     if (o.keepVariables) Object.assign(s, { game: this.state.game, visits: this.state.visits, chosen: this.state.chosen, variants: this.state.variants });
     else Object.assign(s, { visits: s.visits, chosen: s.chosen, variants: s.variants });
     if (o.keepBgm) s.stage.bgm = this.state.stage.bgm;
-    Object.assign(this.state, s);
+    this.revision++;
+    Object.assign(this.state, s, { plugins: s.plugins ?? {}, interaction: null, choice: null, dialogue: null });
     this.resumeAt = null;
     this.retranslate();
     this.pageRead = false;
-    await this.host.present({ type: "command", name: "restore", args: {}, wait: false, stage: this.state.stage }, this.abort.signal);
+    this.reconciledDialogue = null;
+    await this.reconcileStage(null);
+  }
+
+  private async reconcileStage(dialogue: PresentedDialogue | null): Promise<void> {
+    const signal = this.abort.signal;
+    if (signal.aborted) return;
+    if (this.host.reconcile) await this.host.reconcile({ stage: this.state.stage, dialogue }, signal);
+    else await this.host.present({ type: "command", name: "restore", args: {}, wait: false, stage: this.state.stage }, signal);
   }
 
   // ---- 実行 ----
@@ -751,13 +883,14 @@ export class Runtime {
         return { reason: "end", at: { ...this.state.position } };
       }
       this.onStep?.({ file: unit.file, line: instruction.line });
+      if (this.halt !== null) break;
       const hold = this.beforeStep?.({ file: unit.file, line: instruction.line });
       if (hold) {
         await hold;
         if (this.abort.signal.aborted) return { reason: "stopped", at: { ...this.state.position } };
         if (this.halt !== null) break;
       }
-      this.state.position.index++;
+      this.state.position = this.step(this.state, { type: "advance-to", index: this.state.position.index + 1 }).next.position;
       this.currentUnit = unit;
       this.currentLine = instruction.line;
       try {
@@ -782,7 +915,19 @@ export class Runtime {
       case "say":
         await this.flushSceneWait();
         this.holdResume({ unit: unit.id, index: this.state.position.index - 1 });
-        await this.say(ins.speaker, ins.content, unit, ins.line, ins.name, ins.id);
+        if (this.state.dialogue) {
+          const source = printInline(ins.content);
+          const saved = this.state.dialogue;
+          if (saved.position.unit === unit.id && saved.position.index === this.state.position.index - 1
+            && saved.page.origin?.source === source && saved.header.speaker === ins.speaker) {
+            await this.resumeDialogue(saved, unit, ins);
+          } else {
+            this.state.dialogue = null;
+            await this.say(ins.speaker, ins.content, unit, ins.line, ins.name, ins.id, source);
+          }
+        } else {
+          await this.say(ins.speaker, ins.content, unit, ins.line, ins.name, ins.id);
+        }
         this.holdResume(null);
         return;
       case "command":
@@ -791,54 +936,51 @@ export class Runtime {
         // マクロに @with で渡された中身を、呼んだ側の局所変数で実行する（渡されていなければ何もしない）
         const frame = this.state.callStack.at(-1);
         if (!frame?.content) return;
-        this.state.callStack.push({ return: { ...this.state.position }, locals: this.state.locals });
-        this.state.locals = frame.locals;
-        this.state.position = { unit: frame.content, index: 0 };
+        this.applyControl({
+          type: "call", frame: { return: this.state.position, locals: this.state.locals },
+          locals: frame.locals, position: { unit: frame.content, index: 0 },
+        });
         return;
       }
       case "branch":
-        if (!this.condition(ins.condition, unit, ins.line)) this.state.position.index = ins.otherwise;
+        if (!this.condition(ins.condition, unit, ins.line)) this.applyControl({ type: "advance-to", index: ins.otherwise });
         return;
       case "goto":
-        this.state.position.index = ins.to;
+        this.state.position = this.step(this.state, { type: "advance-to", index: ins.to }).next.position;
         return;
       case "set": {
         // `@set 変数 = "文字"` の文字は、訳があれば訳を入れる（鍵はコマンドの文字と同じ。lim i18n が集める）
         const source = this.translator?.arg ? translatableSetValue(ins.operator, ins.value) : null;
-        const translated = source !== null ? this.translator?.arg?.(unit.file, source, contextAt(unit.labels, this.state.position.index - 1)) : null;
+        const translated = source !== null ? this.translator?.arg?.(unit.file, source, unitContextAt(unit, this.state.position.index - 1)) : null;
         return this.assign(ins.target, ins.operator, translated || this.eval(ins.value));
       }
       case "let":
-        checkKeys([ins.name]);
-        this.state.locals[ins.name] = this.eval(ins.value);
-        this.assigned(ins.name, this.state.locals[ins.name]!);
+        this.applyAssignment({ type: "assign", scope: "locals", keys: [ins.name], operator: "=", value: this.eval(ins.value) });
         return;
       case "choice": {
         await this.flushSceneWait();
-        // 条件（if=）が偽の選択肢は出さない。描画側・道筋の探索には出すものだけを渡し、選ばれた番号もその中の番号。
-        const shown = ins.options.filter((o) => this.optionFlag(o.args, "if", true, unit, o.line));
-        if (shown.length === 0) {
-          // TyranoScript で cond がすべて偽の [glink] のあとの [s] と同じく、選べるものが無いまま止まる（@stop と同じ）。
+        const at = { unit: unit.id, index: this.state.position.index - 1 };
+        const saved = this.state.choice;
+        const choice = saved?.position.unit === at.unit && saved.position.index === at.index
+          && saved.options.every(({ sourceIndex }) => ins.options[sourceIndex])
+          ? saved : this.prepareChoice(ins, unit, at);
+        if (!choice) {
+          this.state.choice = null;
           this.diagnostic("warning", "no-choice-shown", "選択肢の条件（if=）がすべて偽で、表示する選択肢がないため止まりました", unit, ins.line);
           this.stop();
           return;
         }
-        const context = contextAt(unit.labels, this.state.position.index - 1);
-        // 再開の状態は、選択肢の文の出し分け（{seq …}）を進める前に控える（ロードで同じ文を出す）
-        this.holdResume({ unit: unit.id, index: this.state.position.index - 1 });
-        const texts = shown.map((o) => this.withVariants(unit.file, printInline(o.content), true, () => this.plain(this.translator?.option(unit.file, printInline(o.content), context, o.id) ?? o.content)));
-        const looks = shown.map((o) => (o.args.some((a) => !NOT_LOOK.has(a.key) || a.key === "locked") ? this.look(o.args, unit, o.line, context) : null));
-        // 飛び先（道筋の探索が目標に近い選択肢から試すのに使う）。式の飛び先は分からないので null
-        const targets = shown.map((o) => (o.target.expr ? null : `${o.target.file ?? unit.file}${o.target.label ? `#${o.target.label}` : ""}`));
-        // 制限時間（@choice timeout=）。描画側に残り時間を見せさせ、過ぎたら選ぶのをやめさせる
-        const block = ins.args ? this.resolveArgs(CHOICE_BLOCK, ins.args) : {};
-        const timeout = typeof block.timeout === "number" && block.timeout > 0 ? block.timeout : 0;
-        let timedOut = false;
+        this.state.choice = choice;
+        const { timeout, options } = choice;
+        const texts = options.map(({ text }) => text);
+        const looks = options.map(({ look }) => look);
+        const targets = options.map(({ target }) => target);
+        let timedOut = timeout === 0;
         const counting = new AbortController();
         let chooseSignal = signal;
         // 選び終えたら外す（実行器の signal は一回の遊びのあいだ同じなので、残すと選択肢の数だけたまる）
         let stopLimit = (): void => undefined;
-        if (timeout > 0) {
+        if (timeout !== null && timeout > 0) {
           const limit = new AbortController();
           stopLimit = () => limit.abort();
           signal.addEventListener("abort", stopLimit, { once: true });
@@ -852,48 +994,30 @@ export class Runtime {
             limit.abort();
           });
         }
-        let selected = await this.host.choose(texts, chooseSignal, looks.some((l) => l !== null) ? looks : undefined, targets);
+        const picked = timedOut ? null : await this.host.choose(texts, chooseSignal, looks.some((look) => look !== null) ? looks : undefined, targets);
         counting.abort();
         signal.removeEventListener("abort", stopLimit);
-        this.holdResume(null);
-        if (selected === null && timedOut && !signal.aborted) {
-          // 時間切れ: default（上から何番目か）が表示されていて押せるならそれ、そうでなければ選ばずに @end の後へ
-          const fallback = typeof block.default === "number" ? ins.options[block.default - 1] : undefined;
-          if (fallback && shown.includes(fallback) && !this.optionFlag(fallback.args, "locked", false, unit, fallback.line)) {
-            selected = shown.indexOf(fallback);
-          } else {
-            return;
-          }
-        }
-        if (selected === null) {
-          this.stop();
-          return;
-        }
-        const option = shown[selected];
-        if (!option) return this.fail(`選択肢 ${selected} はありません`, unit, ins.line);
-        // 本文の流れに出す選択肢（ui.choice.position: inline）は、@nvl の間、選んだものを本文の一部として残す（ロードで出し直す）
-        if (this.options.inlineChoices === true && this.state.stage.nvl === true) {
-          (this.state.stage.nvlPages ??= []).push({
-            speaker: null,
-            parts: [],
-            choice: {
-              options: shown.map((o, i) => ({
-                text: texts[i] ?? "",
-                origin: { kind: "option", file: unit.file, source: printInline(o.content), ...(context ? { context } : {}), ...(o.id ? { id: o.id } : {}) },
-              })),
-              picked: selected,
-            },
-          });
-        }
+        if (signal.aborted || this.halt) return;
+        this.updateClock();
+        const { next, effects } = this.step(this.state, { type: "choose", selected: picked, timedOut });
+        const result = effects.find((effect) => effect.type === "choice-result")!;
+        this.state = next;
+        if (result.stop) this.stop();
+        const selected = result.selected;
+        if (selected === null) return;
+        const presented = options[selected]!;
+        const option = ins.options[presented.sourceIndex]!;
+        this.variablesChanged("chosen");
         const calls = this.optionFlag(option.args, "call", false, unit, option.line);
-        this.noteChosen(option);
         if (!calls) this.host.chosen?.({ text: texts[selected] ?? "", index: selected });
-        await this.chatChosen(texts[selected] ?? "", looks[selected] ?? null, { kind: "option", file: unit.file, source: printInline(option.content), ...(context ? { context } : {}), ...(option.id ? { id: option.id } : {}) });
+        await this.chatChosen(presented.text, presented.look, presented.origin);
         if (!calls) this.leaveScene();
         if (calls) {
           // call=true: 呼び出して、@return でこの選択肢へ戻る（もう一度出す。切り替えのボタンなど）
-          this.state.callStack.push({ return: { unit: unit.id, index: this.state.position.index - 1 }, locals: this.state.locals });
-          this.state.locals = {};
+          this.applyControl({
+            type: "call",
+            frame: { return: { unit: unit.id, index: this.state.position.index - 1 }, locals: this.state.locals },
+          });
           return this.goto(option.target, unit.file, option.line);
         }
         return this.moveTo(option.target, unit.file, option.line);
@@ -902,56 +1026,63 @@ export class Runtime {
         this.leaveScene();
         return this.moveTo(ins.target, unit.file, ins.line);
       case "call":
-        this.state.callStack.push({ return: { ...this.state.position }, locals: this.state.locals });
-        this.state.locals = {};
+        this.applyControl({ type: "call", frame: { return: this.state.position, locals: this.state.locals } });
         return this.goto(ins.target, unit.file, ins.line);
       case "return": {
         // マクロの戻り値は、局所変数を戻す前に計算する
         const value = ins.value ? this.eval(ins.value) : undefined;
-        const frame = this.state.callStack.pop();
+        const frame = this.state.callStack.at(-1);
         if (!frame) return this.returnWithoutCall === "continue" ? undefined : this.fail("@call されていない場所で @return が実行されました", unit, ins.line);
-        this.state.position = { ...frame.return };
-        this.state.locals = frame.locals;
+        this.applyControl({ type: "return" });
         if (value !== undefined && frame.result) this.setVariable(frame.result, value);
         return;
       }
       case "script":
-        if (this.host.runScript) return this.host.runScript(ins.code, { ...this.state.position });
-        this.diagnostic("warning", "script-skipped", "@script の中身は実行しません", unit, ins.line);
+        this.fail("@script は使えません。式かプラグインのコマンドに書き換えます", unit, ins.line);
         return;
     }
   }
 
   // ---- 本文 ----
 
-  private async say(speaker: string | null, content: Inline[], unit: Unit, line: number, name?: Inline[], id?: string): Promise<void> {
+  private async say(speaker: string | null, content: Inline[], unit: Unit, line: number, name?: Inline[], id?: string, preprintedSource?: string): Promise<void> {
     this.inPage = true;
     this.pageSpeaker = speaker;
     try {
-      await this.sayPage(speaker, content, unit, line, name, id);
+      await this.sayPage(speaker, content, unit, line, name, id, preprintedSource);
     } finally {
       this.pageSpeaker = null;
       this.inPage = false;
     }
   }
 
-  private async sayPage(speaker: string | null, content: Inline[], unit: Unit, line: number, name?: Inline[], id?: string): Promise<void> {
+  private async sayPage(speaker: string | null, content: Inline[], unit: Unit, line: number, name?: Inline[], id?: string, preprintedSource?: string): Promise<void> {
     const signal = this.abort.signal;
     const index = this.state.position.index - 1;
-    this.host.prefetch?.([...collectPrefetch(unit, index, this.registry), ...this.voicePrefetch(unit, index)]);
-    this.prefetchTargets(unit, index);
+    const fast = !!this.options.fastHeadless;
+    if (!fast) {
+      this.host.prefetch?.([...collectPrefetch(unit, index, this.registry), ...this.voicePrefetch(unit, index)]);
+      this.prefetchTargets(unit, index);
+    }
     const voice = this.takeVoice(speaker, unit.file, line);
     // 行の最後の {noclick}: クリックを待たずに次へ進む（訳の書き方によらず、原文で決める）
     const noclick = content.at(-1)?.kind === "noclick";
     // 前のページが残した本文（{noclick}）は、このページで消える
     delete this.state.stage.noclickPage;
     this.pageRead = false;
-    const source = printInline(content);
-    const context = contextAt(unit.labels, index);
-    const translated = this.translator?.line(unit.file, source, context, id);
-    if (translated) content = translated;
+    const source = preprintedSource ?? printInline(content);
+    const context = unitContextAt(unit, index);
+    const translated = this.translator ? this.translator.line(unit.file, source, context, id) : undefined;
+    let contentChanged = false;
+    if (translated) {
+      content = translated;
+      contentChanged = true;
+    }
     // 台詞の外側の括弧と引用符を外す（ui.text.quotes: strip）
-    if (speaker !== null && this.stripQuotes()) content = stripSpeechQuotes(content);
+    if (speaker !== null && this.stripQuotes()) {
+      content = stripSpeechQuotes(content);
+      contentChanged = true;
+    }
     const label = speaker === null ? null : this.speakerLabel(speaker, name);
     delete this.state.stage.windowSuppressed;
     // @window で消していなければ、本文の前にメッセージウィンドウを出す（@window show を書かなくても文字が見える）
@@ -965,110 +1096,210 @@ export class Runtime {
       const shown = this.speakerLabel(who);
       return shown ? { speaker: who, label: shown } : { speaker: who };
     });
-    await this.host.present(
-      { type: "page", speaker, at: { file: unit.file, line }, ...(key ? { key } : {}), ...(label ? { label } : {}), ...(voice ? { voice } : {}), ...(together.length > 0 ? { with: together } : {}) },
-      signal,
-    );
-    const base: TextStyle = { bold: false, italic: false, color: null, perChar: null, size: null, mark: null };
-    const parts: NvlPart[] = [];
-    // 本文の出し分け（{seq …}）の鍵の頭と、このページの中で何番目か
-    const variantBase = `${unit.file}#${textHash(source)}`;
-    let variantIndex = 0;
-    const walk = async (nodes: Inline[], style: TextStyle): Promise<void> => {
-      for (const n of nodes) {
-        // 捨てた（dispose した）実行器は、ページの残りを描画側へ送らない（制作画面の舞台が、同じ画面を組み立て直している最中など）。
-        if (signal.aborted) return;
-        switch (n.kind) {
-          case "text":
-            parts.push({ text: n.text, ruby: null, style });
-            await this.host.present({ type: "text", text: n.text, ruby: null, style }, signal);
-            break;
-          case "ruby":
-            parts.push({ text: n.base, ruby: n.reading, style });
-            await this.host.present({ type: "text", text: n.base, ruby: n.reading, style }, signal);
-            break;
-          case "value":
-            {
-              const text = display(this.eval(n.expr));
-              parts.push({ text, ruby: null, style });
-              await this.host.present({ type: "text", text, ruby: null, style }, signal);
-            }
-            break;
-          case "br":
-            parts.push({ br: true });
-            await this.host.present({ type: "br" }, signal);
-            break;
-          case "click":
-            await this.host.waitClick(signal);
-            break;
-          case "noclick":
-            break;
-          case "command":
-            await this.command(n.name, n.args, unit, line);
-            break;
-          case "style":
-            await walk(n.children, { ...style, [n.style]: true });
-            break;
-          case "color":
-            await walk(n.children, { ...style, color: n.color });
-            break;
-          case "speed":
-            await walk(n.children, { ...style, perChar: n.perChar });
-            break;
-          case "size":
-            await walk(n.children, { ...style, size: n.size });
-            break;
-          case "mark":
-            await walk(n.children, { ...style, mark: n.color });
-            break;
-          case "fx": {
-            // 内側の {fx} は外側の大きさと速さを引き継がない
-            const { fxStrength: _s, fxSpeed: _v, ...rest } = style;
-            await walk(n.children, { ...rest, fx: n.effect, ...(n.strength !== undefined ? { fxStrength: n.strength } : {}), ...(n.speed !== undefined ? { fxSpeed: n.speed } : {}) });
-            break;
-          }
-          case "emphasis":
-            await walk(n.children, { ...style, emphasis: true });
-            break;
-          case "variants":
-            await walk(this.variantItem(n, `${variantBase}:${variantIndex++}`, true), style);
-            break;
-          case "image":
-            parts.push({ text: "\uFFFC", ruby: null, style: { ...style, image: n.path, ...(n.height !== undefined ? { imageHeight: n.height } : {}) } });
-            await this.host.present({ type: "text", text: "\uFFFC", ruby: null, style: { ...style, image: n.path, ...(n.height !== undefined ? { imageHeight: n.height } : {}) } }, signal);
-            break;
-        }
-      }
+    const header: PresentedDialogue["header"] = {
+      type: "page", speaker, at: { file: unit.file, line }, ...(key ? { key } : {}), ...(label ? { label } : {}),
+      ...(voice ? { voice } : {}), ...(together.length > 0 ? { with: together } : {}),
     };
-    await walk(content, base);
-    if (signal.aborted) return;
-    if (!noclick) await this.host.waitClick(signal);
-    if (!noclick && !signal.aborted && this.state.stage.nvl !== true && !(this.chatDialogue && chatDialogueActive(this.state.stage))) this.pageRead = true;
-    // 別の言語でロードしたときに作り直す元（原文と場面）
+    await this.host.present(header, signal);
+    const base: TextStyle = { bold: false, italic: false, color: null, perChar: null, size: null, mark: null };
     const origin = { file: unit.file, source, ...(context ? { context } : {}), ...(name ? { name: printInline(name) } : {}), ...(id ? { id } : {}) };
-    // 読み終えてから積む（クリックを待っている間のセーブでは、このページはロードでもう一度出す）
-    if (this.state.stage.nvl === true && !signal.aborted) (this.state.stage.nvlPages ??= []).push({ speaker, ...(label ? { label } : {}), parts, origin });
-    else if (noclick && !signal.aborted && !(this.chatDialogue && chatDialogueActive(this.state.stage))) {
-      // クリックを待たずに残した本文（次の選択肢などの間も出しておく）。ロードで組み立て直すときに出し直す
-      this.state.stage.noclickPage = { speaker, ...(label ? { label } : {}), parts, origin };
+    const dialogue: PresentedDialogue = {
+      position: { unit: unit.id, index }, header, language: this.language,
+      page: { speaker, ...(label ? { label } : {}), parts: [], origin },
+      speakerName: speaker === null ? "" : this.shownName(speaker, name),
+    };
+    // 途中のクリック待ちを保存するときだけ、再開時の照合に使うハッシュを求める。
+    await this.continueDialogue(dialogue, unit, line, [{ nodes: content, style: base, index: 0, alternate: null }], {
+      variantIndex: 0, noclick, contentHash: "",
+    }, () => textHash(contentChanged ? printInline(content) : source));
+  }
+
+  private async continueDialogue(
+    dialogue: PresentedDialogue,
+    unit: Unit,
+    line: number,
+    frames: (InlineFrame & { nodes: Inline[] })[],
+    continuation: Omit<NonNullable<PresentedDialogue["continuation"]>, "frames">,
+    contentHash?: () => string,
+  ): Promise<void> {
+    const signal = this.abort.signal;
+    const { noclick } = continuation;
+    const parts = dialogue.page.parts;
+    let variantBase: string | null = null;
+    const getVariantBase = () => (variantBase ??= `${unit.file}#${textHash(dialogue.page.origin?.source ?? "")}`);
+    while (frames.length > 0 && !signal.aborted) {
+      const current = frames.at(-1)!;
+      const node = current.nodes[current.index++];
+      if (!node) {
+        frames.pop();
+        continue;
+      }
+      const { style } = current;
+      const push = (nodes: Inline[], next: TextStyle, alternate: number | null = null) => {
+        if (nodes.length) frames.push({ nodes, style: next, index: 0, alternate });
+      };
+      const render = async (part: NvlPart) => {
+        parts.push(part);
+        await this.host.present("br" in part ? { type: "br" } : { type: "text", ...part }, signal);
+      };
+      switch (node.kind) {
+        case "text":
+          await render({ text: node.text, ruby: null, style });
+          break;
+        case "ruby":
+          await render({ text: node.base, ruby: node.reading, style });
+          break;
+        case "value":
+          await render({ text: display(this.eval(node.expr)), ruby: null, style });
+          break;
+        case "br":
+          await render({ br: true });
+          break;
+        case "click":
+          if (continuation.contentHash === "" && contentHash) continuation.contentHash = contentHash();
+          this.captureDialogue({
+            ...dialogue,
+            continuation: { ...continuation, frames: frames.map(({ index, style, alternate }) => ({ index, style, alternate })) },
+          });
+          await this.waitClick();
+          if (this.halt || signal.aborted) return;
+          this.state.dialogue = null;
+          break;
+        case "command":
+          await this.command(node.name, node.args, unit, line);
+          break;
+        case "style":
+          push(node.children, { ...style, [node.style]: true });
+          break;
+        case "color":
+          push(node.children, { ...style, color: node.color });
+          break;
+        case "speed":
+          push(node.children, { ...style, perChar: node.perChar });
+          break;
+        case "size":
+          push(node.children, { ...style, size: node.size });
+          break;
+        case "mark":
+          push(node.children, { ...style, mark: node.color });
+          break;
+        case "fx": {
+          const { fxStrength: _strength, fxSpeed: _speed, ...rest } = style;
+          push(node.children, { ...rest, fx: node.effect, ...(node.strength !== undefined ? { fxStrength: node.strength } : {}), ...(node.speed !== undefined ? { fxSpeed: node.speed } : {}) });
+          break;
+        }
+        case "emphasis":
+          push(node.children, { ...style, emphasis: true });
+          break;
+        case "variants": {
+          const selected = this.variantItem(node, `${getVariantBase()}:${continuation.variantIndex++}`, true);
+          push(selected, style, node.items.indexOf(selected));
+          break;
+        }
+        case "image":
+          await render({ text: "\uFFFC", ruby: null, style: { ...style, image: node.path, ...(node.height !== undefined ? { imageHeight: node.height } : {}) } });
+          break;
+      }
     }
-    else if (this.chatDialogue && !signal.aborted && chatDialogueActive(this.state.stage)) {
-      const stage = this.state.stage;
+    if (signal.aborted) return;
+    if (this.options.fastHeadless) this.state.dialogue = dialogue;
+    else this.captureDialogue(dialogue);
+    if (!noclick) await this.waitClick();
+    if (!signal.aborted) this.finishDialogue(noclick);
+  }
+
+  private captureDialogue(dialogue: PresentedDialogue): void {
+    this.state.dialogue = this.step(this.state, { type: "show-dialogue", dialogue }).next.dialogue;
+  }
+
+  private async resumeDialogue(dialogue: PresentedDialogue, unit: Unit, instruction: Extract<Instruction, { op: "say" }>): Promise<void> {
+    const signal = this.abort.signal;
+    const { line } = instruction;
+    const header = { ...dialogue.header, at: { file: unit.file, line }, revealed: true };
+    const frames = dialogue.continuation ? this.continuationFrames(dialogue, instruction) : [];
+    if (!dialogue.continuation && dialogue.language !== this.language) {
+      const seed = this.state.seed;
+      try { this.retranslatePage(dialogue.page); }
+      finally { this.state.seed = seed; }
+      dialogue.language = this.language;
+      if (dialogue.page.label) header.label = dialogue.page.label;
+      else delete header.label;
+    }
+    if (this.reconciledDialogue !== dialogue) {
+      await this.host.present(header, signal);
+      for (const part of dialogue.page.parts) {
+        if (signal.aborted) return;
+        await this.host.present("br" in part ? { type: "br" } : { type: "text", ...part }, signal);
+      }
+    }
+    this.reconciledDialogue = null;
+    if (signal.aborted || this.halt) return;
+    await this.waitClick();
+    if (signal.aborted) return;
+    const { continuation, ...page } = structuredClone(dialogue);
+    if (!continuation) {
+      this.finishDialogue(false);
+      return;
+    }
+    if (this.halt) return;
+    this.state.dialogue = null;
+    this.inPage = true;
+    this.pageSpeaker = page.header.speaker;
+    try {
+      await this.continueDialogue(page, unit, line, frames, continuation);
+    } finally {
+      this.inPage = false;
+      this.pageSpeaker = null;
+    }
+  }
+
+  private continuationFrames(dialogue: PresentedDialogue, instruction: Extract<Instruction, { op: "say" }>): (InlineFrame & { nodes: Inline[] })[] {
+    const continuation = dialogue.continuation!;
+    const origin = dialogue.page.origin;
+    let content = origin ? this.translator?.line(origin.file, origin.source, origin.context, origin.id) ?? instruction.content : instruction.content;
+    if (instruction.speaker !== null && this.stripQuotes()) content = stripSpeechQuotes(content);
+    if (textHash(printInline(content)) !== continuation.contentHash) throw new EvalError("The dialogue changed after it was saved");
+    const frames: (InlineFrame & { nodes: Inline[] })[] = [];
+    for (const bookmark of continuation.frames) {
+      const parent = frames.at(-1);
+      const node = parent?.nodes[parent.index - 1];
+      const nodes = !parent ? content
+        : node?.kind === "variants" && bookmark.alternate !== null ? node.items[bookmark.alternate]
+        : node && "children" in node && bookmark.alternate === null ? node.children
+        : undefined;
+      if (!nodes || !Number.isInteger(bookmark.index) || bookmark.index < 0 || bookmark.index > nodes.length) {
+        throw new EvalError("Invalid dialogue continuation");
+      }
+      frames.push({ ...bookmark, nodes });
+    }
+    return frames;
+  }
+
+  private finishDialogue(noclick: boolean): void {
+    const dialogue = this.state.dialogue;
+    if (!dialogue) return;
+    const stage = this.state.stage;
+    const chat = this.chatDialogue && chatDialogueActive(stage) ? this.chatDialogue : null;
+    const { speaker, label, parts, origin } = dialogue.page;
+    const keep = stage.nvl === true ? "nvl" : noclick && !chat ? "window" : "none";
+    const { next } = this.step(this.state, { type: "advance-dialogue", keep });
+    Object.assign(this.state, next);
+    if (!noclick && stage.nvl !== true && !chat) this.pageRead = true;
+
+    if (stage.nvl !== true && chat && origin) {
       const who = speaker !== null && this.cast ? castForSpeaker(this.cast, speaker) : null;
       const pose = who ? (stage.sprites[who] ?? stage.faces?.[who]) : undefined;
-      pushChatMessage(stage.extra, this.chatDialogue, (chat) => ({
+      pushChatMessage(this.state.stage.extra, chat, (view) => ({
         speaker: speaker ?? "",
-        text: chatPartsText(parts),
-        image: "",
-        me: speaker !== null && speaker === (chat.me || this.chatDialogue?.me),
+        text: chatPartsText(parts), image: "",
+        me: speaker !== null && speaker === (view.me || chat.me),
         ...(speaker === null ? { note: true } : {}),
         ...(label ? { label } : {}),
         parts,
         ...(who && pose ? { face: { who, appearance: pose.appearance, variant: pose.variant } } : {}),
-        // 言語を替えたときに出し直す元（本文の行と、名前欄の名前）
         i18n: textOrigins({
-          text: { kind: "line", file: unit.file, source, ...(context ? { context } : {}), ...(id ? { id } : {}) },
-          label: speaker === null ? undefined : { kind: "speaker", source: this.shownName(speaker, name) },
+          text: { kind: "line", file: origin.file, source: origin.source, ...(origin.context ? { context: origin.context } : {}), ...(origin.id ? { id: origin.id } : {}) },
+          label: speaker === null ? undefined : { kind: "speaker", source: dialogue.speakerName },
         })!,
       }));
     }
@@ -1288,19 +1519,66 @@ export class Runtime {
     return (key !== undefined ? lock.lines[key]?.n : undefined) ?? null;
   }
 
+  private readonly voicePositions = new WeakMap<Unit, Map<string, number[]>>();
+
+  private speakerPositions(unit: Unit): Map<string, number[]> {
+    let bySpeaker = this.voicePositions.get(unit);
+    if (bySpeaker) return bySpeaker;
+    bySpeaker = new Map();
+    for (const [index, ins] of unit.instructions.entries()) {
+      if (ins.op !== "say" || ins.speaker === null) continue;
+      const positions = bySpeaker.get(ins.speaker);
+      if (positions) positions.push(index);
+      else bySpeaker.set(ins.speaker, [index]);
+    }
+    this.voicePositions.set(unit, bySpeaker);
+    return bySpeaker;
+  }
+
+  /** 話者の台詞がない区間をまとめて飛ばす。設定は台本やロードで変わるので、索引には位置だけを持つ。 */
+  private nextVoicePosition(unit: Unit, from: number, auto: Readonly<Record<string, VoiceAuto>>): number {
+    let next = unit.instructions.length;
+    const bySpeaker = this.speakerPositions(unit);
+    for (const [speaker, settings] of Object.entries(auto)) {
+      const positions = bySpeaker.get(speaker);
+      if (settings.off || !positions) continue;
+      let lo = 0;
+      let hi = positions.length;
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (positions[mid]! < from) lo = mid + 1;
+        else hi = mid;
+      }
+      next = Math.min(next, positions[lo] ?? next);
+    }
+    return next;
+  }
+
   /** この先の台詞で鳴る連番のボイス（先読み用。分岐は両方とも数えるので、番号は目安）。 */
   private voicePrefetch(unit: Unit, index: number, limit = 8): { kind: "asset"; folder: string; path: string }[] {
     const auto = this.state.stage.voice?.auto;
-    if (!auto || Object.keys(auto).length === 0) return [];
-    const next = Object.fromEntries(Object.entries(auto).map(([who, a]) => [who, a.next]));
+    if (!auto || !Object.values(auto).some((a) => !a.off)) return [];
+    const next = new Map<string, number>();
     const out: { kind: "asset"; folder: string; path: string }[] = [];
+    // 近くの会話はそのまま順に読む。地の文などが続いた場合だけ話者別の索引を作る。
+    let gap = 0;
     for (let i = index; i < unit.instructions.length && out.length < limit; i++) {
       const ins = unit.instructions[i]!;
-      if (ins.op !== "say" || ins.speaker === null) continue;
-      const a = auto[ins.speaker];
-      if (!a || a.off) continue;
-      const n = this.lockedVoice(unit.file, ins.line) ?? (this.voiceLock ? null : next[ins.speaker]!++);
-      if (n !== null) out.push({ kind: "asset", folder: a.folder, path: voiceFile(a.pattern, n) });
+      const speaker = ins.op === "say" ? ins.speaker : null;
+      const settings = speaker === null ? undefined : auto[speaker];
+      if (speaker === null || !settings || settings.off) {
+        if (++gap === 32) {
+          i = this.nextVoicePosition(unit, i + 1, auto) - 1;
+          gap = 0;
+        }
+        continue;
+      }
+      gap = 0;
+      const n = this.voiceLock ? this.lockedVoice(unit.file, ins.line) : next.get(speaker) ?? settings.next;
+      if (n !== null) {
+        out.push({ kind: "asset", folder: settings.folder, path: voiceFile(settings.pattern, n) });
+        next.set(speaker, n + 1);
+      }
     }
     return out;
   }
@@ -1388,6 +1666,32 @@ export class Runtime {
     }
   }
 
+  private prepareChoice(ins: Extract<Instruction, { op: "choice" }>, unit: Unit, position: Position): PresentedChoice | null {
+    const context = unitContextAt(unit, position.index);
+    const shown = ins.options.flatMap((option, sourceIndex) => this.optionFlag(option.args, "if", true, unit, option.line) ? [{ option, sourceIndex }] : []);
+    if (shown.length === 0) return null;
+    const options = shown.map(({ option, sourceIndex }) => {
+      const source = printInline(option.content);
+      const text = this.withVariants(unit.file, source, true, () =>
+        this.plain(this.translator?.option(unit.file, source, context, option.id) ?? option.content));
+      const look = option.args.some((arg) => !NOT_LOOK.has(arg.key) || arg.key === "locked") ? this.look(option.args, unit, option.line, context) : null;
+      const target = option.target.expr ? null : `${option.target.file ?? unit.file}${option.target.label ? `#${option.target.label}` : ""}`;
+      const origin: TextOrigin = { kind: "option", file: unit.file, source, ...(context ? { context } : {}), ...(option.id ? { id: option.id } : {}) };
+      return { sourceIndex, text, original: plainText(option.content), look, target, origin };
+    });
+    const block = ins.args ? this.resolveArgs(CHOICE_BLOCK, ins.args) : {};
+    const fallback = typeof block.default === "number" ? options.findIndex((o) => o.sourceIndex === Number(block.default) - 1 && !o.look?.locked) : -1;
+    const { next } = this.step(this.state, {
+      type: "show-choice",
+      choice: {
+        position, options, fallback: fallback < 0 ? null : fallback,
+        timeout: typeof block.timeout === "number" && block.timeout > 0 ? block.timeout : null,
+        inline: this.options.inlineChoices === true && this.state.stage.nvl === true,
+      },
+    });
+    return next.choice;
+  }
+
   /**
    * 選択肢の条件のパラメータ。if= は出すか、locked= は押せない状態で見せるか、call= は選んだら呼び出すか。
    * 書いていなければ absent。式が誤りなら偽（condition）。
@@ -1418,10 +1722,13 @@ export class Runtime {
       // 戻り値（@return (式)）を入れる変数（型 variable のパラメータ）と、@with で渡した中身
       const resultParam = define.params?.find((p) => p.type === "variable")?.name;
       const result = resultParam !== undefined && typeof values[resultParam] === "string" ? (values[resultParam] as string) : undefined;
-      this.state.callStack.push({ return: { ...this.state.position }, locals: this.state.locals, ...(result ? { result } : {}), ...(content ? { content } : {}) });
-      // 引数名の - は、中の式では _ で参照する（face-name → face_name）。
-      this.state.locals = Object.fromEntries(Object.entries(values).map(([k, v]) => [paramLocalName(k), v]));
-      this.state.position = { unit: define.id, index: 0 };
+      this.applyControl({
+        type: "call",
+        frame: { return: this.state.position, locals: this.state.locals, ...(result ? { result } : {}), ...(content ? { content } : {}) },
+        // 引数名の - は、中の式では _ で参照する。
+        locals: Object.fromEntries(Object.entries(values).map(([k, v]) => [paramLocalName(k), v])),
+        position: { unit: define.id, index: 0 },
+      });
       return;
     }
     const impl = this.implementations.get(name);
@@ -1430,11 +1737,24 @@ export class Runtime {
       return;
     }
     if (!impl) {
-      this.diagnostic("warning", "unsupported-command", `@${name} はこの環境では実装されていないため、スキップしました`, unit, line);
+      this.diagnostic("warning", "unsupported-command", `@${name} はこの環境では対応していないため、スキップしました`, unit, line);
       return;
     }
-    const context = contextAt(unit.labels, this.state.position.index - 1);
-    const values = this.resolveArgs(impl.spec, args, { file: unit.file, context });
+    const context = unitContextAt(unit, this.state.position.index - 1);
+    if (impl.interaction) {
+      if (this.inPage) throw new EvalError(`@${name} cannot be used inside dialogue`);
+      if (!this.state.interaction) {
+        const argsValue = this.resolveArgs(impl.spec, args, { file: unit.file, context });
+        this.state = this.step(this.state, {
+          type: "open-plugin",
+          interaction: { pluginId: impl.interaction.id, command: name, position: { unit: unit.id, index: this.state.position.index - 1 }, args: argsValue },
+        }).next;
+      }
+      await this.runInteraction(impl.interaction, unit);
+      return;
+    }
+    const values = impl.nativeInteraction && this.state.interaction?.command === name
+      ? this.state.interaction.args : this.resolveArgs(impl.spec, args, { file: unit.file, context });
     const sources = exprSources(impl.spec, args);
     // プレイを終える命令のエンディングを、見た結末として全セーブ共通に残す（式の endings() と、見た数で進める実績）
     const achieved = impl.spec.ends ? this.noteEnding(values, unit.file, context) : [];
@@ -1462,6 +1782,17 @@ export class Runtime {
         await this.host.present({ ...event, autoplay: true }, this.abort.signal);
         return impl.autoplay(presented, ctx);
       },
+      interact: async (input) => {
+        const provider = impl.nativeInteraction;
+        if (!provider || this.inPage) throw new EvalError(`Unsupported interaction @${name}`);
+        const contract = await this.loadNativeContract(provider);
+        if (this.abort.signal.aborted) return;
+        if (!this.state.interaction) {
+          this.state = this.step(this.state, { type: "open-plugin", interaction: { pluginId: contract.id, command: name, position: at, args: input } }).next;
+        }
+        return this.runInteraction(contract, unit, (presentation) => ctx.present(presentation, true));
+      },
+      applyStage: (input) => { Object.assign(this.state, this.step(this.state, input).next); },
       // 本文中の命令なら、すでにそのページから再開する位置になっている。
       // UI を出して待つ命令は、待つ間に描画側が書いた進み具合（stage.extra）をセーブに残したいので、
       // 状態は控えず、セーブの時点のものを使う（ページの途中なら、ページの頭の状態から流し直す）。
@@ -1499,7 +1830,53 @@ export class Runtime {
     } finally {
       this.resumeAt = previous;
       this.resumeState = previousState;
-      if (this.state.stage === stage && stage.background !== background) this.sceneBreak();
+      if ((impl.nativeInteraction || this.state.stage === stage) && this.state.stage.background !== background) this.sceneBreak();
+    }
+  }
+
+  private async runInteraction(
+    contract: PluginContract,
+    unit: Unit,
+    present?: (args: Args) => Promise<Value | void>,
+  ): Promise<Value | undefined> {
+    this.resumeAt = { unit: unit.id, index: this.state.position.index - 1 };
+    try {
+      while (this.state.interaction && !this.abort.signal.aborted && !this.halt) {
+        const context = interactionContext(contract, this.state);
+        const view = contract.render(context);
+        const events = contract.enumerateEvents(context);
+        if (!events.length) throw new EvalError(`Plugin ${contract.id} has no available events`);
+        let event = view.automatic;
+        if (event === undefined) {
+          const reply = present && view.presentation ? await present(view.presentation) : undefined;
+          if (this.abort.signal.aborted || this.halt) return;
+          const received = typeof reply === "string" ? reply : reply && JSON.stringify(reply);
+          if (received && events.includes(received)) event = received;
+          else {
+            const pick = await this.host.choose(
+              view.options.map(({ label }) => label),
+              this.abort.signal,
+              view.options.map(({ image }) => image ? { image } : null),
+              view.options.map(({ target }) => target ?? null),
+            );
+            if (this.abort.signal.aborted || this.halt) return;
+            event = pick === null ? undefined : view.options[pick]?.id;
+          }
+        }
+        if (!event) { this.stop(); return; }
+        const { next, effects } = this.step(this.state, { type: "plugin", pluginId: contract.id, event });
+        const changed = !equals(this.state.game, next.game);
+        this.state = next;
+        if (changed) this.variablesChanged("game");
+        const result = effects.find((effect) => effect.type === "plugin-result");
+        if (result) return result.value;
+        if (++this.steps >= this.maxSteps) {
+          this.halt = { reason: "max-steps", at: { ...this.state.position } };
+          return;
+        }
+      }
+    } finally {
+      this.resumeAt = null;
     }
   }
 
@@ -1541,9 +1918,18 @@ export class Runtime {
     return true;
   }
 
+  /** fastHeadless 時に say の前後で書き換わりうる stage の 3 項目だけを退避する。 */
+  private resumeStagePatch: { window: boolean; noclickPage: StageState["noclickPage"]; windowSuppressed: StageState["windowSuppressed"] } | null = null;
+
   /** 再開する位置と、その時点の状態を控える（null で外す）。 */
   private holdResume(at: Position | null): void {
     this.resumeAt = at;
+    if (this.options.fastHeadless) {
+      this.resumeState = null;
+      this.resumeStagePatch = at ? { window: this.state.stage.window, noclickPage: this.state.stage.noclickPage, windowSuppressed: this.state.stage.windowSuppressed } : null;
+      return;
+    }
+    this.resumeStagePatch = null;
     this.resumeState = at ? toSaveData(this.state) : null;
   }
 
@@ -1555,10 +1941,12 @@ export class Runtime {
     const conflict = booleanShorthandConflicts(spec, args, this.cast)[0];
     if (conflict) throw new EvalError(`${conflict.name} は真偽値と ${conflict.positional} の両方に読めます。真偽値には ${conflict.name}=true と書いてください`);
     const out: Args = {};
+    const written = new Set<string>();
     let position = 0;
     for (const a of normalizeBooleanArgs(spec, args)) {
       const name = a.key ?? spec.positional[position++];
       if (name === undefined) continue;
+      written.add(name);
       const type = spec.params[name]?.type ?? { kind: "string" };
       out[name] = a.value.kind === "expr" ? this.eval(a.value.expr) : literalValue(a.value, type);
       if (spec.ends && name === "ending") {
@@ -1585,6 +1973,8 @@ export class Runtime {
       if (spec.name === "scene-change" && name === "hide-at" && args.some((a) => a.key === "hide-chara-at") && !args.some((a) => a.key === "hide-at")) continue;
       if (!(name in out) && p.default !== undefined) out[name] = literalValue(parseLiteral(p.default), p.type);
     }
+    // 台本に書いた引数の名前を控える（既定値で埋まったものと区別する。argWritten で読む）
+    noteWrittenArgs(out, written);
     return out;
   }
 
@@ -1628,9 +2018,9 @@ export class Runtime {
     }
     const file = target.file ?? currentFile;
     const program = await this.program(file);
-    if (file !== fileOf(this.state.position.unit)) this.state.locals = {};
+    const resetLocals = file !== fileOf(this.state.position.unit);
     if (target.label === null) {
-      this.state.position = { unit: program.main.id, index: 0 };
+      this.applyControl({ type: "position", position: { unit: program.main.id, index: 0 }, resetLocals });
       this.visited(file);
       return;
     }
@@ -1652,7 +2042,7 @@ export class Runtime {
       );
       return;
     }
-    this.state.position = { unit: program.main.id, index };
+    this.applyControl({ type: "position", position: { unit: program.main.id, index }, resetLocals });
   }
 
   /**
@@ -1670,7 +2060,7 @@ export class Runtime {
       }
       program = await loading;
     }
-    if (!quiet) this.flushDiagnostics(file);
+    if (!quiet && this.pendingDiagnostics.size > 0) this.flushDiagnostics(file);
     return program;
   }
 
@@ -1685,19 +2075,29 @@ export class Runtime {
     const cached = this.options.programCache?.get(file);
     const hit = cached && cached.source === source && cached.speakers === speakersKey ? cached : null;
     const script = hit ? hit.script : parse(source, file, { speakers: this.speakers });
+    const program = hit ? hit.program : buildProgram(script);
+    const entry = hit ?? { source, speakers: speakersKey, program, script };
+    if (!hit) this.options.programCache?.set(file, entry);
     // 約物の検査、書き方の提案（立ち絵のちらつき、既定値と同じパラメータなど）、前の名前の fade= は、実行の結果を変えない書き方の点検
     // （lim check と制作画面が作品の設定と原文の言語で見る）なので、動かすときには知らせない（runtimeDiagnostic。@liminalia/lang の RUNTIME_QUIET の表）
     // @use したファイルのマクロ（unknown-command）と関数（unknown-function）は、このファイルだけでは分からないので知らせない（呼んだときに分かる）
-    // @script（作品の allowScript を知らない。中身を実行しないことは、通ったときに script-skipped で知らせる）も知らせない
-    // 書き出したゲームでは検査しない（__LIMINALIA_EXPORT__）
-    const found = [
-      ...script.diagnostics.filter(runtimeDiagnostic),
-      ...(typeof __LIMINALIA_EXPORT__ !== "undefined" && __LIMINALIA_EXPORT__ ? [] : check(script, { registry: this.registry, punctuation: false }).filter((d) => !RUN_TIME_KNOWN.has(d.code) && runtimeDiagnostic(d))),
-    ];
-    const program = hit ? hit.program : buildProgram(script);
-    if (!hit) this.options.programCache?.set(file, { source, speakers: speakersKey, program, script });
+    // 廃止済みの @script は実行位置に着いたときに知らせる。
+    // 書き出したゲームでは検査しない（__LIMINALIA_EXPORT__）。診断の受け手が無いヘッドレス実行でもスキップし、受け手があるときはキャッシュする。
+    if (this.host.onDiagnostic) {
+      let found: Diagnostic[];
+      if (entry.diagnostics && entry.diagnosticsRegistry === this.registry) {
+        found = entry.diagnostics;
+      } else {
+        found = [
+          ...script.diagnostics.filter(runtimeDiagnostic),
+          ...(typeof __LIMINALIA_EXPORT__ !== "undefined" && __LIMINALIA_EXPORT__ ? [] : check(script, { registry: this.registry, punctuation: false }).filter((d) => !RUN_TIME_KNOWN.has(d.code) && runtimeDiagnostic(d))),
+        ];
+        entry.diagnostics = found;
+        entry.diagnosticsRegistry = this.registry;
+      }
+      if (found.length > 0) this.pendingDiagnostics.set(file, found);
+    }
     this.programs.set(file, program);
-    if (found.length > 0) this.pendingDiagnostics.set(file, found);
     // @use したファイルも読んでおく（そこにある @define を呼ぶため）。互いに @use していても一度だけ読む。
     for (const used of program.uses) await this.program(used, true);
     return program;
@@ -1761,7 +2161,7 @@ export class Runtime {
     const program = await this.program(fileOf(id));
     if (id === program.main.id) return program.main;
     const unit = program.defines.get(id.slice(id.indexOf("::") + 2));
-    if (!unit) throw new Error(`実行単位 ${id} がありません`);
+    if (!unit) throw new Error(`シナリオ ${id} がありません`);
     return unit;
   }
 
@@ -1778,10 +2178,13 @@ export class Runtime {
       return null;
     },
     random: () => {
-      const { value, seed } = nextRandom(this.state.seed);
-      this.state.seed = seed;
-      return value;
+      const { next, effects } = this.step(this.state, { type: "random" });
+      this.state.seed = next.seed;
+      const effect = effects[0];
+      if (effect?.type !== "random-value") throw new EvalError("Random input did not produce a value");
+      return effect.value;
     },
+    clock: () => this.state.clock,
     story: (name, args) => this.story(name, args),
     fn: (name, file) => this.findFunction(name, file ?? this.currentUnit?.file ?? fileOf(this.state.position.unit)),
   };
@@ -1821,8 +2224,11 @@ export class Runtime {
 
   private story(name: string, args: Value[]): Value {
     switch (name) {
-      case "visits":
-        return this.state.visits?.[this.progressKey(args[0] ?? null)] ?? 0;
+      case "visits": {
+        const key = this.progressKey(args[0] ?? null);
+        this.host.onVisitCountRead?.(key);
+        return this.state.visits?.[key] ?? 0;
+      }
       case "read":
         return countOf(this.system[READ_KEY], this.progressKey(args[0] ?? null)) > 0;
       case "chosen":
@@ -1884,7 +2290,7 @@ export class Runtime {
       progress[id] = value;
       let reached = false;
       if (value >= a.goal && !unlocked[id]) {
-        unlocked[id] = new Date().toISOString();
+        unlocked[id] = new Date(this.state.clock.ms).toISOString();
         reached = true;
       }
       out.push({ id, value, goal: a.goal, unlocked: reached });
@@ -1894,18 +2300,18 @@ export class Runtime {
 
   /** ラベル（かファイルの頭）に入ったことを数える（このプレイの回数と、全セーブ共通の既読）。 */
   private visited(key: string): void {
-    const visits = (this.state.visits ??= {});
-    visits[key] = (visits[key] ?? 0) + 1;
-    scopeOf(this.system, READ_KEY)[key] = true;
+    this.applyControl({ type: "visit", key });
     this.variablesChanged("visits");
   }
 
-  /** 選んだ選択肢の文（原文の飾りを外したもの）を覚える。 */
-  private noteChosen(option: ChoiceOption): void {
-    const chosen = (this.state.chosen ??= {});
-    const text = plainText(option.content);
-    chosen[text] = (chosen[text] ?? 0) + 1;
-    this.variablesChanged("chosen");
+  private applyControl(input: Extract<UserInput, { type: "advance-to" | "position" | "call" | "return" | "leave-scene" | "visit" }>): void {
+    const { next } = this.step(this.state, input);
+    Object.assign(this.state, next);
+  }
+
+  private updateClock(): void {
+    const clock = this.host.clock?.();
+    if (clock) this.state.clock = this.step(this.state, { type: "clock", ...clock }).next.clock;
   }
 
   eval(expr: Expr): Value {
@@ -1920,46 +2326,23 @@ export class Runtime {
       if (e.kind === "member") path.unshift(e.property);
       else {
         const k = this.eval(e.index);
-        if (typeof k !== "string" && typeof k !== "number") throw new EvalError("添字には文字列か数値が必要です");
+        if (typeof k !== "string" && typeof k !== "number") throw new EvalError("[ ] の中の指定には文字列か数値が必要です");
         path.unshift(k);
       }
       e = e.object;
     }
     if (e.kind !== "name") throw new EvalError("@set の左辺が変数ではありません");
-    checkKeys([e.name, ...path]);
-    let container: Record<string | number, Value>;
-    let key: string | number;
-    if (e.name === "game" || e.name === "system" || e.name === "temp") {
-      if (path.length === 0) throw new EvalError(`${e.name} そのものには代入できません（${e.name}.名前 に代入します）`);
-      container = this.env.lookup(e.name) as Record<string, Value>;
-      key = path.pop()!;
-    } else {
-      container = this.state.locals;
-      key = e.name;
-      if (path.length > 0) {
-        path.unshift(key);
-        key = path.pop()!;
-      }
+    const scoped = e.name === "game" || e.name === "system" || e.name === "temp";
+    if (scoped && !path.length) throw new EvalError(`${e.name} そのものには代入できません（${e.name}.名前 に代入します）`);
+    this.applyAssignment({ type: "assign", scope: scoped ? e.name as "game" | "system" | "temp" : "locals", keys: scoped ? path : [e.name, ...path], operator, value });
+  }
+
+  private applyAssignment(input: Extract<UserInput, { type: "assign" }>): void {
+    const { next, effects } = this.step(this.state, input);
+    this.state[input.scope] = next[input.scope];
+    for (const effect of effects) {
+      if (effect.type === "assigned") this.assigned(effect.path, effect.value);
     }
-    const name = [e.name === "game" || e.name === "system" || e.name === "temp" ? e.name : null, ...path, key].filter((p) => p !== null).join(".");
-    for (const p of path) {
-      const next = container[p];
-      if (next === null || next === undefined || typeof next !== "object") container[p] = {};
-      container = container[p] as Record<string | number, Value>;
-    }
-    if (operator === "=") {
-      container[key] = value;
-    } else {
-      const current = container[key] ?? null;
-      if (operator === "+=" && (typeof current === "string" || typeof value === "string")) {
-        container[key] = display(current) + display(value);
-      } else {
-        const a = current === null ? 0 : current;
-        if (typeof a !== "number" || typeof value !== "number") throw new EvalError(`${operator} は数値にだけ使えます`);
-        container[key] = operator === "+=" ? a + value : operator === "-=" ? a - value : operator === "*=" ? a * value : checkedDivision(a, value, "/");
-      }
-    }
-    this.assigned(name, container[key]!);
   }
 
   private assigned(path: string, value: Value): void {
@@ -2125,11 +2508,7 @@ export type { PresentEvent };
 export { CORE_COMMANDS };
 
 /** 変数の名前とキーの並びに __proto__、constructor、prototype があれば実行時エラーにする（オブジェクトのプロトタイプを書き換えさせない）。 */
-function checkKeys(keys: readonly (string | number)[]): void {
-  for (const k of keys) {
-    if (typeof k === "string" && FORBIDDEN_PROPERTIES.has(k)) throw new EvalError(`${k} は変数の名前やキーに使えません（代入しません）`);
-  }
-}
+
 
 /** 式で書いた引数の、式の元の文字（引数の名前 → 括弧の中）。 */
 function exprSources(spec: CommandSpec, args: readonly Argument[]): Record<string, string> {

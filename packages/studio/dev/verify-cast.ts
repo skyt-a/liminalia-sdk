@@ -28,7 +28,8 @@ const castPath = join(project, "cast.json");
 }
 const original = readFileSync(castPath, "utf8");
 // 立ち絵の動きで選ぶ Live2D のモデル（公式のプラグイン live2d のテストの偽のモデル。プラグインは入れない）
-cpSync(resolve(import.meta.dirname, "../../../plugins/live2d/test/fixtures/model"), join(project, "assets/fgimage/l2d"), { recursive: true });
+const OFFICIAL_PLUGINS = resolve(resolve(import.meta.dirname, "../../.."), process.env.LIMINALIA_TEST_OFFICIAL_PLUGINS ?? "../liminalia-plugin", "plugins");
+cpSync(join(OFFICIAL_PLUGINS, "live2d/test/fixtures/model"), join(project, "assets/fgimage/l2d"), { recursive: true });
 
 const server = spawn(process.execPath, [resolve(import.meta.dirname, "../../cli/bin/lim.mjs"), "studio", project, "--port", String(port)], { stdio: "ignore", env: { ...process.env, LIMINALIA_EXIT_WITH_PARENT: "1" } });
 for (let i = 0; ; i++) {

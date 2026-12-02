@@ -330,9 +330,9 @@ export function checkData(decl: DataDeclaration, value: unknown, env: DataCheckE
       case "file":
         if (typeof v !== "string") return wrong("文字", "a string");
         if (field.kind === "cast" && env.cast && v !== "" && !env.cast.has(v))
-          push("warning", "data-unknown-cast", path, `${env.fileName} の ${where} のキャスト ${v} は cast.json にありません`, `The cast ${v} at ${where} in ${env.fileName} isn't in cast.json`);
+          push("warning", "data-unknown-cast", path, `${env.fileName} の ${where} のキャラクター ${v} は cast.json にありません`, `The character ${v} at ${where} in ${env.fileName} isn't in cast.json`);
         if (field.kind === "file" && env.labels && v !== "" && !env.labels.has(v))
-          push("error", "data-unknown-scene", path, `${env.fileName} の ${where} のファイル ${v} はシナリオにありません`, `The file ${v} at ${where} in ${env.fileName} isn't in the scenario`);
+          push("error", "data-unknown-scene", path, `${env.fileName} の ${where} のファイル ${v} はシナリオにありません`, `The file ${v} at ${where} in ${env.fileName} isn't in the scripts`);
         return;
       case "number":
       case "int":
@@ -343,7 +343,7 @@ export function checkData(decl: DataDeclaration, value: unknown, env: DataCheckE
         if (typeof v !== "boolean") wrong("true か false", "true or false");
         return;
       case "enum":
-        if (typeof v !== "string" || !field.values.includes(v)) wrong(`${field.values.join("・")} のどれか`, `one of ${field.values.join(", ")}`);
+        if (typeof v !== "string" || !field.values.includes(v)) wrong(`${field.values.join("、")} のどれか`, `one of ${field.values.join(", ")}`);
         return;
       case "asset":
         if (typeof v !== "string") return wrong("素材のパス", "an asset path");
@@ -364,13 +364,13 @@ export function checkData(decl: DataDeclaration, value: unknown, env: DataCheckE
         }
         return;
       case "scene": {
-        if (typeof v !== "string") return wrong("飛び先（ファイル#ラベル）", "a target (file#label)");
+        if (typeof v !== "string") return wrong("ジャンプ先（ファイル#ラベル）", "a target (file#label)");
         if (v === "" || !env.labels) return;
         const s = fieldScene(field, v, records);
-        if (!s.file) return push("error", "data-unknown-scene", path, `${env.fileName} の ${where} の飛び先 ${v} のファイルが分かりません`, `Can't tell the file of the target ${v} at ${where} in ${env.fileName}`, "ファイル#ラベル の形で書きます", "Write it as file#label");
+        if (!s.file) return push("error", "data-unknown-scene", path, `${env.fileName} の ${where} のジャンプ先 ${v} のファイルが分かりません`, `Can't tell the file of the target ${v} at ${where} in ${env.fileName}`, "ファイル#ラベル の形で書きます", "Write it as file#label");
         const labels = env.labels.get(s.file);
-        if (!labels) push("error", "data-unknown-scene", path, `${env.fileName} の ${where} の飛び先のファイル ${s.file} はシナリオにありません`, `The file ${s.file} of the target at ${where} in ${env.fileName} isn't in the scenario`);
-        else if (s.label && !labels.has(s.label)) push("error", "data-unknown-scene", path, `${env.fileName} の ${where} の飛び先のシーン ${s.file}#${s.label} がありません`, `The scene ${s.file}#${s.label} at ${where} in ${env.fileName} doesn't exist`);
+        if (!labels) push("error", "data-unknown-scene", path, `${env.fileName} の ${where} のジャンプ先のファイル ${s.file} はシナリオにありません`, `The file ${s.file} of the target at ${where} in ${env.fileName} isn't in the scripts`);
+        else if (s.label && !labels.has(s.label)) push("error", "data-unknown-scene", path, `${env.fileName} の ${where} のジャンプ先のシーン ${s.file}#${s.label} がありません`, `The scene ${s.file}#${s.label} at ${where} in ${env.fileName} doesn't exist`);
         return;
       }
       case "ref": {
@@ -489,12 +489,12 @@ export function checkDataFlags(data: readonly DeclaredData[], scripts: Iterable<
       out.push({
         severity: "warning",
         code: "data-flag-unset",
-        message: `${fileName} が読むフラグ ${f.path} を、どの台本の @set もデータも立てません`,
-        messageEn: `No @set in the scenario or data sets the flag ${f.path} that ${fileName} reads`,
+        message: `${fileName} が読むフラグ ${f.path} を、どのシナリオの @set もデータも立てません`,
+        messageEn: `No @set in the scripts or data sets the flag ${f.path} that ${fileName} reads`,
         file: fileName,
         line: lineOf(f.at),
-        hint: `台本で @set ${f.path} = true と立てるか、名前の綴りを直します`,
-        hintEn: `Set it in the scenario with @set ${f.path} = true, or fix the spelling`,
+        hint: `シナリオで @set ${f.path} = true と立てるか、名前の綴りを修正します`,
+        hintEn: `Set it in a script with @set ${f.path} = true, or fix the spelling`,
       });
     }
     for (const f of r.flagsSet) {
@@ -503,8 +503,8 @@ export function checkDataFlags(data: readonly DeclaredData[], scripts: Iterable<
       out.push({
         severity: "info",
         code: "data-flag-unread",
-        message: `${fileName} で立てるフラグ ${f.path} を、どの台本もデータも読みません`,
-        messageEn: `No scenario or data reads the flag ${f.path} that ${fileName} sets`,
+        message: `${fileName} で立てるフラグ ${f.path} を、どのシナリオもデータも読みません`,
+        messageEn: `No script or data reads the flag ${f.path} that ${fileName} sets`,
         file: fileName,
         line: lineOf(f.at),
       });

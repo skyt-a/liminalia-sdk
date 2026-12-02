@@ -44,6 +44,19 @@ export function argOrigin(args: Args, name: string): TextOrigin | undefined {
   return origins.get(args)?.[name];
 }
 
+/** 台本に書いた引数の名前（resolveArgs が付ける。既定値や仕様の既定で埋まったものは入らない）。 */
+const writtenArgs = new WeakMap<Args, ReadonlySet<string>>();
+
+/** 台本に書いた引数の名前を控える（実行器の resolveArgs だけが使う）。 */
+export function noteWrittenArgs(args: Args, names: ReadonlySet<string>): void {
+  writtenArgs.set(args, names);
+}
+
+/** 引数が台本に書かれたか。書かれていなくて既定値などで埋まったものは false。 */
+export function argWritten(args: Args, name: string): boolean {
+  return writtenArgs.get(args)?.has(name) ?? false;
+}
+
 /** i18n を一つ作る（元の無い欄は入れない。どれも無ければ undefined）。 */
 export function textOrigins(fields: Record<string, TextOrigin | undefined>): Record<string, TextOrigin> | undefined {
   const out: Record<string, TextOrigin> = {};

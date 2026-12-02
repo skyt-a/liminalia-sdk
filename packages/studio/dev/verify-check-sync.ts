@@ -76,7 +76,8 @@ try {
   const squiggles = () => page.locator(".cm-content .cm-lintRange-error").count();
   const fileDot = () => page.locator('.toc-file[data-file="extra"] .problem-dot').count();
   const badge = async () => {
-    const el = page.locator(".tab .badge").first();
+    // チェックのタブの丸（主な画面の並びには、フローチャートと「AI」のタブにも丸がある）
+    const el = page.locator(".tabs-main .tab", { hasText: "チェック" }).locator(".badge");
     return { hidden: await el.evaluate((n) => (n as HTMLElement).hidden), text: (await el.textContent()) ?? "", warning: await el.evaluate((n) => n.classList.contains("is-warning")) };
   };
   ok("cast.json に無いキャラクターの行が赤い波線になる", await until(async () => (await squiggles()) > 0), await squiggles());
@@ -105,8 +106,9 @@ try {
   // チェックの画面の数とタブの丸がそろう
   await page.locator(".tab", { hasText: "チェック" }).first().click();
   await page.waitForTimeout(800);
-  const big = (await page.locator(".check-card .check-big b").nth(0).textContent().catch(() => "")) ?? "";
-  const cards = await page.locator(".check-card .check-big b").allTextContents();
+  // 「問題」のカードの大きな数（.check-card-value）
+  const big = (await page.locator(".check-card .check-card-value").nth(0).textContent().catch(() => "")) ?? "";
+  const cards = await page.locator(".check-card .check-card-value").allTextContents();
   ok("チェックの画面の「問題」の数とタブの丸が同じ", cards.includes((await badge()).text), { cards, badge: await badge(), big });
   await page.screenshot({ path: join(shots, "check.png") });
 

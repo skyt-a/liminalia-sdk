@@ -1,4 +1,5 @@
-import { chatDialogueActive, chatQuoteStripper, type ChoiceLook, type Host, type NvlPart, type PrefetchItem, type PresentEvent, type StageState, type TextStyle, type Value } from "@liminalia/runtime";
+import { backgroundGrade } from "./background-grade.ts";
+import { chatDialogueActive, chatQuoteStripper, type ChoiceLook, type Host, type NvlPart, type PrefetchItem, type PresentEvent, type RuntimeSnapshot, type StageState, type TextStyle, type Value } from "@liminalia/runtime";
 import { backgroundToneName, castSides, type AutoLayoutRules, baseVariant, flipAxisRatio, RENAMED_PARAMS, castForSpeaker, DEFAULT_SCREEN, findTone, isPortrait, spriteToneName, CAMERA_EASINGS, IDENTITY_MATRIX, mixMatrix, resolveVariant, screenAspect, toneMatrix, uiScale, uiSpace, variantFace, variantLayers, type Cast, type CastAppearance, type CastEntry, type CastVariant, type Diagnostic, type UiConfig, uiForLanguage } from "@liminalia/lang";
 import { AudioPlayer, playOptions, soundFilter, stageSound } from "./audio.ts";
 import type { VoiceCue } from "@liminalia/runtime";
@@ -211,6 +212,11 @@ export interface Extensions {
 
 export interface DomHostOptions {
   root: HTMLElement;
+  /**
+   * 台本の行の印（開発サーバーのときだけ渡す。書き出したゲームには入れない）。実行中の命令の位置を返す。渡すと、描いた要素
+   * （本文の枠、背景、立ち絵、選択肢）に data-lim-source="ファイル:行" を付ける。要素からその行へ戻れる（制作画面、ADE の要素を指す道具）。
+   */
+  sourceAt?(): { file: string; line: number } | null;
   loadSource(file: string): Promise<string>;
   asset(kind: AssetKind, path: string): string;
   /**
@@ -302,11 +308,41 @@ export class DomHost implements Host {
   /** 立ち絵の画像の実寸（URL ごと）。自動配置の計算に使う。 */
   private readonly naturalSizes = new Map<string, Size>();
 
+  /** Studio が最後に復元した舞台と、その上に描いた本文。本文内で命令が動いたら舞台は復元し直す。 */
+  private previewStageKey: string | null = null;
+  private previewPage: Extract<PresentEvent, { type: "page" }> | null = null;
+  private reusingPage = false;
+  private previousParts: ChildNode[] | null = null;
+  private previewGlyph: HTMLElement | null = null;
+
+  reusePreviewPage(stage: StageState, file: string, line: number): boolean {
+    if (!this.previewPage || !this.textTarget.isConnected || this.choosing) return false;
+    const sameLine = this.previewPage.at.file === file && this.previewPage.at.line === line;
+    // NVL・チャット表示では行が変わると履歴の積み方も変わるので、同じ行の書き換えだけ引き継ぐ。
+    if (!sameLine && (stage.nvl || stage.noclickPage || this.inDialogue || this.message.classList.contains("nvl"))) return false;
+    if (this.previewStageKey !== JSON.stringify(stage)) return false;
+    this.stageNow = stage;
+    this.reusingPage = true;
+    return true;
+  }
+
+  private insertPreviewPart(node: HTMLElement): void {
+    this.textTarget.insertBefore(node, this.previewGlyph?.parentNode === this.textTarget ? this.previewGlyph : null);
+  }
+
+  private finishPreviewText(): void {
+    if (!this.previousParts) return;
+    for (const node of this.previousParts) node.remove();
+    this.previousParts = null;
+  }
+
   private textSpeed: number | null = null;
   /** 表示途中の文字を一度に出し切る関数。 */
   private readonly revealing = new Set<() => void>();
   /** 文字を出している途中で押された。次のクリック待ちまでの文字はすぐ出す（ルビ・装飾の切れ目で止めない）。 */
   private hurry = false;
+  /** ページ先頭の字下げの後に来る、最初の表示文字を待っている。 */
+  private atTextStart = true;
   /** 次のページの文字を一度に出す（巻き戻しで戻ったページ）。ページを出したら戻る。 */
   instantPage = false;
   /** 素材の差し替え（"種類/パス" → 使うパス）。 */
@@ -368,10 +404,20 @@ export class DomHost implements Host {
       open: g.open,
     };
   }
-  /** 画面の揺れを弱める（設定画面の「画面の揺れ」）。 */
-  shakeReduced = false;
+  /**
+   * 画面の揺れを弱める（設定画面の「画面の揺れ」）。@quake と @chara-shake を揺らさず、震える文字（{fx shake}）も揺らさない。
+   * 舞台の lm-reduce-shake で、出している途中の震える文字も止める（style.css）。
+   */
+  private shakeReducedNow = false;
+  get shakeReduced(): boolean {
+    return this.shakeReducedNow;
+  }
+  set shakeReduced(on: boolean) {
+    this.shakeReducedNow = on;
+    this.stage.classList.toggle("lm-reduce-shake", on);
+  }
   get reduceShake(): boolean {
-    return this.shakeReduced;
+    return this.shakeReducedNow;
   }
   /** 光の点滅を弱める（設定画面の「光の点滅」）。 */
   flashReduced = false;
@@ -589,7 +635,7 @@ export class DomHost implements Host {
     this.stage = div("stage", options.root);
     this.screen = options.screen ?? DEFAULT_SCREEN;
     this.applyScreen();
-    this.quake = div("layer", this.stage);
+    this.quake = div("layer lm-scene-frame", this.stage);
     this.camera = div("camera", this.quake);
     this.background = div("layer background", this.camera);
     this.sprites = div("layer sprites", this.camera);
@@ -645,19 +691,19 @@ export class DomHost implements Host {
    * 舞台を作品の画面の大きさにする。既定の大きさ（1280×720）の作品には何も書かない（style.css の既定のまま）。
    * 縦長は class の lm-portrait で system/portrait.css の並べ方になり、基準の大きさと違う作品は文字と枠を --lm-ui-scale で拡大・縮小する。
    */
-  private applyScreen(): void {
-    const { width, height } = this.screen;
-    if (width === DEFAULT_SCREEN.width && height === DEFAULT_SCREEN.height) return;
+  private applyScreen(size: Size = this.screen): void {
+    const { width, height } = size;
     const style = this.stage.style;
+    this.stage.classList.toggle("lm-portrait", isPortrait(size));
+    this.stage.classList.toggle("lm-ui-scaled", uiScale(size) !== 1);
+    if (width === DEFAULT_SCREEN.width && height === DEFAULT_SCREEN.height) {
+      for (const key of ["--stage-w", "--stage-h", "--lm-stage-aspect", "--lm-ui-scale"]) style.removeProperty(key);
+      return;
+    }
     style.setProperty("--stage-w", `${width}px`);
     style.setProperty("--stage-h", `${height}px`);
-    style.setProperty("--lm-stage-aspect", screenAspect(this.screen));
-    this.stage.classList.toggle("lm-portrait", isPortrait(this.screen));
-    const scale = uiScale(this.screen);
-    if (scale !== 1) {
-      style.setProperty("--lm-ui-scale", String(scale));
-      this.stage.classList.add("lm-ui-scaled");
-    }
+    style.setProperty("--lm-stage-aspect", screenAspect(size));
+    style.setProperty("--lm-ui-scale", String(uiScale(size)));
   }
 
   /**
@@ -668,21 +714,30 @@ export class DomHost implements Host {
     const safe = safeArea();
     const width = window.innerWidth - safe.left - safe.right;
     const height = window.innerHeight - safe.top - safe.bottom;
-    const scale = Math.min(width / this.screen.width, height / this.screen.height);
+    const reader = this.ui?.screen?.portraitReader === true && !isPortrait(this.screen) && height > width;
+    const size = reader ? { width: this.screen.width, height: Math.round(this.screen.width * 16 / 9) } : this.screen;
+    const changed = this.stage.classList.contains("lm-portrait-reader") !== reader;
+    if (changed) {
+      this.stage.classList.toggle("lm-portrait-reader", reader);
+      this.stage.style.setProperty("--lm-scene-height", `${this.screen.height}px`);
+      this.applyScreen(size);
+    }
+    const scale = Math.min(width / size.width, height / size.height);
     // 舞台の左上を画面の点（物理的な画素）にそろえる。端数の位置に置くと、高解像度の画面で文字と絵がにじむ
     const dpr = window.devicePixelRatio || 1;
     const snap = (v: number) => Math.round(v * dpr) / dpr;
-    const left = snap(safe.left + (width - this.screen.width * scale) / 2);
-    const top = snap(safe.top + (height - this.screen.height * scale) / 2);
+    const left = snap(safe.left + (width - size.width * scale) / 2);
+    const top = snap(safe.top + (height - size.height * scale) / 2);
     // .stage は left: 50%・top: 50% に置き、真ん中を中心に拡大する（style.css）。拡大したあとの左上が left・top に来るようにずらす
-    const tx = left - window.innerWidth / 2 - (this.screen.width * (1 - scale)) / 2;
-    const ty = top - window.innerHeight / 2 - (this.screen.height * (1 - scale)) / 2;
+    const tx = left - window.innerWidth / 2 - (size.width * (1 - scale)) / 2;
+    const ty = top - window.innerHeight / 2 - (size.height * (1 - scale)) / 2;
     this.stage.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
     // 基準の座標（システム画面と標準の命令の画面の px）の 1px が、画面で何 px になるか（指の端末で文字と押す所を大きくするのに使う。style.css の --lm-touch）
-    this.stage.style.setProperty("--lm-ui-fit", String(scale * uiScale(this.screen)));
+    this.stage.style.setProperty("--lm-ui-fit", String(scale * uiScale(size)));
     // 指で触る端末（主な入力が指か、制作画面のプレビューがスマホの見え方を真似ている）と縦長の作品は、標準の命令の画面の文字と押す所を大きくする
     const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
-    this.stage.classList.toggle("lm-touch", coarse || document.documentElement.classList.contains("lm-emulate-touch") || isPortrait(this.screen));
+    this.stage.classList.toggle("lm-touch", coarse || document.documentElement.classList.contains("lm-emulate-touch") || isPortrait(size));
+    if (changed) this.placeBalloon();
     this.watchPixelRatio(dpr);
   }
 
@@ -872,7 +927,10 @@ export class DomHost implements Host {
   /** 本文を消す（NVL なら積んだ段落もすべて）。 */
   private clearText(): void {
     this.textEl.replaceChildren();
-    this.textEl.scrollTop = 0;
+    // 通常の本文枠はスクロールしない。scrollTop の書き込みによるページごとの同期レイアウトを避ける。
+    // 作品の CSS でスクロールする枠にした場合も、従来どおり先頭へ戻す。
+    const overflow = getComputedStyle(this.textEl).overflowY;
+    if (overflow !== "visible" && overflow !== "clip") this.textEl.scrollTop = 0;
     this.textTarget = this.textEl;
   }
 
@@ -897,6 +955,13 @@ export class DomHost implements Host {
   private setMessageSuppressed(hidden: boolean): void {
     if (this.messageSuppressed === hidden) return;
     this.message.classList.toggle("bg-hidden", hidden);
+    for (const listener of this.messageVisibilityListeners) listener();
+  }
+
+  /** 枠を出すか消すか（@window）を当て、変わったら知らせる（操作の帯が ui.menuBar.hideWithWindow で一緒に消えるため）。 */
+  private setMessageVisible(shown: boolean): void {
+    if (this.message.classList.contains("visible") === shown) return;
+    this.message.classList.toggle("visible", shown);
     for (const listener of this.messageVisibilityListeners) listener();
   }
 
@@ -1020,14 +1085,17 @@ export class DomHost implements Host {
   private readonly pointer: UiPointer;
 
   /** ゲームの見た目の設定を当てる（開発中に liminalia.json が変わったときも呼ぶ）。遊んでいる言語の ui.languages を重ねる。 */
+  private audioMix: string | undefined;
+
   setUi(base: UiConfig | undefined): void {
     this.baseUi = base;
     const ui = uiForLanguage(base, this.uiLanguage);
     this.ui = ui;
+    this.fit();
     this.setVertical(this.stageNow);
     this.syncDialogue();
     this.message.classList.toggle("has-frame-image", !!(this.stageNow?.windowImage || ui?.message?.image));
-    applyUiStyle({ stage: this.stage, screen: this.screen, message: this.message, name: this.nameEl, asset: (kind, path) => this.options.asset(kind, path) }, ui);
+    applyUiStyle({ stage: this.stage, lazyFonts: this.options.studio === true && new URLSearchParams(location.search).get("lan") === "1", screen: this.screen, message: this.message, name: this.nameEl, asset: (kind, path) => this.options.asset(kind, path) }, ui);
     // NVL の間は、名前を付けた見た目も新しい設定で置き直す（開発中に ui.nvlStyles を書き換えたとき）
     if (this.stageNow?.nvl) this.applyNvlLook(this.stageNow.nvlStyle);
     this.pointer.set(ui);
@@ -1036,9 +1104,13 @@ export class DomHost implements Host {
     this.audio.setMediaBus(movie === "se" ? "sound" : movie === "voice" ? "voice" : movie === "none" ? "none" : "bgm");
     // 長い BGM の流し読み（ui.sound.streamBgm。既定はする）
     this.audio.setStreaming(ui?.sound?.streamBgm !== false);
+    if (this.audioMix) this.audio.setMix(ui?.sound?.mixes?.[this.audioMix]);
     // システム画面の効果音（ui.sound.ui）
     setUiSounds(ui?.sound?.ui);
-    for (const img of this.background.querySelectorAll<HTMLElement>("img[data-bg]")) this.focusBackground(img);
+    for (const img of this.background.querySelectorAll<HTMLElement>("img[data-bg]")) {
+      this.focusBackground(img);
+      img.style.filter = backgroundGrade(img.dataset.grade, ui);
+    }
     // 色調（ui.tones・ui.backgroundTones）を替えたら当て直す
     if (this.stageNow) void this.applyTones(this.stageNow, 0);
     void this.updateFace();
@@ -1071,6 +1143,12 @@ export class DomHost implements Host {
 
   /** ページを待ちのあいだに次の組み立て直しが来たら、古いページの続きは捨てる。 */
   private dialogueToken = 0;
+  /** 舞台を組み立て直した世代。restore() のたびに増やし、前の舞台で動いていた演出の続きを捨てる。 */
+  private stageEpoch = 0;
+  /** 背景の切り替えの世代。新しい背景切替や restore() が始まったら、古い非同期読み込みの続きを捨てる。 */
+  private bgToken = 0;
+  /** 覆い（mask）の世代。新しい覆い操作や restore() が始まったら、古い覆い演出の完了後処理を捨てる。 */
+  private maskToken = 0;
   /** 今のページの本文を別の画面へ積んでいるか。 */
   private inDialogue = false;
   /** 吹き出しに入れる本文から台詞の鉤括弧を外す関数（今のページが吹き出しの台詞のとき）。 */
@@ -1154,14 +1232,17 @@ export class DomHost implements Host {
   }
 
   async waitClick(signal: AbortSignal): Promise<void> {
+    this.finishPreviewText();
     this.hurry = false;
     if (this.skipping) return new Promise((r) => setTimeout(r, this.devSkipping ? 16 : this.skipPageMs));
-    const glyph = this.options.extensions?.text?.glyph?.() ?? uiGlyph(this.ui, (kind, path) => this.options.asset(kind, path)) ?? document.createElement("span");
+    const kept = this.previewGlyph?.parentNode === this.textTarget ? this.previewGlyph : null;
+    this.previewGlyph = null;
+    const glyph = kept ?? this.options.extensions?.text?.glyph?.() ?? uiGlyph(this.ui, (kind, path) => this.options.asset(kind, path)) ?? document.createElement("span");
     if (!glyph.className) {
       glyph.className = "glyph";
       glyph.textContent = "▼";
     }
-    this.textTarget.append(glyph);
+    if (!kept) this.textTarget.append(glyph);
     if (this.message.classList.contains("scroll")) glyph.scrollIntoView({ block: "nearest" });
     if (this.inDialogue) this.options.extensions?.dialogue?.follow(this.context);
     this.waiting = true;
@@ -1176,7 +1257,8 @@ export class DomHost implements Host {
     });
     signal.removeEventListener("abort", onAbort);
     this.waiting = false;
-    glyph.remove();
+    if (signal.aborted && this.options.studio && this.instantPage) this.previewGlyph = glyph;
+    else glyph.remove();
     // クリックを待つ間に見えていた立ち絵（文の後に出たものも）は、次に並べ方が変わったら滑らせる
     this.markSeenSprites();
   }
@@ -1228,7 +1310,11 @@ export class DomHost implements Host {
   /** 制限時間を止めているか（システム画面を開いている間）。 */
   private timersPaused = false;
   /** 計っている制限時間（止める・続ける）。 */
-  private readonly countdowns = new Set<{ pause(): void; resume(): void }>();
+  private readonly countdowns = new Set<{ pause(): void; resume(): void; remaining(): number }>();
+
+  choiceRemaining(): number | undefined {
+    return this.countdowns.values().next().value?.remaining();
+  }
 
   /**
    * 選択肢の制限時間を計る（実行器の countdown）。止めている間（pauseTimers）は減らさず、続けたら残りから計る。
@@ -1240,6 +1326,7 @@ export class DomHost implements Host {
       let since = 0;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const entry = {
+        remaining: () => Math.max(0, Math.ceil(timer === undefined ? left : left - (performance.now() - since))),
         pause: () => {
           if (timer === undefined) return;
           clearTimeout(timer);
@@ -1297,6 +1384,7 @@ export class DomHost implements Host {
   }
 
   async choose(options: string[], signal: AbortSignal, looks?: (ChoiceLook | null)[], targets?: (string | null)[], fixed: number | null = null, read: readonly boolean[] = []): Promise<number | null> {
+    this.markSource(this.choices);
     try {
       return await this.showChoices(options, signal, looks, targets, fixed, read);
     } finally {
@@ -1525,13 +1613,56 @@ export class DomHost implements Host {
     };
   }
 
+  /** 台本の行の印を付ける（sourceAt を渡したときだけ）。 */
+  private markSource(el: HTMLElement, at?: { file: string; line: number } | null): void {
+    if (!this.options.sourceAt) return;
+    const a = at ?? this.options.sourceAt();
+    if (a) el.dataset.limSource = `${a.file}:${a.line}`;
+  }
+
   async present(event: PresentEvent): Promise<Value | void> {
+    if (event.type !== "command" || event.name !== "restore") {
+      await this.queuedReconcile;
+      this.reconciledStage = null;
+    }
+    return this.applyPresentation(event);
+  }
+
+  private async applyPresentation(event: PresentEvent): Promise<Value | void> {
+    if (event.type === "page") this.markSource(this.message, event.at);
     switch (event.type) {
       case "page": {
+        this.atTextStart = true;
+        this.finishPreviewText();
+        const previous = this.previewPage;
+        if (this.reusingPage && previous) {
+          this.reusingPage = false;
+          const sameLine = previous.at.file === event.at.file && previous.at.line === event.at.line;
+          if (sameLine && previous.speaker === event.speaker && previous.label === event.label &&
+              JSON.stringify(previous.with) === JSON.stringify(event.with) && JSON.stringify(previous.voice) === JSON.stringify(event.voice)) {
+            this.previewPage = event;
+            this.hurry = true;
+            this.instantPage = false;
+            this.unquote = this.inDialogue && event.speaker !== null ? chatQuoteStripper() : null;
+            // NVL の話者名とチャットの吹き出しは残し、今の本文の部分だけを順に差し替える。
+            this.previousParts = Array.from(this.textTarget.childNodes).filter(n => n !== this.previewGlyph && !(n instanceof Element && n.classList.contains("nvl-name")));
+            this.options.onPage?.(event.at, event.key);
+            return;
+          }
+          if (!this.dialogue && !this.inDialogue && !this.message.classList.contains("nvl")) {
+            // 舞台（背景・立ち絵・音など）はそのままなので、前の文字送りとグリフだけ片付けて本文と名前欄だけ描き直す。
+            for (const finish of [...this.revealing]) finish();
+            this.previewGlyph?.remove();
+            this.previewGlyph = null;
+          } else {
+            // NVL・チャットでは話者やボイスも変わったときは新しいページの見た目で描く。
+            await this.reconcile({ stage: this.stageNow! });
+          }
+        } else if (previous) this.previewStageKey = null;
         // この文を出す時点で見えている立ち絵（並べ方が変わったとき、これだけを滑らせる）
         this.markSeenSprites();
         this.speaker = event.speaker;
-        this.hurry = this.instantPage;
+        this.hurry = this.instantPage || event.revealed === true;
         this.instantPage = false;
         // 隠した枠（hide-window）を出し直す。前の本文は見せない（NVL でも新しいページから積む）
         this.dropStaleText();
@@ -1575,6 +1706,7 @@ export class DomHost implements Host {
         void this.updateFace();
         this.applyFocus(true);
         this.placeBalloon();
+        if (this.options.studio) this.previewPage = event;
         this.options.extensions?.text?.page?.(this.context, event.at);
         this.options.onPage?.(event.at, event.key);
         this.events.emit({ type: "page", at: event.at, speaker: event.speaker, label: event.label ?? event.speaker ?? null });
@@ -1586,11 +1718,19 @@ export class DomHost implements Host {
         return;
       }
       case "text":
-        return this.appendText(event.text, event.ruby, event.style);
-      case "br":
-        this.textTarget.append(document.createElement("br"));
+        return this.appendText(event.text, event.ruby, event.style, true);
+      case "br": {
+        const old = this.previousParts?.shift();
+        if (old?.nodeName !== "BR") {
+          const br = document.createElement("br");
+          if (old?.parentNode === this.textTarget) old.replaceWith(br);
+          else this.insertPreviewPart(br);
+        }
         return;
+      }
       case "command": {
+        this.finishPreviewText();
+        if (this.previewPage && !this.reusingPage) this.previewStageKey = null;
         // 自動確認で、命令の autoplay が答えを出す（描かない）
         if (event.autoplay) return;
         // 立ち絵の出入り・差分の切り替え（作品の命令が stage.sprites を変えたときも）。組み立て直しは終わってから知らせる
@@ -1674,10 +1814,14 @@ export class DomHost implements Host {
 
   // ---- 本文 ----
 
-  private appendText(text: string, ruby: string | null, style: TextStyle): Promise<void> {
+  private appendText(text: string, ruby: string | null, style: TextStyle, live = false): Promise<void> {
     if (this.unquote && ruby === null && !style.image) text = this.unquote(text);
-    const perChar = this.skipping || this.hurry ? 0 : (style.perChar ?? this.textSpeed ?? this.options.defaultPerChar ?? 30);
+    const interval = style.perChar ?? this.textSpeed ?? this.options.defaultPerChar ?? 30;
+    const perChar = this.skipping || this.hurry ? 0 : interval;
     const wrap = document.createElement("span");
+    const look = this.ui?.text;
+    // 標準の文字送りでは、次の字が出るまでに今の字を読み切れる濃さにする。
+    if (!look?.reveal && look?.revealTime === undefined && interval > 0 && interval < 120) wrap.style.setProperty("--lm-default-reveal-time", `${interval}ms`);
     if (style.bold) wrap.style.fontWeight = "bold";
     if (style.italic) wrap.style.fontStyle = "italic";
     if (style.color) wrap.style.color = style.color;
@@ -1686,10 +1830,11 @@ export class DomHost implements Host {
     if (style.emphasis) wrap.classList.add("lm-emphasis");
 
     const units: HTMLElement[] = [];
+    const shown = perChar === 0 ? " shown" : "";
     if (style.image) {
       // 本文の中の画像（{img …}）。一字と同じに数えて出す
       const unit = document.createElement("span");
-      unit.className = "ch lm-inline-image-unit";
+      unit.className = `ch lm-inline-image-unit${shown}`;
       const img = document.createElement("img");
       img.className = "lm-inline-image";
       img.src = this.options.asset("image", style.image);
@@ -1701,7 +1846,7 @@ export class DomHost implements Host {
       // ルビは <ruby><rt> ではなく span で組む。WebKit（iOS・Safari）は rt の position:absolute を受け付けず、
       // ルビが左にずれ、行の高さに数えられて行が下がるため（style.css の .ruby と .rt）
       const r = document.createElement("span");
-      r.className = "ch ruby";
+      r.className = `ch ruby${shown}`;
       const rt = document.createElement("span");
       rt.className = "rt";
       rt.textContent = ruby;
@@ -1711,42 +1856,57 @@ export class DomHost implements Host {
       // 縦書き: 半角の数字は 2 桁までを縦中横、3 桁からは一文字ずつ立てる。!! !? ?! も縦中横（横に寝かせない）
       for (const [m] of text.matchAll(/[0-9]{3,}|[0-9]{1,2}|[!?][!?]|[\s\S]/gu)) {
         if (/^[0-9]{3,}$/.test(m)) {
-          for (const d of m) units.push(Object.assign(document.createElement("span"), { className: "ch upright", textContent: d }));
+          for (const d of m) units.push(Object.assign(document.createElement("span"), { className: `ch upright${shown}`, textContent: d }));
         } else {
-          units.push(Object.assign(document.createElement("span"), { className: /^(?:[0-9]{1,2}|[!?][!?])$/.test(m) ? "ch tcy" : "ch", textContent: m }));
+          units.push(Object.assign(document.createElement("span"), { className: /^(?:[0-9]{1,2}|[!?][!?])$/.test(m) ? `ch tcy${shown}` : `ch${shown}`, textContent: m }));
         }
       }
     } else {
       for (const ch of text) {
         const s = document.createElement("span");
-        s.className = "ch";
+        s.className = `ch${shown}`;
         s.textContent = ch;
         units.push(s);
       }
     }
-    units.forEach((u, i) => {
-      if (perChar === 0) u.classList.add("shown");
-      else u.style.animationDelay = `${i * perChar}ms`;
-    });
+    let lead: HTMLElement | undefined;
+    if (live && this.atTextStart) {
+      const first = units.find((u) => style.image || u.textContent?.trim());
+      if (first) {
+        this.atTextStart = false;
+        // 指定された文字演出はそのまま再生し、通常の文字送りでは一字目を最初のフレームから読めるようにする。
+        if (perChar > 0 && !style.fx && (!look?.reveal || look.reveal === "none") && look?.revealTime === undefined) {
+          lead = first;
+          lead.classList.add("lm-text-start");
+        }
+      }
+    }
+    if (perChar !== 0) units.forEach((u, i) => { u.style.animationDelay = `${i * perChar}ms`; });
     // 用語集の語: 出たことを知らせ、横書きの一字ずつの並びなら印を付ける（縦書きの数字のまとまりなどは一字と並びがずれるので印は付けない）
     if (this.glossary && ruby === null) {
       const chars = [...text];
       const marking = units.length === chars.length;
+      let offset = 0;
+      let unitIndex = 0;
       for (const m of text.matchAll(this.glossary.pattern)) {
         const id = this.glossary.ids.get(m[0]);
         if (!id) continue;
         this.glossary.shown(id);
         if (!marking || !this.glossary.link.has(m[0])) continue;
-        const start = [...text.slice(0, m.index)].length;
-        const length = [...m[0]].length;
-        for (const u of units.slice(start, start + length)) {
+        // match.index は UTF-16、units はコードポイント単位。前の一致の続きから数える。
+        unitIndex += [...text.slice(offset, m.index)].length;
+        const end = unitIndex + [...m[0]].length;
+        offset = m.index + m[0].length;
+        while (unitIndex < end) {
+          const u = units[unitIndex++]!;
           u.classList.add("lm-term");
           u.dataset.term = id;
         }
       }
     }
-    // 文字の動き（{fx …}）は内側の要素に付ける（外側は一字ずつ出す動きに使っている）。出てくる動き（pop・fade）は、一度に出すときは付けない
-    const fx = style.fx;
+    // 文字の動き（{fx …}）は内側の要素に付ける（外側は一字ずつ出す動きに使っている）。出てくる動き（pop・fade）は、一度に出すときは付けない。
+    // 画面の揺れを弱めるときは、震える文字（shake）を包まずに出す（ネイティブの calmText と同じ。wave などはそのまま）
+    const fx = textFx(style.fx, this.reduceShake);
     if (fx && !(perChar === 0 && (fx === "pop" || fx === "fade"))) {
       units.forEach((u, i) => {
         const inner = document.createElement("span");
@@ -1760,8 +1920,21 @@ export class DomHost implements Host {
         u.append(inner);
       });
     }
-    wrap.append(...units);
-    this.textTarget.append(wrap);
+    const old = this.previousParts?.shift();
+    if (old instanceof HTMLSpanElement && old.parentNode === this.textTarget && old.cloneNode().isEqualNode(wrap)) {
+      // 同じ装飾の区間は、変わった字だけを置く。表示済みの字やインライン画像の動きを再開しない。
+      for (let i = 0; i < units.length; i++) {
+        const child = old.children[i];
+        if (child instanceof HTMLElement && child.isEqualNode(units[i]!)) units[i] = child;
+        else if (child) child.replaceWith(units[i]!);
+        else old.append(units[i]!);
+      }
+      while (old.childElementCount > units.length) old.lastElementChild!.remove();
+    } else {
+      wrap.append(...units);
+      if (old?.parentNode === this.textTarget) old.replaceWith(wrap);
+      else this.insertPreviewPart(wrap);
+    }
     this.follow(units, perChar);
     if (this.inDialogue) this.options.extensions?.dialogue?.follow(this.context);
     this.options.extensions?.text?.reveal?.(units, perChar);
@@ -1774,6 +1947,7 @@ export class DomHost implements Host {
       const finish = () => {
         clearTimeout(timer);
         stopSound();
+        lead?.classList.remove("lm-text-start");
         this.revealing.delete(finish);
         for (const u of units) {
           u.classList.add("shown");
@@ -1799,7 +1973,7 @@ export class DomHost implements Host {
     if (renderer) return renderer(this.context, a, wait, stage);
     switch (name) {
       case "restore":
-        return this.restore(stage);
+        return this.reconcile({ stage });
       case "plane":
       case "plane-hide": {
         const done = this.syncPlanes(stage, t(num(a.time)));
@@ -1809,17 +1983,19 @@ export class DomHost implements Host {
       case "bg":
         // 前の背景の奥行きの絵（手前のもの）を外す。奥のものは背景と一緒に消える
         void this.syncPlanes(stage, t(num(a.time)));
-        // 単色の背景（color=）は絵の代わりに色の板を出す
-        return this.changeBackground(typeof a.color === "string" ? { color: a.color } : str(a.image), t(num(a.time)), wait, str(a.method, "crossfade"), a.cross === true, a["hide-window"] === true, ruleOf(a));
+        return this.reconcileBackground(stage, t(num(a.time)), wait, str(a.method, "crossfade"), a.cross === true, a["hide-window"] === true, ruleOf(a));
       case "chara": {
+        this.spriteLayoutRevision++;
+        const epoch = this.stageEpoch;
         const who = str(a.who);
         if (typeof a["replace-who"] === "string") {
           const target = a["replace-who"];
           const fade = t(num(a.time));
           const done = (async () => {
             if (this.autoReflowJob) await this.autoReflowJob;
+            if (epoch !== this.stageEpoch) return;
             await this.hideSprite(target, fade);
-            if (!this.stageNow?.sprites[who]) return;
+            if (epoch !== this.stageEpoch || !this.stageNow?.sprites[who]) return;
             const motion: SpriteMotion = { kind: spriteMotion(a.enter), distance: num(a.distance, 160) };
             await this.trackSprite(who, this.showSprite(who, this.stageNow, fade, wait, a.cross !== false, motion, false, true));
           })();
@@ -1836,10 +2012,10 @@ export class DomHost implements Host {
         if (reflow && this.autoReflowShowing && a.clear === undefined && !changed && Object.keys(stage.sprites).every((name) => this.spriteEls.has(name))) {
           // 待つ間にロード、巻き戻し、全消しで並べ直しを止めたら（epoch が変わる）、組み立て直した舞台には効かせない
           // （そこから先の命令が始めた立ち絵の動きを、この差し替えが途中で終わらせてしまう）
-          const epoch = this.autoReflowEpoch;
+          const reflowEpoch = this.autoReflowEpoch;
           const done = reflow.then(() => {
             const now = this.stageNow;
-            if (this.autoReflowEpoch !== epoch || !now?.sprites[who] || !this.spriteEls.has(who)) return;
+            if (epoch !== this.stageEpoch || this.autoReflowEpoch !== reflowEpoch || !now?.sprites[who] || !this.spriteEls.has(who)) return;
             return this.command(name, a, wait, now);
           });
           if (wait) await done;
@@ -1850,8 +2026,10 @@ export class DomHost implements Host {
         // 退場しても動かさない並べ方で、空いた枠に新しい人物が入るだけなら、ほかの人物は動かないので並べ直さない
         const keepGap = managed && changed && !this.autoReflowJob && this.options.autoLayout?.exit === "keep" && !this.spriteEls.has(who)
           && [...this.spriteEls.keys()].every((name) => name in stage.sprites) && !(await this.keptLayoutMoves(stage, who));
+        if (epoch !== this.stageEpoch) return;
         if (managed && !changed && !this.autoReflowJob && (a.at !== undefined || a.x !== undefined || a.y !== undefined)) {
           const boxes = await this.layoutSprites(stage);
+          if (epoch !== this.stageEpoch) return;
           otherMoved = [...this.spriteEls].some(([name, entry]) => name !== who && boxes.has(name) && !sameBox(entry.box, boxes.get(name)!));
         }
         if (a.clear === undefined && !keepGap && (this.autoReflowJob || (managed && (changed || otherMoved) && this.spriteEls.size > 0))) {
@@ -1874,7 +2052,10 @@ export class DomHost implements Host {
         return shown;
       }
       case "chara-hide": {
+        const revision = ++this.spriteLayoutRevision;
+        const epoch = this.stageEpoch;
         const keepLeave = !this.autoReflowJob && this.options.autoLayout?.exit === "keep" && !(await this.keptLayoutMoves(stage, str(a.who)));
+        if (epoch !== this.stageEpoch) return;
         if (!keepLeave && (this.autoReflowJob || (Object.values(stage.sprites).some((sprite) => sprite.autoLayout === true) && this.spriteEls.has(str(a.who))))) {
           const job = this.scheduleAutoReflow(t(num(a.time)), t(num(a.time)), undefined, { who: str(a.who), motion: { kind: spriteMotion(a.exit), distance: num(a.distance, 160) } });
           if (wait) await job;
@@ -1882,32 +2063,44 @@ export class DomHost implements Host {
         }
         // 残りの立ち絵の位置が変わる（自動配置）なら、消し終わってから動かす。
         const motion: SpriteMotion = { kind: spriteMotion(a.exit), distance: num(a.distance, 160) };
-        const done = this.hideSprite(str(a.who), t(num(a.time)), motion).then(async () => Promise.all(this.placeSprites(await this.layoutSprites(stage), t(stage.spriteConfig?.moveTime ?? num(a.time)), undefined, stage.spriteConfig?.easing)));
+        const done = this.hideSprite(str(a.who), t(num(a.time)), motion).then(async () => {
+          // 退場中に次の配置が始まったら、退場前の位置に戻さない。
+          if (epoch !== this.stageEpoch || revision !== this.spriteLayoutRevision) return;
+          const boxes = await this.layoutSprites(stage);
+          if (epoch !== this.stageEpoch || revision !== this.spriteLayoutRevision) return;
+          return Promise.all(this.placeSprites(boxes, t(stage.spriteConfig?.moveTime ?? num(a.time)), undefined, stage.spriteConfig?.easing));
+        });
         if (wait) await done;
         return;
       }
       case "chara-hide-all": {
+        this.spriteLayoutRevision++;
         this.cancelAutoReflow();
         const motion: SpriteMotion = { kind: spriteMotion(a.exit), distance: num(a.distance, 160) };
         const done = Promise.all([...this.spriteEls.keys()].map((who) => this.hideSprite(who, t(num(a.time)), motion)));
         if (wait) await done;
         return;
       }
-      case "mask":
+      case "mask": {
+        const epoch = this.stageEpoch;
         this.mask.style.background = str(a.color, "#000");
         await this.moveMask("show", str(a.method, "crossfade"), t(num(a.time)), ruleOf(a));
+        if (epoch !== this.stageEpoch) return;
         // 明転のときに前の本文を見せない（次の本文で出し直す。@scene-change の hide-window と同じ）
         if (a["hide-window"] !== false) this.hideUntilText();
         return;
+      }
       case "mask-off":
         await this.moveMask("hide", str(a.method, "crossfade"), t(num(a.time)), ruleOf(a));
         return;
       case "scene-change": {
+        const epoch = this.stageEpoch;
         if (a["hide-chara"] !== false && a["hide-who"] === undefined) this.cancelAutoReflow();
         // 場面転換: 暗転 → 覆っている間に立ち絵をすべて消して背景を替える → 暗転したまま置く → 明転。
         // もう覆いきっていれば（前のファイルの終わりの @mask から飛んできたなど）、暗転の時間は待たない
         this.mask.style.background = str(a.color, "#000");
         const keepLeave = typeof a["hide-who"] === "string" && !this.autoReflowJob && this.options.autoLayout?.exit === "keep" && !(await this.keptLayoutMoves(stage, a["hide-who"]));
+        if (epoch !== this.stageEpoch) return;
         const hideSprites = () => {
           const who = typeof a["hide-who"] === "string" ? a["hide-who"] : null;
           const fade = t(num(a["hide-fade"]));
@@ -1916,31 +2109,47 @@ export class DomHost implements Host {
           }
           const hidden = who === null ? Promise.all([...this.spriteEls.keys()].map((name) => this.hideSprite(name, fade))) : this.hideSprite(who, fade);
           // 一人だけ消した場合は @chara-hide と同じく、消え終えてから自動配置を整える。
-          if (who !== null) return hidden.then(async () => Promise.all(this.placeSprites(await this.layoutSprites(stage), t(stage.spriteConfig?.moveTime ?? fade), undefined, stage.spriteConfig?.easing)));
+          if (who !== null) {
+            return hidden.then(async () => {
+              if (epoch !== this.stageEpoch) return;
+              const boxes = await this.layoutSprites(stage);
+              if (epoch !== this.stageEpoch) return;
+              return Promise.all(this.placeSprites(boxes, t(stage.spriteConfig?.moveTime ?? fade), undefined, stage.spriteConfig?.easing));
+            });
+          }
           return hidden;
         };
         if (a["hide-chara"] !== false && a["hide-chara-at"] === "start") void hideSprites();
         if (a["hide-window"] !== false && a["hide-window-at"] === "start") this.hideUntilText();
-        if (!this.maskCovering()) await this.moveMask("show", "crossfade", t(num(a["fade-out"])));
+        if (!this.maskCovering()) {
+          await this.moveMask("show", "crossfade", t(num(a["fade-out"])));
+          if (epoch !== this.stageEpoch) return;
+        }
         // 明転のときに前の本文を見せない（次の本文で出し直す。@bg の hide-window と同じ）
         if (a["hide-window"] !== false && a["hide-window-at"] !== "start") this.hideUntilText();
         if (a["hide-chara"] !== false && a["hide-chara-at"] !== "start") {
           const hidden = hideSprites();
           // 従来の「暗転後に全員を即座に消す」は、要素の後片付けまで済ませてから明転する。
-          if (typeof a["hide-who"] !== "string" && t(num(a["hide-fade"])) === 0) await hidden;
-          else void hidden;
+          if (typeof a["hide-who"] !== "string" && t(num(a["hide-fade"])) === 0) {
+            await hidden;
+            if (epoch !== this.stageEpoch) return;
+          } else void hidden;
         }
         // 暗転の後ろで BGM を替える・止める（フェードは bgm-fade、音量は bgm-volume）
-        if (typeof a.bgm === "string") {
-          void this.audio.playBgm(a.bgm, num(a["bgm-volume"], 100), true, t(num(a["bgm-fade"])), { crossfadeMs: 0 });
-          this.caption("bgm", a.bgm, undefined);
-        } else if (a["stop-bgm"] === true) this.audio.stopBgm(t(num(a["bgm-fade"])));
+        if (typeof a.bgm === "string" || a["stop-bgm"] === true) {
+          this.reconcileBgm(stage, t(num(a["bgm-fade"])));
+          if (stage.bgm) this.caption("bgm", stage.bgm.file, undefined);
+        }
         if (typeof a.image === "string" || typeof a["bg-color"] === "string") {
           void this.syncPlanes(stage, 0);
-          await this.changeBackground(typeof a.image === "string" ? a.image : { color: String(a["bg-color"]) }, 0, true, "crossfade", false, false);
+          await this.reconcileBackground(stage, 0, true);
+          if (epoch !== this.stageEpoch) return;
         }
         const hold = t(num(a.hold));
-        if (hold > 0) await this.delay(hold);
+        if (hold > 0) {
+          await this.delay(hold);
+          if (epoch !== this.stageEpoch) return;
+        }
         await this.moveMask("hide", "crossfade", t(num(a["fade-in"])));
         return;
       }
@@ -1951,7 +2160,7 @@ export class DomHost implements Host {
         // 隠した枠（hide-window）の前の本文は、出し直す枠に残さない
         this.dropStaleText();
         this.setMessageSuppressed(false);
-        this.message.classList.toggle("visible", stage.window);
+        this.setMessageVisible(stage.window);
         if (!stage.window) this.clearText();
         this.syncDialogue();
         return;
@@ -1989,12 +2198,15 @@ export class DomHost implements Host {
         this.setVertical(stage);
         this.syncDialogue();
         return;
-      case "wait":
+      case "wait": {
+        const epoch = this.stageEpoch;
         // クリックで早送りできる待ち（skip=false の @wait と ui.input.skipEffects: false では待ち切る）
         await this.delay(t(num(a.time)));
+        if (epoch !== this.stageEpoch) return;
         // 待つ間に見えていた立ち絵は、次に並べ方が変わったら滑らせる
         this.markSeenSprites();
         return;
+      }
       case "quake": {
         const done = this.shake(t(num(a.time, 300)), num(a.count, 5), num(a.horizontal), num(a.vertical, 10), a.target === "background" ? this.background : this.quake);
         if (wait) await done;
@@ -2002,30 +2214,37 @@ export class DomHost implements Host {
       }
       case "camera":
       case "reset-camera": {
+        const epoch = this.stageEpoch;
         const time = t(num(a.time, 1000));
         const ease = str(a.ease, "ease");
         // 行って戻る（yoyo）: 半分の時間で書いた姿へ、残りで今の状態（変えていない）へ戻す
         const c = stage.camera;
         const done =
           name === "camera" && a.yoyo === true
-            ? this.moveCamera({ zoom: num(a.zoom, c.zoom), x: num(a.x, c.x), y: num(a.y, c.y), rotate: num(a.rotate, c.rotate) }, a, time / 2, ease).then(() => this.moveCamera(c, {}, time / 2, ease))
+            ? this.moveCamera({ zoom: num(a.zoom, c.zoom), x: num(a.x, c.x), y: num(a.y, c.y), rotate: num(a.rotate, c.rotate) }, a, time / 2, ease).then(() => (epoch === this.stageEpoch ? this.moveCamera(c, {}, time / 2, ease) : undefined))
             : this.moveCamera(c, a, time, ease);
         if (wait) await done;
         return;
       }
       case "bgm":
-        void this.audio.playBgm(str(a.file), num(a.volume, 100), a.loop !== false, t(num(a.time)), { ...playOptions(a), crossfadeMs: t(num(a.crossfade)), filterFadeMs: t(num(a["filter-fade"])) });
-        this.caption("bgm", str(a.file), undefined);
-        return;
       case "stop-bgm":
-        this.audio.stopBgm(t(num(a.time)));
+        this.reconcileBgm(stage, t(num(a.time)), t(num(a.crossfade)), t(num(a["filter-fade"])));
+        if (name === "bgm" && stage.bgm) this.caption("bgm", stage.bgm.file, undefined);
         return;
-      case "se":
-        void this.audio.playSe(String(a.channel ?? 0), str(a.file), num(a.volume, 100), a.loop === true, t(num(a.time)), playOptions(a));
+      case "audio-mix":
+        this.audioMix = stage.audioMix;
+        this.audio.setMix(this.audioMix ? this.ui?.sound?.mixes?.[this.audioMix] : undefined, t(num(a.time)));
+        return;
+      case "se": {
+        const channel = String(a.channel ?? 0);
+        const fadeMs = t(num(a.time));
+        if (a.loop === true) this.reconcileLoopingSe(stage, channel, fadeMs);
+        else void this.audio.playSe(channel, str(a.file), num(a.volume, 100), false, fadeMs, playOptions(a));
         this.caption("se", str(a.file), typeof a.caption === "string" ? a.caption : undefined);
         return;
+      }
       case "stop-se":
-        this.audio.stopSe(String(a.channel ?? 0), t(num(a.time)));
+        this.reconcileLoopingSe(stage, String(a.channel ?? 0), t(num(a.time)));
         return;
       case "text-speed":
       case "text-speed-reset":
@@ -2038,6 +2257,30 @@ export class DomHost implements Host {
       default:
         return renderPlay(this, this.context, name, a, wait, stage);
     }
+  }
+
+  private async reconcileBackground(stage: StageState, time: number, wait: boolean, method = "crossfade", cross = false, hideWindow = false, rule?: ReturnType<typeof ruleOf>, mark = true): Promise<void> {
+    const background = stage.background ?? (stage.backgroundColor ? { color: stage.backgroundColor } : null);
+    if (background !== null) await this.changeBackground(background, time, wait, method, cross, hideWindow, rule, "bgimage", stage.backgroundGrade, mark);
+  }
+
+  private reconcileBgm(stage: StageState, fadeMs: number, crossfadeMs = 0, filterFadeMs = 0): void {
+    const track = stage.bgm;
+    if (!track) this.audio.stopBgm(fadeMs);
+    else if (track.paused) this.audio.pauseBgm();
+    else {
+      const offset = track.position ?? track.pausedAt;
+      void this.audio.playBgm(track.file, track.volume, track.loop, fadeMs, {
+        ...stageSound(track), crossfadeMs, filterFadeMs, ...(offset === undefined ? {} : { offset }),
+      });
+    }
+  }
+
+  private reconcileLoopingSe(stage: StageState, channel: string, fadeMs: number): void {
+    const track = stage.loopingSe[channel];
+    if (!track) this.audio.stopSe(channel, fadeMs);
+    else if (track.paused) this.audio.pauseSe(channel);
+    else void this.audio.playSe(channel, track.file, track.volume, true, fadeMs, stageSound(track));
   }
 
   /** 背景を切り抜くときの焦点（ui.backgroundFocus）。書いていなければ真ん中（style.css）。 */
@@ -2056,7 +2299,8 @@ export class DomHost implements Host {
    * 背景を替える。hideWindow なら、時間をかけて替えるあいだメッセージ枠を隠し、次の本文を出すとき（か @window show・ロード）に出し直す
    * （見せ方だけで、@window の状態は変えない）。
    */
-  private async changeBackground(image: string | { color: string }, fade: number, wait: boolean, method = "crossfade", cross = false, hideWindow = false, rule: RuleArgs | null = null, folder: AssetKind = "bgimage"): Promise<void> {
+  private async changeBackground(image: string | { color: string }, fade: number, wait: boolean, method = "crossfade", cross = false, hideWindow = false, rule: RuleArgs | null = null, folder: AssetKind = "bgimage", grade?: string, mark = true): Promise<void> {
+    const token = ++this.bgToken;
     // 隠すのは時間をかけて替えるときだけ（スキップ中は一瞬なので隠さない）。前の本文は、隠さなくても次に枠を出すとき見せない（実行器も捨てている）
     if (hideWindow) {
       if (fade > 0) this.setMessageSuppressed(true);
@@ -2065,7 +2309,10 @@ export class DomHost implements Host {
     let img: HTMLElement;
     if (typeof image === "string") {
       img = await this.image(this.options.asset(folder, image));
+      if (token !== this.bgToken) return;
       img.dataset.bg = image;
+      if (grade) img.dataset.grade = grade;
+      img.style.filter = backgroundGrade(grade, this.ui);
       this.focusBackground(img);
     } else {
       // 単色の背景（@bg color=）。絵と同じに切り替えられる板
@@ -2077,6 +2324,7 @@ export class DomHost implements Host {
     const previous = [...this.background.children] as HTMLElement[];
     // ルールで出すなら、マスクをかけ終わるまで見せない
     if (rule && fade > 0) img.style.opacity = "0";
+    if (mark) this.markSource(img);
     this.background.append(img);
     // 背景の色調（@bg の tone= と ui.backgroundTones）が替わったら、立ち絵の色調も背景と同じ時間で替える
     if (this.stageNow) this.followBackgroundTone(this.stageNow, fade);
@@ -2085,12 +2333,20 @@ export class DomHost implements Host {
       previous.forEach((p) => p.remove());
     } else if (rule) {
       const fastForward = this.fastForwardHook();
-      jobs.push(this.ruleLevels(img, rule).then((levels) => ruleTransition(img, levels, fade, "show", rule.vague, fastForward)));
+      jobs.push(
+        this.ruleLevels(img, rule).then((levels) => {
+          if (token !== this.bgToken) return;
+          return ruleTransition(img, levels, fade, "show", rule.vague, fastForward);
+        }),
+      );
     } else {
-      jobs.push(img.animate(transitionKeyframes(method, "show"), { duration: fade, easing: "ease" }).finished);
-      if (cross) for (const p of previous) jobs.push(p.animate(transitionKeyframes(method, "hide"), { duration: fade, easing: "ease", fill: "forwards" }).finished);
+      jobs.push(img.animate(transitionKeyframes(method, "show"), { duration: fade, easing: "ease" }).finished.then(() => undefined, () => undefined));
+      if (cross) for (const p of previous) jobs.push(p.animate(transitionKeyframes(method, "hide"), { duration: fade, easing: "ease", fill: "forwards" }).finished.then(() => undefined, () => undefined));
     }
-    const done = Promise.all(jobs).then(() => previous.forEach((p) => p.remove()));
+    const done = Promise.all(jobs).then(() => {
+      if (token !== this.bgToken) return;
+      previous.forEach((p) => p.remove());
+    });
     if (wait) await done;
   }
 
@@ -2208,7 +2464,7 @@ export class DomHost implements Host {
       Object.assign(el.style, to);
       // 見る間のあった時点でまだ見えていなかった立ち絵（文も待ちも挟まずにいっしょに出てきたもの）は滑らせず、新しい位置に置く。
       // 最初からその位置に出てきたように見せる（三人目が出て並べ方が変わったときなど）
-      if (ms > 0 && this.seenSprites.has(el)) jobs.push(el.animate([from, to], { duration: ms, easing }).finished);
+      if (ms > 0 && this.seenSprites.has(el)) jobs.push(el.animate([from, to], { duration: ms, easing }).finished.then(() => undefined, () => undefined));
     }
     return jobs;
   }
@@ -2218,6 +2474,7 @@ export class DomHost implements Host {
    * 待ち終えたとき）で見えていた立ち絵の要素（placeSprites が滑らせるのはこれだけ）。
    */
   private seenSprites = new WeakSet<HTMLElement>();
+  private spriteLayoutRevision = 0;
 
   private markSeenSprites(): void {
     this.seenSprites = new WeakSet([...this.spriteEls.values()].map((entry) => entry.el));
@@ -2350,6 +2607,7 @@ export class DomHost implements Host {
       el.className = "sprite";
       // 作品固有の演出（立ち絵の移動・揺らし）が立ち絵を探すための目印。
       el.dataset.who = who;
+      this.markSource(el);
       el.style.opacity = "0";
       el.append(img);
       const entry: SpriteElement = { el, image: r.url, box };
@@ -2364,6 +2622,7 @@ export class DomHost implements Host {
       this.applyDofSprite(who, el, stage);
       if (!setupHidden) jobs.push(this.moveSprite(el, "in", enter, fade));
     } else {
+      this.markSource(existing.el);
       applyZ(existing.el, stage.sprites[who]?.z);
       if (setupHidden) {
         // 隠れている間に枠と差分を更新する。直下の画像以外の部品は維持する。
@@ -2373,7 +2632,7 @@ export class DomHost implements Host {
         images.slice(0, -1).forEach((image) => image.remove());
         const base = images.at(-1);
         if (base) {
-          for (const animation of base.getAnimations()) animation.finish();
+          finishFiniteAnimations(base);
           base.style.opacity = "1";
           base.src = r.url;
         }
@@ -2389,12 +2648,11 @@ export class DomHost implements Host {
   /** vacated は行き先が空くまでの待ち（showSprite の after）。行き先に現すのは、それを待ってから。 */
   private async changeSprite(who: string, entry: SpriteElement, url: string, box: Box, flip: boolean, axis: number, ms: number, cross: boolean, live: () => boolean, slide = false, vacated?: Promise<unknown>): Promise<void> {
     const { el } = entry;
-    // 前の切り替えの途中なら、終わった姿にしてから始める。
-    for (const a of el.getAnimations({ subtree: true })) a.finish();
+    // 立ち絵本体と直下の画像の切り替えだけを終わらせ、漫符などの部品の動きは残す。
+    const images = [...el.querySelectorAll<HTMLImageElement>(":scope > img")];
+    finishFiniteAnimations(el, ...images);
     this.sprites.querySelectorAll(`[data-snapshot="${CSS.escape(who)}"]`).forEach((n) => n.remove());
     endDissolve(el);
-    // 立ち絵の画像は直下の img（口パク・まばたきの重ね画像は .sprite-face の中）
-    const images = [...el.querySelectorAll<HTMLImageElement>(":scope > img")];
     images.slice(0, -1).forEach((i) => i.remove());
     el.style.opacity = "1";
     const base = images.at(-1)!;
@@ -2513,6 +2771,24 @@ export class DomHost implements Host {
     for (const who of Object.keys(stage.sprites)) await this.showSprite(who, stage, 0, true, false);
   }
 
+  private previewImageUrl?: (src: string) => string;
+
+  /** 読み込み済みの画像を差し替える。再生位置、選択肢、実行中の演出はそのままにする。 */
+  refreshPreviewImages(revise: (src: string) => string, sprites: boolean): void {
+    this.previewImageUrl = revise;
+    for (const img of this.stage.querySelectorAll<HTMLImageElement>("img[src]")) {
+      const src = img.getAttribute("src")!;
+      const next = revise(src);
+      if (src !== next) img.src = next;
+    }
+    // パーツ合成や顔の切り出しは blob URL になるので、新しい版の素材から組み立て直す。
+    const stage = this.stageNow;
+    if (sprites && stage) {
+      for (const who of Object.keys(stage.sprites)) void this.trackSprite(who, this.showSprite(who, stage, 0, true, false));
+      void this.updateFace();
+    }
+  }
+
   async replaceCast(cast: Cast, stage: StageState | null): Promise<void> {
     this.options.cast = cast;
     if (!stage) return;
@@ -2565,7 +2841,7 @@ export class DomHost implements Host {
     const from = getComputedStyle(el).opacity;
     el.style.opacity = way === "in" ? "1" : "0";
     const frames = way === "in" ? [{ opacity: from, ...away }, { opacity: "1", ...still }] : [{ opacity: from, ...still }, { opacity: "0", ...away }];
-    return el.animate(frames, { duration: ms, easing: way === "in" ? "ease-out" : "ease-in" }).finished.then(() => undefined);
+    return el.animate(frames, { duration: ms, easing: way === "in" ? "ease-out" : "ease-in" }).finished.then(() => undefined, () => undefined);
   }
 
   // ---- 立ち絵に重ねる部品（口パク・まばたき・プラグインの立ち絵） ----
@@ -2651,6 +2927,7 @@ export class DomHost implements Host {
 
   /** 奥行きの絵を状態に合わせる（無くなったものは消し、新しいものは出し、奥のものほど後ろに重ねる）。 */
   private async syncPlanes(stage: StageState, ms: number): Promise<void> {
+    const epoch = this.stageEpoch;
     const want = stage.planes ?? {};
     const jobs: Promise<unknown>[] = [];
     for (const [name, p] of [...this.planeEls]) {
@@ -2665,6 +2942,7 @@ export class DomHost implements Host {
     for (const [name, w] of Object.entries(want)) {
       if (this.planeEls.has(name)) continue;
       const el = await this.image(this.options.asset("bgimage", w.image));
+      if (epoch !== this.stageEpoch) return;
       el.className = "plane";
       el.dataset.plane = name;
       el.style.opacity = "0";
@@ -2678,7 +2956,7 @@ export class DomHost implements Host {
       if (front) parent.prepend(...list.map((p) => p.el));
       else parent.append(...list.map((p) => p.el));
     }
-    for (const a of this.camera.getAnimations()) a.finish();
+    finishFiniteAnimations(this.camera);
     this.placePlanes(stage.camera);
     await Promise.all(jobs);
   }
@@ -3049,7 +3327,7 @@ export class DomHost implements Host {
       frames.push({ transform: `translate(${sx}px, ${sy}px)` });
     }
     frames.push({ transform: "translate(0, 0)" });
-    return target.animate(frames, { duration: time }).finished.then(() => undefined);
+    return target.animate(frames, { duration: time }).finished.then(() => undefined, () => undefined);
   }
 
   /** ルールの濃さ（ルール画像か組み込みの型）。 */
@@ -3063,19 +3341,23 @@ export class DomHost implements Host {
    * 覆いきったら常駐の表示の層（hud）を隠し、外し始めたら戻す（覆いの下で一緒に暗くなり、明るくなる）。
    */
   private async moveMask(mode: "show" | "hide", method: string, ms: number, rule: RuleArgs | null = null): Promise<void> {
+    const token = ++this.maskToken;
     if (mode === "hide") this.setMasked(false);
-    await this.runMask(mode, method, ms, rule);
+    await this.runMask(mode, method, ms, rule, token);
+    if (token !== this.maskToken) return;
     if (mode === "show") this.setMasked(true);
   }
 
-  private async runMask(mode: "show" | "hide", method: string, ms: number, rule: RuleArgs | null): Promise<void> {
+  private async runMask(mode: "show" | "hide", method: string, ms: number, rule: RuleArgs | null, token: number): Promise<void> {
     if (rule && ms > 0) {
       const fastForward = this.fastForwardHook();
-      return ruleTransition(this.mask, await this.ruleLevels(this.mask, rule), ms, mode, rule.vague, fastForward);
+      const levels = await this.ruleLevels(this.mask, rule);
+      if (token !== this.maskToken) return;
+      return ruleTransition(this.mask, levels, ms, mode, rule.vague, fastForward);
     }
     if (method === "crossfade" || method === "fadeIn" || ms === 0) return this.fade(this.mask, mode === "show" ? 1 : 0, ms);
     this.mask.style.opacity = mode === "show" ? "1" : "0";
-    return this.mask.animate(transitionKeyframes(method, mode), { duration: ms, easing: "ease" }).finished.then(() => undefined);
+    return this.mask.animate(transitionKeyframes(method, mode), { duration: ms, easing: "ease" }).finished.then(() => undefined, () => undefined);
   }
 
   /** 暗転しきっているか（舞台の class の lm-masked。常駐の表示の層を隠す）。 */
@@ -3116,7 +3398,7 @@ export class DomHost implements Host {
     // 始まる時刻をそろえる。要素ごとに始まりが決まると、重いときに別のフレームになり、動いている途中で奥行きの絵がずれる（WebKit）
     const now = document.timeline?.currentTime;
     if (planes.length && now !== null && now !== undefined) for (const animation of [moving, ...planes]) animation.startTime = now;
-    return moving.finished.then(() => undefined);
+    return moving.finished.then(() => undefined, () => undefined);
   }
 
   /** @window-image の絵（無ければ ui.message.image のまま）。 */
@@ -3183,7 +3465,66 @@ export class DomHost implements Host {
   }
 
   /** 状態から画面を組み立て直す（ロード時）。演出はせず、そのままの姿にする。 */
+  private queuedReconcile: Promise<void> = Promise.resolve();
+  private reconciledStage: string | null = null;
+
+  /** スナップショットから舞台を構成する。同じ状態を続けて適用しても音や演出を再始動しない。 */
+  reconcile(snapshot: Pick<RuntimeSnapshot, "stage"> & Partial<Pick<RuntimeSnapshot, "dialogue">>, signal?: AbortSignal): Promise<void> {
+    const stage = structuredClone(snapshot.stage);
+    const dialogue = snapshot.dialogue ? structuredClone(snapshot.dialogue) : null;
+    const key = JSON.stringify([stage, dialogue]);
+    const pending = this.queuedReconcile.then(async () => {
+      if (signal?.aborted) return;
+      if (this.reconciledStage === key) {
+        this.events.emit({ type: "restore", stage });
+        return;
+      }
+      await this.restore(stage);
+      if (signal?.aborted) return;
+      if (dialogue) {
+        await this.applyPresentation({ ...dialogue.header, revealed: true });
+        for (const part of dialogue.page.parts) {
+          if (signal?.aborted) return;
+          await this.applyPresentation("br" in part ? { type: "br" } : { type: "text", ...part });
+        }
+      }
+      if (signal?.aborted) return;
+      this.reconciledStage = key;
+      this.events.emit({ type: "restore", stage });
+    });
+    this.queuedReconcile = pending.catch(() => {
+      // 呼び出し元には pending から失敗を返し、次のスナップショットは適用できるようにする。
+      this.reconciledStage = null;
+    });
+    return pending;
+  }
+
   private async restore(stage: StageState): Promise<void> {
+    // 前の舞台で動いていた演出（@scene-change・@bg・@mask・@wait・カメラ・揺れなど）の続きを捨てる。
+    this.stageEpoch++;
+    this.bgToken++;
+    this.maskToken++;
+    if (this.rushFrame) {
+      cancelAnimationFrame(this.rushFrame);
+      this.rushFrame = 0;
+    }
+    this.rushing.clear();
+    cancelScriptedAnimations(this.mask);
+    cancelScriptedAnimations(this.camera);
+    cancelScriptedAnimations(this.quake);
+    cancelScriptedAnimations(this.background, true);
+    for (const entry of [...this.fastForwards]) {
+      this.fastForwards.delete(entry);
+      entry.finish();
+    }
+    // 捨てたページの文字送りが、復元したページへの最初の入力を奪わないようにする。
+    for (const finish of [...this.revealing]) finish();
+    this.previewGlyph?.remove();
+    this.previewGlyph = null;
+    this.previewStageKey = this.options.studio ? JSON.stringify(stage) : null;
+    this.previewPage = null;
+    this.reusingPage = false;
+    this.previousParts = null;
     this.cancelAutoReflow();
     this.stageNow = stage;
     // 一回きりの演出の後始末（scope）と、メッセージ枠を見せない頼みは、組み立て直す前に捨てる
@@ -3216,30 +3557,38 @@ export class DomHost implements Host {
     this.applyWindowImage(stage);
     await this.restoreNvlPages(stage);
     this.restoreNoclickPage(stage);
-    this.audio.stopAll(stage.bgm?.file);
-    if (stage.background) await this.changeBackground(stage.background, 0, true);
-    else if (stage.backgroundColor) await this.changeBackground({ color: stage.backgroundColor }, 0, true);
+    this.audio.stopAll(stage.bgm?.paused || stage.bgm?.position !== undefined ? undefined : stage.bgm?.file);
+    this.audioMix = stage.audioMix;
+    this.audio.setMix(this.audioMix ? this.ui?.sound?.mixes?.[this.audioMix] : undefined);
     for (const p of this.planeEls.values()) p.el.remove();
     this.planeEls.clear();
-    await this.syncPlanes(stage, 0);
-    for (const who of Object.keys(stage.sprites)) await this.showSprite(who, stage, 0, true, false);
+    const spriteKeys = Object.keys(stage.sprites);
+    // 背景・プレーン・立ち絵の画像を並列に読み込んで復号してから、決まった順で DOM へ並べる。
+    await Promise.all([
+      this.reconcileBackground(stage, 0, true, "crossfade", false, false, undefined, false),
+      this.syncPlanes(stage, 0),
+      ...spriteKeys.map(async (who) => {
+        const r = await this.resolveSprite(who, stage);
+        if (r) await this.warmImage(r.url, true);
+      }),
+    ]);
+    for (const who of spriteKeys) await this.showSprite(who, stage, 0, true, false);
     this.mask.style.background = stage.mask ?? "#000";
     this.mask.style.opacity = stage.mask ? "1" : "0";
     this.setMasked(!!stage.mask);
-    this.message.classList.toggle("visible", stage.window);
+    this.setMessageVisible(stage.window);
     this.camera.style.transform = cameraTransform(this.cameraView(stage.camera));
     this.placePlanes(stage.camera);
     this.textSpeed = stage.textSpeed;
     // 一時停止中の音は鳴らさない（@resume-bgm は止めた位置 bgm.pausedAt から、@resume-se は始めから鳴らす）。
-    if (stage.bgm && !stage.bgm.paused) void this.audio.playBgm(stage.bgm.file, stage.bgm.volume, stage.bgm.loop, 0, stageSound(stage.bgm));
-    for (const [channel, se] of Object.entries(stage.loopingSe)) if (!se.paused) void this.audio.playSe(channel, se.file, se.volume, true, 0, stageSound(se));
+    this.reconcileBgm(stage, 0);
+    for (const channel of Object.keys(stage.loopingSe)) this.reconcileLoopingSe(stage, channel, 0);
     this.applyFocus(false);
     void this.applyDof(stage, 0);
     this.placeBalloon();
     void this.updateFace();
     await restorePlay(this, this.context, stage);
     for (const restore of this.options.extensions?.restorers ?? []) await restore(this.context, stage);
-    this.events.emit({ type: "restore", stage });
     this.lastSprites = "";
     this.noticeSprites(stage);
   }
@@ -3270,9 +3619,31 @@ export class DomHost implements Host {
         url = this.options.asset(item.folder, item.path);
       }
       if (url === null || this.warm.has(url)) continue;
-      this.warm.set(url, this.image(url, false));
-      // 古いものから手放す（持ちすぎるとメモリを食う）。
-      while (this.warm.size > PREFETCH_LIMIT) this.warm.delete(this.warm.keys().next().value!);
+      void this.warmImage(url, false);
+    }
+  }
+
+  /** 画像を復号してキャッシュに載せる（既にあれば LRU 順位だけ更新して返す）。 */
+  private async warmImage(url: string, wait: boolean): Promise<HTMLImageElement> {
+    let pending = this.warm.get(url);
+    if (pending) this.warm.delete(url);
+    else pending = this.loadImage(url);
+    this.warm.set(url, pending);
+    while (this.warm.size > PREFETCH_LIMIT) this.warm.delete(this.warm.keys().next().value!);
+
+    // 先読み中の画像を表示する場合も、画面が実際に待ち始めた時点から数える。
+    let shown = false;
+    const timer = wait ? setTimeout(() => {
+      shown = true;
+      this.busy(true);
+    }, BUSY_AFTER) : undefined;
+    try {
+      const img = await pending;
+      if (!img.naturalWidth && this.warm.get(url) === pending) this.warm.delete(url);
+      return img;
+    } finally {
+      clearTimeout(timer);
+      if (shown) this.busy(false);
     }
   }
 
@@ -3292,35 +3663,36 @@ export class DomHost implements Host {
     this.busyEl?.toggleAttribute("hidden", this.busyCount === 0);
   }
 
-  /** 画像を読み込んで復号する。wait（表示するために待つ）なら、0.5 秒を超えたら待ちの印を出す（先読みは出さない）。 */
-  private async image(url: string, wait = true): Promise<HTMLImageElement> {
+  /** 画像を読み込んで復号する（キャッシュ本体用）。 */
+  private async loadImage(url: string): Promise<HTMLImageElement> {
     const img = new Image();
     img.src = url;
     img.draggable = false;
-    let shown = false;
-    const timer = wait
-      ? setTimeout(() => {
-          shown = true;
-          this.busy(true);
-        }, BUSY_AFTER)
-      : undefined;
     try {
       await img.decode();
     } catch {
       console.warn(`画像を読み込めません: ${url}`);
-    } finally {
-      clearTimeout(timer);
-      if (shown) this.busy(false);
     }
-    this.naturalSizes.set(url, { width: img.naturalWidth, height: img.naturalHeight });
+    if (img.naturalWidth > 0) this.naturalSizes.set(url, { width: img.naturalWidth, height: img.naturalHeight });
     return img;
+  }
+
+  /** 画像を読み込んで復号した要素を返す（復号済みキャッシュがあれば再復号せず複製を返す）。 */
+  private async image(url: string, wait = true): Promise<HTMLImageElement> {
+    const base = await this.warmImage(url, wait);
+    // 復号待ちの間に上書きされた場合も、前の版を舞台に置かない。
+    const current = this.previewImageUrl?.(url);
+    if (current && current !== url) return this.image(current, wait);
+    const clone = base.cloneNode(false) as HTMLImageElement;
+    clone.draggable = false;
+    return clone;
   }
 
   private fade(el: HTMLElement, to: number, ms: number): Promise<void> {
     const from = getComputedStyle(el).opacity;
     el.style.opacity = String(to);
     if (ms === 0) return Promise.resolve();
-    return el.animate([{ opacity: from }, { opacity: String(to) }], { duration: ms, easing: "linear" }).finished.then(() => undefined);
+    return el.animate([{ opacity: from }, { opacity: String(to) }], { duration: ms, easing: "linear" }).finished.then(() => undefined, () => undefined);
   }
 }
 
@@ -3374,6 +3746,11 @@ function samePlace(a: Box, b: Box): boolean {
  * 立ち絵を枠（位置・大きさ）に合わせ、反転を当てる。axis は裏返す軸の、枠の幅に対する割合（flipAxisRatio。0.5 は中央）。
  * 軸は枠に対する割合で書くので、@chara の width や @chara-move、@anim で枠の大きさが変わっても、絵の同じ所で裏返す。
  */
+/** 本文に付ける文字の動き（{fx …}）。画面の揺れを弱めるときは、震える文字（shake）だけを外す（ネイティブの calmText と同じ）。 */
+export function textFx(fx: TextStyle["fx"], reduceShake: boolean): TextStyle["fx"] {
+  return reduceShake && fx === "shake" ? undefined : fx;
+}
+
 function applyFrame(entry: SpriteElement, box: Box, flip: boolean, axis: number): void {
   const g = geometry(box);
   Object.assign(entry.el.style, g);
@@ -3468,7 +3845,7 @@ function safeArea(): { top: number; right: number; bottom: number; left: number 
 }
 
 /** 先読みして持っておく画像の数。 */
-const PREFETCH_LIMIT = 24;
+const PREFETCH_LIMIT = 48;
 /** パーツ合成で重ねた一枚を持っておく数。 */
 const COMPOSITE_LIMIT = 48;
 let toneSerial = 0;
@@ -3511,6 +3888,24 @@ const FACE_COMMANDS = new Set(["face", "face-off", "chara", "chara-hide", "chara
 
 function withCacheKey(url: string, cacheKey: string | undefined): string {
   return cacheKey ? `${url}${url.includes("?") ? "&" : "?"}cache=${encodeURIComponent(cacheKey)}` : url;
+}
+
+/** 要素そのものに付いた、終われる動きを終わらせる。 */
+function finishFiniteAnimations(...elements: HTMLElement[]): void {
+  for (const el of elements) {
+    for (const a of el.getAnimations()) {
+      if (a.playbackRate !== 0 && Number.isFinite(a.effect?.getComputedTiming().endTime)) a.finish();
+    }
+  }
+}
+
+/** 要素（と必要なら子孫）に el.animate(…) で付けた動き（CSS の動きではないもの）を取り消す。 */
+function cancelScriptedAnimations(el: HTMLElement, subtree = false): void {
+  if (typeof el.getAnimations !== "function") return;
+  for (const a of el.getAnimations(subtree ? { subtree: true } : undefined)) {
+    if ("animationName" in a || "transitionProperty" in a) continue;
+    a.cancel();
+  }
 }
 
 /** 要素に el.animate(…) で付けた動き（CSS の動きではないもの）を終わりの姿まで進める。終わらない動き（繰り返し続けるもの）は外す。 */

@@ -1,7 +1,7 @@
 import { isAbsolute, join, relative, sep } from "node:path";
 import { assetTextUses, readAssetTextFiles } from "@liminalia/project";
 import type { AssetUse } from "../protocol.ts";
-import { autoVoiceUses } from "./voices.ts";
+import { autoVoiceUses, type ParsedScriptsInput } from "./voices.ts";
 import type { StudioWorkspace } from "./workspace.ts";
 
 /**
@@ -11,8 +11,8 @@ import type { StudioWorkspace } from "./workspace.ts";
  * - 書き出しのアイコン（build.icon）が素材のフォルダの中にあるとき
  * それでも見つからない素材は textAssetUses が文字として探す。
  */
-export function moreAssetUses(ws: StudioWorkspace): { folder: string; path: string; use: AssetUse }[] {
-  const out = autoVoiceUses(ws);
+export function moreAssetUses(ws: StudioWorkspace, parsed?: ParsedScriptsInput): { folder: string; path: string; use: AssetUse }[] {
+  const out = autoVoiceUses(ws, parsed);
   const icon = ws.readConfig().build?.icon;
   if (icon) {
     const rel = relative(ws.project.paths.assets, isAbsolute(icon) ? icon : join(ws.project.root, icon));
@@ -39,9 +39,9 @@ const textUsage = new WeakMap<StudioWorkspace, {
  * assetTextFiles と assetTextUses。全シナリオ、データ、設定、cast.json、テーマ、作品の CSS とテンプレート、パック、訳、プラグイン、立ち絵のモデル）。
  * マクロの引数・変数へ入れる文字列・条件式の文字列・テーマ・書き出しの設定・連番の型・式でつなぐ名前の一部などは、ここで「使っている可能性あり」になる。
  */
-export function textAssetUses(ws: StudioWorkspace, assets: readonly AssetPath[]): LocatedUse[] {
+export function textAssetUses(ws: StudioWorkspace, assets: readonly AssetPath[], parsed?: ParsedScriptsInput): LocatedUse[] {
   if (assets.length === 0) return [];
-  const scenarios = ws.files().map((file) => ({ where: file, text: ws.script(file).text }));
+  const scenarios = parsed ? parsed.map(([file, s]) => ({ where: file, text: s.text })) : ws.files().map((file) => ({ where: file, text: ws.script(file).text }));
   // 台本は作業場の中身を使う（ファイルからは読まない）
   const others = readAssetTextFiles({ ...ws.project, config: ws.readConfig() }).filter((t) => t.source !== "scenario");
   const sources = [...scenarios, ...others];

@@ -2,13 +2,15 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { CORE_COMMANDS, createRegistry } from "@liminalia/lang";
+import { CORE_COMMANDS, createRegistry, parseArgs, type CommandSpec } from "@liminalia/lang";
 import { backportProject, backportTyrano, importTyrano, makeBackportBase, parseSourceMap, type BackportReport, type ImportSourceMap } from "../src/node.ts";
 import { lex } from "../src/lexer.ts";
 import { diffLines } from "../src/backport/line-diff.ts";
 import { editTagBody, scanKsLine } from "../src/backport/ks-line.ts";
-import { jsExpression } from "../src/backport/inverse.ts";
+import { jsAssignment, jsExpression } from "../src/backport/inverse.ts";
 import { convertJsAssignments, convertJsExpression } from "../src/js-expr.ts";
+import { commandKey } from "../src/backport/lim-line.ts";
+import { lowerLim } from "../src/backport/lower.ts";
 
 /**
  * 書き戻し（lim backport）。合成の TyranoScript プロジェクトを取り込んだ .lim に手を入れ、
@@ -642,5 +644,48 @@ describe("書き戻しの道具", () => {
     // 数字でない引数は解決できない（落ちないで変換できないと分かる）
     expect(convertJsExpression("String.fromCodePoint(f.x)")).toBeNull();
     expect(convertJsAssignments("f.a = String.fromCodePoint(f.x)")).toBeNull();
+  });
+
+  it("@set の引数を TyranoScript の代入文に戻す（添字の文字列・式の中の = では分けない）", () => {
+    expect(jsAssignment('game.d["x=y"] = 1')).toBe("f.d['x=y']=1");
+    expect(jsAssignment("game.e[game.i == 1] += 2")).toBe("f.e[f.i == 1]+=2");
+    expect(jsAssignment("game.a = 1")).toBe("f.a=1");
+  });
+});
+
+describe("commandKey（書き戻しの行の比べ方）", () => {
+  // @layer-text の x・y・size・color は overwrite=true と一緒に書いたとき、既定値と同じ値でも「その値に書き換える」意味を持つ（ParamSpec.significantIf）
+  const layerText: CommandSpec = {
+    name: "layer-text",
+    summary: "",
+    positional: ["text"],
+    example: "",
+    params: {
+      text: { type: { kind: "string" }, doc: "文字" },
+      x: { type: { kind: "number" }, default: "0", doc: "位置", significantIf: "overwrite" },
+      overwrite: { type: { kind: "bool" }, default: "false", doc: "書き換え" },
+    },
+  };
+  const reg = createRegistry(CORE_COMMANDS, [layerText]);
+  const key = (rest: string) => commandKey("layer-text", parseArgs(rest, 1).args, reg);
+
+  it("overwrite=true と一緒に書いた既定値と同じ引数は残す（無い・false の行は省く）", () => {
+    expect(key("text x=0 overwrite=true").named.has("x")).toBe(true);
+    expect(key("text x=0").named.has("x")).toBe(false);
+    expect(key("text x=0 overwrite=false").named.has("x")).toBe(false);
+    // 違う値はこれまでどおり残り、overwrite=true 自体も残る
+    expect(key("text x=8").named.get("x")).toBe("n:8");
+    expect(key("text overwrite=true").named.get("overwrite")).toBe("b:true");
+  });
+
+  it("作品の既定値は significantIf の引数が書かれた行では書き足さない（@layer-text overwrite の x）", () => {
+    const low = (text: string, params: Record<string, string> = { x: "5" }) =>
+      lowerLim(text, "a", { registry: reg, speakers: [], defaults: true, commandDefaults: { "layer-text": params } }).text;
+    // overwrite=true の行: x を書き足すと「位置の維持」が「位置のリセット」に変わるので書き足さない
+    expect(low('@layer-text "a" overwrite=true')).toBe('@layer-text "a" overwrite=true');
+    // overwrite の無い行・false の行は従来どおり書き足す
+    expect(low('@layer-text "a"')).toBe('@layer-text "a" x=5');
+    expect(low('@layer-text "a" overwrite=false')).toBe('@layer-text "a" overwrite=false x=5');
+    expect(low('@layer-text "a"', { x: "5", overwrite: "true" })).toBe('@layer-text "a" overwrite=true');
   });
 });

@@ -7,7 +7,7 @@ import { chromium, type Browser, type Page } from "playwright-core";
 import { findChromium } from "../../cli/src/chromium.ts";
 
 /**
- * 編集の欄の幅（splitter.ts）が窓に収まることを、lim studio を立てて Chromium で確かめる。
+ * 編集の欄の幅（splitter.tsx）が窓に収まることを、lim studio を立てて Chromium で確かめる。
  * - 広い窓で覚えた幅のまま狭い窓で開いても、右の欄（プレビュー）が窓の外へはみ出さない
  * - 窓を広げ直すと、覚えた幅に戻る
  * - 「拡大」の既定の幅も、狭い窓に収まる
@@ -57,7 +57,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("編集の欄の幅を窓に
       });
       server.on("exit", (code) => reject(new Error(`lim studio が終わりました（${code}）\n${out}`)));
     });
-    browser = await chromium.launch({ executablePath: findChromium() });
+    browser = await chromium.launch({ executablePath: findChromium(), args: ["--mute-audio"] });
   }, 120_000);
 
   afterAll(async () => {

@@ -35,8 +35,8 @@ lim check      # 構文と参照のチェック
 lim build      # 書き出し（ブラウザ版、デスクトップ版など）
 ```
 
-Node.js 22 以上が要ります。画面写真（`lim shot`）と書き出しの確かめには Chromium も要ります（`npx playwright install chromium-headless-shell`）。
-台本は VS Code の拡張機能（このリポジトリの `packages/vscode`。Marketplace で「Liminalia」）で書くと、色分け、補完、チェックが使えます。
+Node.js は 22.23.4 以降の 22 系、24.22.1 以降の 24 系、または 26.12.1 以上が要ります。画面写真（`lim shot`）と書き出しの確かめには Chromium も要ります（`npx playwright install chromium-headless-shell`）。
+台本は VS Code の拡張機能（このリポジトリの `packages/vscode`。VS Code Marketplace と Open VSX で「Liminalia」）で書くと、色分け、補完、チェックが使えます。
 画面で作るなら、制作アプリ [Liminalia Studio](https://liminalia.skyta.dev/download/) を使ってください。
 
 ## プラグインを書く
@@ -72,4 +72,4 @@ Issue やプルリクエストを受け付けています。このリポジト�
 
 ---
 
-バージョン 0.9.2（正本 `ec485d19`）。このリポジトリの内容は正本リポジトリの `scripts/public-mirror.mjs` により生成されています。
+バージョン 0.10.0（正本 `fb92ffcd`）。このリポジトリの内容は正本リポジトリの `scripts/public-mirror.mjs` により生成されています。

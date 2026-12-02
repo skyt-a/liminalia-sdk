@@ -2,7 +2,7 @@ import type { Locator, Page } from "playwright-core";
 
 /**
  * ゲームの設定の欄のカテゴリ（.game-section）を見出しのボタンで開き、そのカテゴリを返す（開いていれば押さない）。
- * 欄は、選んだカテゴリの分だけ出る（設定の検索が空のとき。game-view.ts の updateSections）。
+ * 欄は、選んだカテゴリの分だけ出る（設定の検索が空のとき。game-view.tsx の updateSections）。
  * root はゲームの設定の画面（.view-surface[data-view="game"]）か、それを含むページ。
  */
 export async function openGameSection(root: Locator | Page, id: string): Promise<Locator> {

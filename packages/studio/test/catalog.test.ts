@@ -1,13 +1,15 @@
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadProject } from "@liminalia/project";
 import { StudioWorkspace } from "../src/server/workspace.ts";
-import { catalogPlugins, installPlugin, listPlugins } from "../src/server/manage.ts";
-import { catalogDir, compareVersions, readCatalog } from "../src/server/catalog.ts";
+import { listPlugins } from "../src/server/manage.ts";
+import { catalogPlugins, installPlugin } from "../src/server/manage-catalog.ts";
+import { catalogDir, compareVersions, readLocalCatalog } from "../src/server/catalog.ts";
 
-/** 公式のプラグイン（同梱の一覧から入れる）。一覧とプラグインは作業用フォルダに作る。 */
+/** 公式のプラグイン（ローカルと公開リリースから入れる）。一覧とプラグインは作業用フォルダに作る。 */
 
 const TEMPLATE = resolve(import.meta.dirname, "../../../templates/default");
 let work: string;
@@ -44,34 +46,34 @@ beforeEach(async () => {
   ws = await StudioWorkspace.open(loadProject(project));
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   rmSync(work, { recursive: true, force: true });
 });
 
 describe("一覧", () => {
-  it("版と入口はフォルダの package.json から求める。入れていなければ installed は null", () => {
-    expect(catalogPlugins(ws, catalog)).toEqual([
+  it("版と入口はフォルダの package.json から求める。入れていなければ installed は null", async () => {
+    expect(await catalogPlugins(ws, catalog)).toEqual([
       { id: "ai", name: "AI 相談", nameEn: "AI consultation", description: "説明", descriptionEn: "About", version: "0.1.0", entries: ["studio", "studio-server"], installed: null, added: false, update: false },
     ]);
   });
 
-  it("フォルダが無いものは error を付けて並べる。一覧が無ければ空", () => {
+  it("フォルダが無いものは error を付けて並べる。一覧が無ければ空", async () => {
     writeCatalog([{ ...AI, folder: "missing", folderEnv: "LIMINALIA_TEST_NONE" }]);
-    expect(catalogPlugins(ws, catalog)[0]).toMatchObject({ id: "ai", error: expect.stringMatching(/LIMINALIA_TEST_NONE/) });
-    expect(catalogPlugins(ws, null)).toEqual([]);
-    expect(catalogPlugins(ws, join(work, "none"))).toEqual([]);
+    expect((await catalogPlugins(ws, catalog))[0]).toMatchObject({ id: "ai", error: expect.stringMatching(/missing/) });
+    expect(await catalogPlugins(ws, join(work, "none"))).toEqual([]);
   });
 
   it("folderEnv の環境変数があればそのフォルダを使う。id の形が誤っていれば読まない", () => {
     writePlugin(join(work, "elsewhere"), "0.3.0");
     writeCatalog([{ ...AI, folder: "missing", folderEnv: "LIMINALIA_TEST_AI" }]);
-    expect(readCatalog(catalog, { LIMINALIA_TEST_AI: join(work, "elsewhere") })[0]).toMatchObject({ dir: join(work, "elsewhere"), version: "0.3.0" });
+    expect(readLocalCatalog(catalog, { LIMINALIA_TEST_AI: join(work, "elsewhere") })[0]).toMatchObject({ dir: join(work, "elsewhere"), version: "0.3.0" });
     writeCatalog([{ ...AI, id: "../x" }]);
-    expect(() => readCatalog(catalog)).toThrow(/使えません/);
+    expect(() => readLocalCatalog(catalog)).toThrow(/使えません/);
   });
 
-  it("一覧のフォルダは LIMINALIA_PLUGIN_CATALOG、無ければリポジトリの catalog/", () => {
+  it("LIMINALIA_PLUGIN_CATALOG でローカル一覧を選べる", () => {
     expect(catalogDir({ LIMINALIA_PLUGIN_CATALOG: catalog })).toBe(catalog);
-    expect(catalogDir({})).toBe(resolve(import.meta.dirname, "../../../catalog"));
+    expect(catalogDir({})).toBeNull();
   });
 
   it("版は数として比べる", () => {
@@ -82,43 +84,82 @@ describe("一覧", () => {
 });
 
 describe("入れる", () => {
-  it("plugins/<id> に写し（node_modules・test は写さない）、liminalia.json に足す", () => {
-    expect(installPlugin(ws, catalog, "ai")).toEqual({ spec: "./plugins/ai", version: "0.1.0" });
+  it("plugins/<id> に写し（node_modules・test は写さない）、liminalia.json に足す", async () => {
+    expect(await installPlugin(project, "ai", catalog)).toEqual({ spec: "./plugins/ai", version: "0.1.0" });
     const dest = join(project, "plugins", "ai");
     expect(readdirSync(dest).sort()).toEqual(["package.json", "src"]);
     expect(JSON.parse(readFileSync(join(project, "liminalia.json"), "utf8")).plugins).toEqual(["./plugins/ai"]);
     expect(listPlugins(ws)).toMatchObject([{ spec: "./plugins/ai", name: "liminalia-ai", entries: ["studio", "studio-server"], local: true }]);
-    expect(catalogPlugins(ws, catalog)[0]).toMatchObject({ installed: "0.1.0", added: true, update: false });
+    expect((await catalogPlugins(ws, catalog))[0]).toMatchObject({ installed: "0.1.0", added: true, update: false });
   });
 
-  it("新しい版があれば update。入れ直すと前の版を .liminalia/backups/plugins に残し、plugins は重ねない", () => {
-    installPlugin(ws, catalog, "ai");
+  it("新しい版があれば update。入れ直すと前の版を .liminalia/backups/plugins に残し、plugins は重ねない", async () => {
+    await installPlugin(project, "ai", catalog);
     writeFileSync(join(project, "plugins", "ai", "mine.txt"), "書き手のメモ");
     writePlugin(join(catalog, "ai"), "0.2.0");
-    expect(catalogPlugins(ws, catalog)[0]).toMatchObject({ version: "0.2.0", installed: "0.1.0", update: true });
-    expect(installPlugin(ws, catalog, "ai").version).toBe("0.2.0");
+    expect((await catalogPlugins(ws, catalog))[0]).toMatchObject({ version: "0.2.0", installed: "0.1.0", update: true });
+    expect((await installPlugin(project, "ai", catalog)).version).toBe("0.2.0");
     expect(readFileSync(join(project, "plugins", "ai", "src", "studio.ts"), "utf8")).toContain("0.2.0");
     expect(existsSync(join(project, "plugins", "ai", "mine.txt"))).toBe(false);
     const backups = readdirSync(join(project, ".liminalia", "backups", "plugins"));
     expect(backups).toHaveLength(1);
     expect(existsSync(join(project, ".liminalia", "backups", "plugins", backups[0]!, "mine.txt"))).toBe(true);
     expect(JSON.parse(readFileSync(join(project, "liminalia.json"), "utf8")).plugins).toEqual(["./plugins/ai"]);
-    expect(catalogPlugins(ws, catalog)[0]).toMatchObject({ installed: "0.2.0", update: false });
+    expect((await catalogPlugins(ws, catalog))[0]).toMatchObject({ installed: "0.2.0", update: false });
   });
 
-  it("フォルダはあるが liminalia.json に無ければ added は false。入れると足す", () => {
-    installPlugin(ws, catalog, "ai");
+  it("フォルダはあるが liminalia.json に無ければ added は false。入れると足す", async () => {
+    await installPlugin(project, "ai", catalog);
     writeFileSync(join(project, "liminalia.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(project, "liminalia.json"), "utf8")), plugins: undefined }));
-    expect(catalogPlugins(ws, catalog)[0]).toMatchObject({ installed: "0.1.0", added: false });
-    installPlugin(ws, catalog, "ai");
-    expect(catalogPlugins(ws, catalog)[0]).toMatchObject({ added: true });
+    expect((await catalogPlugins(ws, catalog))[0]).toMatchObject({ installed: "0.1.0", added: false });
+    await installPlugin(project, "ai", catalog);
+    expect((await catalogPlugins(ws, catalog))[0]).toMatchObject({ added: true });
   });
 
-  it("plugins/<id> に別のプラグインがあれば入れない。一覧に無い id も入れない", () => {
+  it("plugins/<id> に別のプラグインがあれば入れない。一覧に無い id も入れない", async () => {
     mkdirSync(join(project, "plugins", "ai"), { recursive: true });
     writeFileSync(join(project, "plugins", "ai", "package.json"), JSON.stringify({ name: "my-ai", version: "1.0.0" }));
-    expect(catalogPlugins(ws, catalog)[0]).toMatchObject({ installed: null, error: expect.stringMatching(/my-ai/) });
-    expect(() => installPlugin(ws, catalog, "ai")).toThrow(/別のプラグイン/);
-    expect(() => installPlugin(ws, catalog, "none")).toThrow(/ありません/);
+    expect((await catalogPlugins(ws, catalog))[0]).toMatchObject({ installed: null, error: expect.stringMatching(/my-ai/) });
+    await expect(installPlugin(project, "ai", catalog)).rejects.toThrow(/別のプラグイン/);
+    await expect(installPlugin(project, "none", catalog)).rejects.toThrow(/ありません/);
   });
+});
+
+it("公開リリースから取得し、ハッシュやパスが不正なダウンロードはプロジェクトに反映しない", async () => {
+  const pkg = { name: "liminalia-ai", version: "0.2.0", liminalia: { api: 8 }, exports: { "./studio": "./src/studio.ts" } };
+  const payload = (files: Record<string, string>) => JSON.stringify({
+    schemaVersion: 1,
+    files: Object.entries(files).map(([path, value]) => ({ path, base64: Buffer.from(value).toString("base64") })),
+  });
+  const source = payload({ "package.json": JSON.stringify(pkg), "src/studio.ts": "export default {};" });
+  const badPath = payload({ "../bad.txt": "escape" });
+  const manifest = { name: AI.name, packageName: pkg.name, version: pkg.version, entries: ["studio"], api: 8, release: "v0.1.0" };
+  const entry = (id: string, published: string) => ({ id, ...manifest, sha256: createHash("sha256").update(published).digest("hex") });
+  let served = "invalid";
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith("/latest/download/catalog.json")) return Response.json({
+      schemaVersion: 1, plugins: [entry("ai", source), entry("invalid-path", badPath), { ...entry("future", source), api: 999 }],
+    });
+    if (url.endsWith("/download/v0.1.0/ai.limplugin.json")) return new Response(served);
+    if (url.endsWith("/download/v0.1.0/invalid-path.limplugin.json")) return new Response(badPath);
+    return new Response(null, { status: 404 });
+  });
+  vi.stubGlobal("fetch", fetch);
+
+  await installPlugin(project, "ai", catalog);
+  expect(await catalogPlugins(ws)).toMatchObject([
+    { id: "ai", installed: "0.1.0", update: true },
+    { id: "invalid-path", installed: null },
+    { id: "future", unavailable: true },
+  ]);
+  await expect(installPlugin(project, "future")).rejects.toThrow(/更新/);
+  await expect(installPlugin(project, "ai")).rejects.toThrow(/ダウンロード/);
+  await expect(installPlugin(project, "invalid-path")).rejects.toThrow(/ダウンロード/);
+  expect(readdirSync(join(project, "plugins"))).toEqual(["ai"]);
+  expect(listPlugins(ws)[0]).toMatchObject({ version: "0.1.0" });
+
+  served = source;
+  expect(await installPlugin(project, "ai")).toEqual({ spec: "./plugins/ai", version: "0.2.0" });
+  expect(listPlugins(ws)[0]).toMatchObject({ version: "0.2.0" });
+  expect(fetch.mock.calls.filter(([url]) => url.endsWith("catalog.json"))).toHaveLength(1);
 });

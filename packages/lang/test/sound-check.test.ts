@@ -87,7 +87,7 @@ describe("無音の長い区間（long-silence）", () => {
       ["bad-config", "error", "check.sound.quiet は文字列の並びで書きます"],
       ["bad-config", "error", 'check.sound.off の "nope" は外せる診断ではありません（long-silence、redundant-stop、loop-across-files）'],
     ]);
-    expect(run({ a: "本文" }, { config: { quiet: ["a#nope", "zz"] } }).map((x) => x.message)).toEqual(["check.sound.quiet の a#nope の場面がシナリオにありません", "check.sound.quiet の zz の場面がシナリオにありません"]);
+    expect(run({ a: "本文" }, { config: { quiet: ["a#nope", "zz"] } }).map((x) => x.message)).toEqual(["check.sound.quiet の a#nope のシーンがシナリオにありません", "check.sound.quiet の zz のシーンがシナリオにありません"]);
     expect(run({ a: "本文" }, { config: [] }).map((x) => x.code)).toEqual(["bad-config"]);
   });
 });

@@ -140,7 +140,7 @@ export function checkProject(
             message: `ジャンプ先の候補のラベル #${t.label} がこのファイルにありません`,
             file,
             line,
-            hint: near.hint ? `${near.hint}（シーンを作るなら、ファイルの終わりに # ${t.label} の行を足します）` : `シーンを作るなら、ファイルの終わりに # ${t.label} の行を足します`,
+            hint: near.hint ? `${near.hint}（シーンを作るなら、ファイルの終わりに # ${t.label} の行を追加します）` : `シーンを作るなら、ファイルの終わりに # ${t.label} の行を追加します`,
             fixes: [{ kind: "add-label", file, label: t.label }],
           });
         } else checkTarget(t, file, line, undefined, true);
@@ -179,7 +179,7 @@ export function checkProject(
         message: `下書きのファイル ${target.file} へ移ります（下書きは書き出しに入らないので、書き出したゲームでは行き先がありません）`,
         file,
         line,
-        hint: `仕上がったら ${target.file} の先頭の // lim: draft を消します`,
+        hint: `仕上がったら ${target.file} の先頭の // lim: draft を削除します`,
       });
     }
     if (target.label !== null && !targetLabels.has(target.label)) {
@@ -193,7 +193,7 @@ export function checkProject(
         message: `ラベル #${target.label} が ${target.file} にありません`,
         file,
         line,
-        hint: fix ? `${target.file}#${near.fix!.kind === "replace" ? near.fix!.with : ""} のことですか？（シーンを作るなら、${target.file} の終わりに # ${target.label} の行を足します）` : `シーンを作るなら、${target.file} の終わりに # ${target.label} の行を足します`,
+        hint: fix ? `${target.file}#${near.fix!.kind === "replace" ? near.fix!.with : ""} のことですか？（シーンを作るなら、${target.file} の終わりに # ${target.label} の行を追加します）` : `シーンを作るなら、${target.file} の終わりに # ${target.label} の行を追加します`,
         ...(fix ? { fix } : {}),
         fixes: [create, ...(fix ? [fix] : [])],
       });
@@ -252,7 +252,7 @@ export function checkProject(
           message: `下書きのファイル ${s.file} を @use しています（下書きは書き出しに入らないので、書き出したゲームではこのファイルのマクロを使えません）`,
           file,
           line: s.line,
-          hint: `仕上がったら ${s.file} の先頭の // lim: draft を消します`,
+          hint: `仕上がったら ${s.file} の先頭の // lim: draft を削除します`,
         });
       }
       for (const [name, spec] of used) external.set(name, spec);

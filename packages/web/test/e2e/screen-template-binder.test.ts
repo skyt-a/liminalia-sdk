@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Browser, Page } from "playwright-core";
 import { STANDARD_TEMPLATES } from "@liminalia/screens";
@@ -289,6 +292,49 @@ describe.skipIf(!e2e)("画面の型の読み方と印（ブラウザ）", { time
     }
   });
 
+  it("form の欄の name で要素のプロパティを上書きしても（DOM clobbering）、on* の属性を外し、値を書ける", async () => {
+    const mark = (k: string) => `document.documentElement.dataset.clob${k}=1`;
+    // 欄が二つ（form.attributes が欄の一覧になる）、一つ（前は TypeError で止まった）、掃除と値を書くのに使う読み口をまとめて上書き、
+    // form= で外から紐づく欄（掃除はつながっていない <template> の中で走るので紐づかないが、形として入れておく）
+    const screen = `<template data-part="screen" data-version="1"><div class="lm-c">
+<form class="f2" onclick="${mark("A")}" onanimationstart="${mark("B")}" style="animation: lm-clob 1ms"><input name="attributes"><input name="attributes"></form>
+<form class="f1" onclick="${mark("C")}"><input name="attributes"></form>
+<form class="fm" onclick="${mark("D")}" data-attr-aria-label="label"><input name="attributes"><input name="attributes"><input name="getAttributeNames"><input name="getAttribute"><input name="removeAttribute"><input name="setAttribute"><input name="remove"><input name="localName"><input name="textContent"></form>
+<form id="lm-clob-owner" class="fo" onclick="${mark("E")}"></form><input form="lm-clob-owner" name="attributes"><input form="lm-clob-owner" name="attributes">
+<form class="fv" data-field="name"><input name="textContent"></form>
+</div></template>`;
+    for (const { name, browser } of list) {
+      const p = await openPlayer(browser, project.url, "a");
+      const out = await run(
+        p,
+        `const names = (el) => Element.prototype.getAttributeNames.call(el).sort();
+        const v = t.renderPart(t.parseTemplate(${JSON.stringify(screen)}), "screen", { fields: { label: "ラベル", name: "名前" } });
+        document.body.append(v.el);
+        const forms = Object.fromEntries([...v.el.querySelectorAll("form")].map((f) => [Element.prototype.getAttribute.call(f, "class"), names(f)]));
+        for (const f of v.el.querySelectorAll("form")) HTMLElement.prototype.click.call(f);
+        await new Promise((r) => setTimeout(r, 50));
+        const label = Element.prototype.getAttribute.call(v.el.querySelector(".fm"), "aria-label");
+        const text = Object.getOwnPropertyDescriptor(Node.prototype, "textContent").get.call(v.el.querySelector(".fv"));
+        v.el.remove();
+        const ran = Object.keys(document.documentElement.dataset).filter((k) => k.startsWith("clob"));
+        return { forms, label, text, ran };`,
+      );
+      expect(out, name).toEqual({
+        forms: {
+          f2: ["class", "style"],
+          f1: ["class"],
+          fm: ["aria-label", "class", "data-attr-aria-label"],
+          fo: ["class", "id"],
+          fv: ["class", "data-field"],
+        },
+        label: "ラベル",
+        text: "名前",
+        ran: [],
+      });
+      await p.close();
+    }
+  });
+
   it("標準の画面の型は、安全にしても要素も属性も一つも外れない（直す前と同じ）", async () => {
     for (const { name, browser } of list) {
       const p = await openPlayer(browser, project.url, "a");
@@ -313,6 +359,82 @@ describe.skipIf(!e2e)("画面の型の読み方と印（ブラウザ）", { time
         return out;`,
       );
       expect(out, name).toEqual(Object.fromEntries(Object.keys(STANDARD_TEMPLATES).map((k) => [k, true])));
+      await p.close();
+    }
+  });
+});
+
+describe.skipIf(!e2e)("制限付きで開いた作品のゲームのページ（ブラウザ）", { timeout: 180_000 }, () => {
+  let project: TestProject;
+  let restricted: TestProject;
+  let outside: string;
+  let list: { name: string; browser: Browser }[];
+  const prepare = (dir: string) => {
+    mkdirSync(join(dir, "lang", ".dot"), { recursive: true });
+    writeFileSync(join(dir, "lang", ".dot", "secret"), "DOT-SECRET");
+    // 作品の直下と素材のフォルダの中に、作品の外へのリンク（/@fs/ から読ませない）
+    symlinkSync(outside, join(dir, "linked"));
+    mkdirSync(join(dir, "assets", "image"), { recursive: true });
+    symlinkSync(outside, join(dir, "assets", "image", "linked"));
+  };
+  beforeAll(async () => {
+    outside = mkdtempSync(join(tmpdir(), "liminalia-outside-"));
+    writeFileSync(join(outside, "secret.json"), JSON.stringify({ secret: "OUTSIDE-SECRET" }));
+    // 作品の外を指す paths.lang（N-H5 の筋書き）
+    const config = { entry: "a", paths: { lang: outside } };
+    project = await startProject({ scenario: { a: SCENARIO }, config, before: prepare });
+    const before = process.env.LIMINALIA_RESTRICTED;
+    process.env.LIMINALIA_RESTRICTED = "1";
+    try {
+      restricted = await startProject({ scenario: { a: SCENARIO }, config, before: prepare });
+    } finally {
+      if (before === undefined) delete process.env.LIMINALIA_RESTRICTED;
+      else process.env.LIMINALIA_RESTRICTED = before;
+    }
+    list = await browsers();
+  });
+  afterAll(async () => {
+    for (const b of list ?? []) await b.browser.close();
+    await project?.close();
+    await restricted?.close();
+    rmSync(outside, { recursive: true, force: true });
+  });
+
+  /** ページから読めた中身（読めなければ null。配る口が断ると、開発サーバーはゲームのページを返す）と、属性のスクリプトが動いたか。 */
+  const probe = (p: Page) =>
+    p.evaluate(`(async () => {
+      const read = async (u) => { const r = await fetch(u); const t = await r.text(); return r.ok && !t.includes("<html") ? t : null; };
+      const b = document.createElement("div");
+      b.innerHTML = '<button onclick="document.documentElement.dataset.attrRan = 1">x</button>';
+      document.body.append(b);
+      b.querySelector("button").click();
+      b.remove();
+      return {
+        csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content") ?? null,
+        attr: document.documentElement.dataset.attrRan ?? null,
+        outside: await read("/project/lang/secret.json"),
+        dot: await read("/project/lang/.dot/secret"),
+        dotEncoded: await read("/project/lang/%2Edot/secret"),
+      };
+    })()`);
+
+  it("制限付きでは、属性のスクリプトを CSP で止め、作品の外の paths.lang と . で始まる区切りを配らない", async () => {
+    for (const { name, browser } of list) {
+      const p = await openPlayer(browser, restricted.url, "a");
+      expect(await probe(p), name).toEqual({ csp: "script-src-attr 'none'", attr: null, outside: null, dot: null, dotEncoded: null });
+      // Vite の /@fs/ からも、リンクをたどって作品の外を読めない（制限付きでは素材のフォルダの中のリンクの行き先を配ってよい場所に足さない）
+      const real = realpathSync.native(restricted.dir);
+      const urls = [`${real}/linked/secret.json`, `${real}/linked/secret.json?raw`, `${real}/assets/image/linked/secret.json`, `${real}/assets/image/linked/secret.json?raw`, `${realpathSync.native(outside)}/secret.json`, `${realpathSync.native(outside)}/secret.json?raw`].map((u) => `/@fs${u}`);
+      const leaked = await p.evaluate(`Promise.all(${JSON.stringify(urls)}.map(async (u) => { const r = await fetch(u); const t = await r.text(); return r.ok && t.includes("OUTSIDE-SECRET") ? u : null; }))`);
+      expect(leaked, name).toEqual(urls.map(() => null));
+      await p.close();
+    }
+  });
+
+  it("制限なしは CSP を入れず、作品の外を指す paths.lang は書いたとおり配る（. で始まる区切りはどちらも配らない）", async () => {
+    for (const { name, browser } of list) {
+      const p = await openPlayer(browser, project.url, "a");
+      expect(await probe(p), name).toEqual({ csp: null, attr: "1", outside: JSON.stringify({ secret: "OUTSIDE-SECRET" }), dot: null, dotEncoded: null });
       await p.close();
     }
   });

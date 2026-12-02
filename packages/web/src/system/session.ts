@@ -1,5 +1,5 @@
 import type { Diagnostic } from "@liminalia/lang";
-import type { ChoiceLook, Host, PresentEvent, Value, PrefetchItem } from "@liminalia/runtime";
+import type { ChoiceLook, Host, PresentEvent, RuntimeSnapshot, Value, PrefetchItem } from "@liminalia/runtime";
 import type { DomHost } from "../dom-host.ts";
 import { plainText, voiceSpeakers, type Backlog } from "./backlog.ts";
 
@@ -68,6 +68,11 @@ export class Session implements Host {
     return this.host.automated;
   }
 
+  clock(): { ms: number; offsetMinutes: number } {
+    const date = new Date();
+    return { ms: date.getTime(), offsetMinutes: date.getTimezoneOffset() };
+  }
+
   loadSource(file: string): Promise<string> {
     return this.host.loadSource(file);
   }
@@ -94,8 +99,17 @@ export class Session implements Host {
     if (this.alive) this.owner.onDiagnostic(d);
   }
 
-  async present(event: PresentEvent): Promise<Value | void> {
-    if (!this.alive) return;
+  async reconcile(snapshot: Pick<RuntimeSnapshot, "stage" | "dialogue">, signal: AbortSignal): Promise<void> {
+    if (!this.alive || signal.aborted) return;
+    if (snapshot.dialogue) {
+      this.track(snapshot.dialogue.header);
+      for (const part of snapshot.dialogue.page.parts) this.track("br" in part ? { type: "br" } : { type: "text", ...part });
+    }
+    await this.host.reconcile(snapshot, signal);
+    if (this.alive) this.owner.afterCommand?.("restore");
+  }
+
+  private track(event: PresentEvent): void {
     switch (event.type) {
       case "page":
         this.owner.beforePage(event.key ? { ...event.at, key: event.key } : event.at);
@@ -120,10 +134,15 @@ export class Session implements Host {
         this.log.br();
         break;
     }
+  }
+
+  async present(event: PresentEvent): Promise<Value | void> {
+    if (!this.alive) return;
+    this.track(event);
     if (event.type !== "command") return this.host.present(event);
     // 制限時間を使わないなら、残り時間のバーも出さない
     if (event.name === "choice-timer" && this.owner.choiceTimers?.() === false) return;
-    const result = await this.host.present(event);
+    const result = await this.host.present({ ...event, stage: structuredClone(event.stage) });
     if (this.alive) this.owner.afterCommand?.(event.name);
     return result;
   }

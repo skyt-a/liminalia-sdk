@@ -102,7 +102,7 @@ describe("Google Play（App Bundle）", () => {
     try {
       findBundletool({ PATH: join(dir, "empty") });
     } catch (e) {
-      expect(String(e)).toMatch(/brew install bundletool/);
+      expect(String(e)).toMatch(/bundletool.*インストール/);
     }
   });
 });
@@ -273,10 +273,12 @@ describe("作品の CI のひな形（templates/ci/*.yml）", () => {
     }
   });
 
-  it("ソースを使う CI のひな形はエンジンのリポジトリを参照する", () => {
+  it("CI のひな形は公開 npm の @liminalia/cli を使い、非公開リポジトリを参照しない", () => {
     for (const t of templates) {
       expect(t.text, t.file).not.toContain("OWNER");
-      expect(t.text, t.file).toContain("repository: skyt-a/liminalia");
+      expect(t.text, t.file).not.toContain("skyt-a/liminalia");
+      expect(t.text, t.file).not.toContain(".liminalia-engine");
+      expect(t.text, t.file).toContain('"@liminalia/cli@$LIMINALIA_ENGINE_VERSION"');
     }
   });
 
@@ -297,10 +299,10 @@ describe("作品の CI のひな形（templates/ci/*.yml）", () => {
 describe("書き出して配る CI のひな形（templates/ci/liminalia-publish.yml）", () => {
   const template = readFileSync(join(import.meta.dirname, "../../../templates/ci/liminalia-publish.yml"), "utf8");
 
-  it("エンジンの版はそのときの版のタグで固定してあり、消して空にしたら止める", () => {
-    expect(template).toMatch(/^ {2}LIMINALIA_ENGINE_REF: v\d+\.\d+\.\d+/m);
-    expect(template).toContain("if: env.LIMINALIA_ENGINE_REF == ''");
-    expect(template).toContain("ref: ${{ env.LIMINALIA_ENGINE_REF }}");
+  it("エンジンの版はそのときの npm の版で固定してあり、消して空にしたら止める", () => {
+    expect(template).toMatch(/^ {2}LIMINALIA_ENGINE_VERSION: "\d+\.\d+\.\d+/m);
+    expect(template).toContain("if: env.LIMINALIA_ENGINE_VERSION == ''");
+    expect(template).toContain('"@liminalia/cli@$LIMINALIA_ENGINE_VERSION"');
   });
 
   // CI のひな形の段を bash で何度か動かす

@@ -54,7 +54,7 @@ const KEEP_TEXT = ["rubySize", "paragraphGap", "rubyGap", "lineChars", "lineBrea
 /** テーマを替えても残すメッセージ枠の項目（動き）。 */
 const KEEP_MESSAGE = ["scroll", "vertical"] as const;
 /** テーマを替えても残す操作の帯の項目（何をどこに置くか）。 */
-const KEEP_MENU_BAR = ["items", "position", "x", "y", "touchButton"] as const;
+const KEEP_MENU_BAR = ["items", "position", "x", "y", "touchButton", "hideWithWindow"] as const;
 /** テーマを替えても残すチャットの項目（作品の話者と題。見た目ではない）。 */
 const KEEP_CHAT = ["me", "title"] as const;
 

@@ -97,17 +97,17 @@ export function suppressDiagnostics<T extends Diagnostic>(diagnostics: readonly 
           severity: "info",
           code: "unused-ignore",
           message: i.error
-            ? `lim-ignore ではエラーを黙らせられません（${what}）`
+            ? `lim-ignore ではエラーを非表示にできません（${what}）`
             : i.target === "file"
               ? what
-                ? `この lim-ignore-file（${what}）で黙らせる診断がファイルにありません`
-                : "この lim-ignore-file で黙らせる診断がファイルにありません"
+                ? `この lim-ignore-file（${what}）で非表示にする診断がファイルにありません`
+                : "この lim-ignore-file で非表示にする診断がファイルにありません"
               : what
-                ? `この lim-ignore（${what}）で黙らせる診断が次の行にありません`
-                : "この lim-ignore で黙らせる診断が次の行にありません",
+                ? `この lim-ignore（${what}）で非表示にする診断が次の行にありません`
+                : "この lim-ignore で非表示にする診断が次の行にありません",
           file,
           line: i.line,
-          hint: i.error ? "エラーは直します。このコメントは消します" : "要らなければこのコメントを消します。code の綴りも確かめます（lim explain で一覧）",
+          hint: i.error ? "エラーは修正します。このコメントは削除します" : "不要であればこのコメントを削除します。code の綴りも確認します",
           fix: { kind: "delete-line", text: i.text },
         });
       }

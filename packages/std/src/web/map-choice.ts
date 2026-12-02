@@ -1,7 +1,7 @@
 import type { Value } from "@liminalia/runtime";
 import { dataText, systemText, type RenderContext, type Renderer, type ScreenHandle } from "@liminalia/web";
 import { INVESTIGATION_FILE } from "../commands/investigate.ts";
-import { mapTarget, readMap, type ChoiceMap } from "../commands/map-choice.ts";
+import { mapSelection, type ChoiceMap } from "../commands/map-choice.ts";
 import { srcWithFallback } from "./fallback.ts";
 import "./map-choice.css";
 
@@ -25,7 +25,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
 const tx = (k: "go" | "hint") => systemText().mapChoice[k];
 
 /** 画面の中身を作る（描画とテストで使う）。 */
-export function buildMapChoice(ctx: Pick<RenderContext, "asset" | "screen">, map: ChoiceMap, o: { visible: readonly string[]; locked: readonly string[]; answer(id: string): void }): HTMLElement {
+export function buildMapChoice(ctx: Pick<RenderContext, "asset" | "screen">, map: ChoiceMap, o: { visible: readonly string[]; locked: readonly string[]; selected: string; answer(id: string): void }): HTMLElement {
   const root = el("div", "lm-map-choice");
   root.dataset.panel = map.panel ?? "right";
   const stage = el("div", "lm-map-choice-stage");
@@ -70,6 +70,7 @@ export function buildMapChoice(ctx: Pick<RenderContext, "asset" | "screen">, map
       e.stopPropagation();
       select(s.id);
       if (!confirm) choose();
+      else if (s.id !== o.selected) o.answer(mapSelection(s.id));
     });
     stage.append(b);
     return b;
@@ -101,7 +102,7 @@ export function buildMapChoice(ctx: Pick<RenderContext, "asset" | "screen">, map
     choose();
   });
   root.addEventListener("click", (e) => e.stopPropagation());
-  if (spots.length > 0) select(spots.find((s) => !o.locked.includes(s.id))?.id ?? spots[0]!.id);
+  if (spots.length > 0) select(o.selected);
   else {
     detail.append(el("p", "lm-map-choice-desc", tx("hint")));
     go.disabled = true;
@@ -115,16 +116,23 @@ const POINT_MS = 900;
 /**
  * 録画で選べるもの（出している地点の並び。押せない地点は null）。選んだ地点を押して説明の欄に出し、しばらく見せてから「ここに決める」を押す。
  */
-export function mapChoiceOffer(ctx: Pick<RenderContext, "delay">, map: ChoiceMap, o: { visible: readonly string[]; locked: readonly string[] }, root: () => HTMLElement | null): { options: (string | null)[]; targets: (string | null)[]; choose(i: number): Promise<void> } {
-  const spots = map.spots.filter((s) => o.visible.includes(s.id));
+function mapChoiceOffer(
+  ctx: Pick<RenderContext, "delay">,
+  map: ChoiceMap,
+  routes: readonly { id: string; label: string; target: string | null }[],
+  root: () => HTMLElement | null,
+  commit: (id: string) => void,
+) {
+  const byId = new Map(routes.map((route) => [route.id, route]));
+  const spots = map.spots.filter((spot) => root()?.querySelector(`.lm-map-choice-spot[data-spot="${CSS.escape(spot.id)}"]`));
   return {
-    options: spots.map((s) => (o.locked.includes(s.id) ? null : s.label)),
-    targets: spots.map((s) => mapTarget(map, s)),
-    async choose(i) {
+    options: spots.map((s) => byId.get(s.id)?.label ?? null),
+    targets: spots.map((s) => byId.get(s.id)?.target ?? null),
+    async choose(i: number) {
       const spot = spots[i];
       const el = root();
       const button = spot && el?.querySelector<HTMLButtonElement>(`.lm-map-choice-spot[data-spot="${CSS.escape(spot.id)}"]`);
-      if (!button) return;
+      if (!spot || !button || !byId.has(spot.id)) return;
       if (map.confirm === false) {
         button.click();
         return;
@@ -132,26 +140,28 @@ export function mapChoiceOffer(ctx: Pick<RenderContext, "delay">, map: ChoiceMap
       // 地点を選んで説明を出し、見せてから決める
       button.focus({ preventScroll: true });
       await ctx.delay(POINT_MS);
-      el?.querySelector<HTMLButtonElement>(".lm-map-choice-go")?.click();
+      if (el?.isConnected) commit(spot.id);
     },
   };
 }
 
 export const renderers: Record<string, Renderer> = {
   "map-choice": async (ctx: RenderContext, args: Record<string, Value>) => {
-    const map = readMap(await ctx.loadData(INVESTIGATION_FILE).catch(() => undefined), String(args.id ?? ""));
+    const map = args.map as unknown as ChoiceMap;
     // 画面を開けない（作品の画面を持たないシステム画面）なら、画面なしと同じく命令に選ばせる
     if (!map || !ctx.system) return null;
     const shown = {
       visible: Array.isArray(args.visible) ? (args.visible as string[]) : map.spots.map((s) => s.id),
       locked: Array.isArray(args.locked) ? (args.locked as string[]) : [],
+      selected: String(args.selected ?? ""),
     };
     // 出している間も、メニュー・セーブ・履歴・コンフィグを開ける（セーブはこの命令の所に残り、ロードすると地図に戻る）
     const handle: ScreenHandle<string> = ctx.system.openScreen<string>((h) => buildMapChoice(ctx, map, { ...shown, answer: (id) => h.close(id) }), { name: "map-choice", allowMenu: true });
     // 出している間も常駐の文字を見せる（web の style.css の data-lm-hud）
     if (map.hud) handle.el.dataset.lmHud = "true";
     // 録画（lim shot --video）は、画面を出したまま、ふつうの選択肢と同じ選び方で選ぶ
-    const withdraw = ctx.offer?.(mapChoiceOffer(ctx, map, shown, () => handle.el));
+    const routes = args.routes as unknown as { id: string; label: string; target: string | null }[];
+    const withdraw = ctx.offer?.(mapChoiceOffer(ctx, map, routes, () => handle.el, (id) => handle.close(id)));
     return (await handle.result.finally(() => withdraw?.())) ?? null;
   },
 };

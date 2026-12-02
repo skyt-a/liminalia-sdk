@@ -18,7 +18,7 @@ import { HISTORY_DIR, keepVersion, writeAtomic } from "@liminalia/studio/server"
 import { fmtTargets, formatTarget } from "./fmt.ts";
 import type { StageState } from "@liminalia/runtime";
 import { afterGame, lineChoices, lineSave, type Sweep } from "@liminalia/studio/protocol";
-import { both, need, PROJECT_PARAM as project, str, text, ToolError, type Tool, type ToolResult } from "./mcp-tools.ts";
+import { both, need, operand, PROJECT_PARAM as project, str, text, ToolError, type Tool, type ToolResult } from "./mcp-tools.ts";
 import type { StudioToolHost } from "./mcp-studio.ts";
 import { applyFixesToText } from "../apply-fixes.ts";
 
@@ -349,7 +349,7 @@ export function authoringTools(host: AuthoringHost): Tool[] {
         const dir = host.project(args);
         const language = str(args, "language");
         if (!language && args.stampIds !== true) throw new ToolError("language を指定してください（\"en\" など）");
-        const r = await host.lim(["i18n", dir, ...(language ? [language] : []), ...(args.stampIds === true ? ["--stamp-ids"] : [])]);
+        const r = await host.lim(["i18n", dir, ...(language ? [operand(language, "language")] : []), ...(args.stampIds === true ? ["--stamp-ids"] : [])]);
         return text(r.out || "終わりました", r.code !== 0);
       },
     },

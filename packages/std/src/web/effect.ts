@@ -358,8 +358,8 @@ async function once(ctx: RenderContext, a: Record<string, Value>): Promise<void>
   const name = `${ONCE}${++onceSerial}`;
   const scope = ctx.scope();
   scope.defer(() => remove(name));
-  // 一回きりの効果はフェードせずに出す（出し終わりを待たずに時間を数える）
-  void start(ctx, name, E.effectFrom(a));
+  // フェードを始めた時点から time= を数える。
+  void start(ctx, name, E.effectFrom(a), fadeOf(ctx, a));
   await scope.sleep(typeof a.time === "number" ? a.time : 0);
   scope.dispose();
 }

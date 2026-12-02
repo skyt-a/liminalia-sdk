@@ -14,6 +14,7 @@ export const STD_WEB_FEATURES = {
   emote: ["emote", "emote-off"],
   hud: ["hud-button", "hud-button-off", "hud-text", "hud-text-off"],
   investigate: ["investigate"],
+  lighting: ["lighting", "light", "shadow", "reflection", "lighting-off"],
   manga: ["speedlines", "burst"],
   "map-choice": ["map-choice"],
   movie: ["movie", "bg-movie", "stop-bg-movie", "wait-bg-movie"],

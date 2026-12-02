@@ -31,7 +31,7 @@ const SCRIPT = [
 
 /** 一つの全セーブ共通の変数で、選び方を変えて何回か遊ぶ。 */
 async function playAll(picks: number[], options: Partial<RuntimeOptions> = {}, translate?: Record<string, string>) {
-  const system = {};
+  let system = {};
   const runs: { runtime: Runtime; host: HeadlessHost }[] = [];
   for (const pick of picks) {
     const host = new HeadlessHost({ loadSource: async () => SCRIPT, choices: [pick] });
@@ -39,6 +39,7 @@ async function playAll(picks: number[], options: Partial<RuntimeOptions> = {}, t
     runtime.system = system;
     if (translate) runtime.translator = { line: () => null, option: () => null, speaker: () => null, arg: (file, source) => translate[`${file}:${source}`] ?? null };
     await runtime.start("a");
+    system = runtime.system;
     runs.push({ runtime, host });
   }
   return { system, runs, last: runs.at(-1)!.runtime };

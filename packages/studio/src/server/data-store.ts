@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { extname, join, relative, sep } from "node:path";
 import { MEDIA_EXTENSIONS } from "@liminalia/lang";
 import type { Project } from "@liminalia/project";
+import type { AssetRefusal } from "@liminalia/editor/asset-change-types";
 import type { AssetUploadResult, DataText, DataWriteResult, StudioEvent } from "../protocol.ts";
 import { HISTORY_DIR, hashText, StudioError } from "./workspace.ts";
 import { putFile, type Journals } from "./file-undo.ts";
@@ -31,6 +32,30 @@ const KIND_EXTENSIONS: Record<string, { what: string; extensions: readonly strin
 };
 /** 素材の大きさの上限（動画も入るので大きめ）。 */
 export const ASSET_LIMIT = 256 * 1024 * 1024;
+
+/**
+ * 素材として書けない理由（書けるなら null）。素材のフォルダ assets の下の kind/path に、bytes の大きさのファイルを書く前の確かめ
+ * （名前、拡張子、種類のフォルダと中身の種類の合い、空と大きすぎるもの）。upload と、AI の案の素材の反映（agent-assets.ts）が同じ決まりを使う。
+ */
+export function assetProblem(assets: string, kind: string, path: string, bytes: number): { status: number; message: string; code: AssetRefusal } | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(kind)) return { status: 400, message: `素材の種類として使えない名前です: ${kind}`, code: "name" };
+  let clean: string;
+  try {
+    clean = managedPath(assets, `${kind}/${path}`, "素材");
+  } catch (e) {
+    if (e instanceof StudioError) return { status: e.status, message: e.message, code: "name" };
+    throw e;
+  }
+  const ext = extname(clean).toLowerCase();
+  if (!ASSET_EXTENSIONS.has(ext)) return { status: 400, message: `素材として追加できない種類のファイルです: ${path}`, code: "type" };
+  const allowed = KIND_EXTENSIONS[kind];
+  if (allowed && !allowed.extensions.includes(ext)) {
+    return { status: 400, message: `${kind} のフォルダには${allowed.what}（${allowed.extensions.join(" ")}）だけを置けます。${path} は別の種類のフォルダへ追加してください`, code: "folder" };
+  }
+  if (bytes === 0) return { status: 400, message: "空のファイルは追加できません", code: "empty" };
+  if (bytes > ASSET_LIMIT) return { status: 413, message: "ファイルが大きすぎます", code: "large" };
+  return null;
+}
 
 /**
  * 作品のデータ（paths.data の .json）と素材の、制作画面からの読み書き。プラグインの画面（作品独自の記録や図鑑など）が使う。
@@ -87,16 +112,9 @@ export class DataStore {
   /** 素材を足す。kind は paths.assets の下のフォルダ、path はその中の相対パス。 */
   /** 素材を書く。undo を渡すと、⌘Z で戻すための控え（返事の undo）も作る（after は戻した・やり直したあとに呼ぶ）。 */
   upload(kind: string, path: string, body: Buffer, overwrite: boolean, undo?: { journals: Journals; after?: () => void }): AssetUploadResult {
-    if (!/^[A-Za-z0-9_-]+$/.test(kind)) throw new StudioError(400, `素材の種類として使えない名前です: ${kind}`);
+    const bad = assetProblem(this.project.paths.assets, kind, path, body.length);
+    if (bad) throw new StudioError(bad.status, bad.message);
     const clean = managedPath(this.project.paths.assets, `${kind}/${path}`, "素材");
-    const ext = extname(clean).toLowerCase();
-    if (!ASSET_EXTENSIONS.has(ext)) throw new StudioError(400, `素材として追加できない種類のファイルです: ${path}`);
-    const allowed = KIND_EXTENSIONS[kind];
-    if (allowed && !allowed.extensions.includes(ext)) {
-      throw new StudioError(400, `${kind} のフォルダには${allowed.what}（${allowed.extensions.join(" ")}）だけを置けます。${path} は別の種類のフォルダへ追加してください`);
-    }
-    if (body.length === 0) throw new StudioError(400, "空のファイルは追加できません");
-    if (body.length > ASSET_LIMIT) throw new StudioError(413, "ファイルが大きすぎます");
     if (existsSync(clean) && !overwrite) return { ok: false, exists: true };
     const rel = relative(join(this.project.paths.assets, kind), clean).split(sep).join("/");
     if (!undo) {

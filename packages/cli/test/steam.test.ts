@@ -13,7 +13,7 @@ describe("書き出しの Steam の版（--steam）", () => {
     expect(steamFor(steam, "480")).toEqual({ appId: 480, achievements: { a: "ACH_A" } });
     expect(steamFor(steam, "off")).toBeNull();
     expect(steamFor(undefined, undefined)).toBeNull();
-    expect(() => steamFor(steam, "beta")).toThrow(/variants に beta がありません/);
+    expect(() => steamFor(steam, "beta")).toThrow(/Steam のエディション設定に beta がありません/);
   });
 
   it("環境変数 LIMINALIA_STEAM でも選べる（引数が優先）", () => {

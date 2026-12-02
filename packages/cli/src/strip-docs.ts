@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
-import { dirname, join, sep } from "node:path";
-import { existsSync, realpathSync } from "node:fs";
-import type { Plugin } from "vite";
+import { dirname, join, resolve, sep } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { parseAst, transformWithOxc, type Plugin } from "vite";
 
 /**
  * 書き出すエンジン（プレイヤーの束）から、命令の説明文（要約、パラメータの説明、例、探す言葉と、その英語）を外す（lim build）。
@@ -62,7 +62,7 @@ function emptied(value: Node): string | null {
  * JS（TypeScript を外したもの）と、その AST（ESTree。start と end を持つ）から説明文を外した JS を返す。
  * table なら英語の表として、値の文字列をすべて外す。
  */
-export function stripDocs(code: string, ast: unknown, table: boolean): string {
+export function stripDocs(code: string, ast: unknown, table: boolean, imported: ImportedHelpers = () => undefined): string {
   const edits: { start: number; end: number; text: string }[] = [];
   const replace = (n: Node, text: string) => edits.push({ start: n.start, end: n.end, text });
   // 英語の表: export const X = { … } は中身ごと空にする（下の文字列の置き換えより外側なので、こちらが残る）
@@ -73,17 +73,7 @@ export function stripDocs(code: string, ast: unknown, table: boolean): string {
       for (const d of decl.declarations as Node[]) if (isNode(d.init) && d.init.type === "ObjectExpression") replace(d.init, "{}");
     }
   }
-  // doc・docEn・label・labelEn という名前の引数を持つ、この中で作った部品（const duration = (doc, def) => …、function f(doc) {…}）の、その引数の位置
-  const helpers = new Map<string, number[]>();
-  walk(ast, (n) => {
-    const fn = n.type === "VariableDeclarator" && (n.id as Node).type === "Identifier" && isNode(n.init) ? n.init : n.type === "FunctionDeclaration" && isNode(n.id) ? n : null;
-    if (!fn || (fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression" && fn.type !== "FunctionDeclaration")) return;
-    const at = (fn.params as Node[]).flatMap((p, i) => {
-      const id = p.type === "AssignmentPattern" ? (p.left as Node) : p;
-      return id.type === "Identifier" && DOC_PARAMS.has(id.name as string) ? [i] : [];
-    });
-    if (at.length > 0) helpers.set((n.id as Node).name as string, at);
-  });
+  const helpers = docHelpers(ast, imported).local;
   walk(ast, (n) => {
     if (n.type === "Property" && !n.shorthand) {
       const value = n.value as Node;
@@ -106,15 +96,8 @@ export function stripDocs(code: string, ast: unknown, table: boolean): string {
       return;
     }
     if (n.type === "CallExpression") {
-      const callee = n.callee as Node;
       const args = n.arguments as Node[];
-      let at: number[] = [];
-      if (callee.type === "Identifier" && helpers.has(callee.name as string)) at = helpers.get(callee.name as string)!;
-      else if (callee.type === "MemberExpression" && !callee.computed && (callee.object as Node).type === "Identifier" && (callee.object as Node).name === "t") {
-        const method = (callee.property as Node).name as string;
-        if (!T_NO_DOC.has(method)) at = [T_DOC_ARG[method] ?? 0];
-      }
-      for (const i of at) {
+      for (const i of docArgs(n, helpers)) {
         const arg = args[i];
         if (arg && (isString(arg) || arg.type === "TemplateLiteral")) replace(arg, '""');
       }
@@ -127,6 +110,104 @@ export function stripDocs(code: string, ast: unknown, table: boolean): string {
   let out = code;
   for (const e of kept.reverse()) out = out.slice(0, e.start) + e.text + out.slice(e.end);
   return out;
+}
+
+/** import の読み込み先（"./registry-play.ts" など）で export した説明の部品。分からなければ undefined。 */
+export type ImportedHelpers = (source: string) => ReadonlyMap<string, readonly number[]> | undefined;
+
+/** 呼び出しの引数のうち、説明として外す位置（説明の部品と SDK の t の部品）。 */
+function docArgs(call: Node, helpers: ReadonlyMap<string, readonly number[]>): readonly number[] {
+  const callee = call.callee as Node;
+  if (callee.type === "Identifier") return helpers.get(callee.name as string) ?? [];
+  if (callee.type === "MemberExpression" && !callee.computed && (callee.object as Node).type === "Identifier" && (callee.object as Node).name === "t") {
+    const method = (callee.property as Node).name as string;
+    if (!T_NO_DOC.has(method)) return [T_DOC_ARG[method] ?? 0];
+  }
+  return [];
+}
+
+/**
+ * 説明の引数を持つ部品と、その引数の位置。local はこのファイルで呼べる名前（読み込んだ部品は、このファイルでの名前）、exported は export した名前。
+ * - doc・docEn・label・labelEn という名前の引数（const duration = (doc, def) => …、function f(doc) {…}）
+ * - ほかの説明にしか使わない引数（const targetParams = (what) => ({ name: t.string(`${what}対象の名前`) })。呼ぶ側の "動かす" も説明の切れ端）
+ * - ほかのファイルの説明の部品を import したもの（imported が、import の読み込み先ごとに、そこで export した部品を返す）
+ */
+export function docHelpers(ast: unknown, imported: ImportedHelpers = () => undefined): { local: Map<string, number[]>; exported: Map<string, number[]> } {
+  const local = new Map<string, number[]>();
+  const fns: { name: string; fn: Node }[] = [];
+  const exportedNames = new Map<string, string>();
+  walk(ast, (n) => {
+    if (n.type === "ImportDeclaration") {
+      for (const s of n.specifiers as Node[]) {
+        const name = s.type === "ImportSpecifier" ? keyOf(s.imported as Node) : null;
+        const at = name === null ? undefined : imported((n.source as Node).value as string)?.get(name);
+        if (at) local.set((s.local as Node).name as string, [...at]);
+      }
+      return;
+    }
+    if (n.type === "ExportNamedDeclaration" && !n.source) {
+      const decl = n.declaration as Node | null;
+      if (decl?.type === "FunctionDeclaration" && isNode(decl.id)) exportedNames.set(decl.id.name as string, decl.id.name as string);
+      if (decl?.type === "VariableDeclaration") for (const d of decl.declarations as Node[]) if ((d.id as Node).type === "Identifier") exportedNames.set((d.id as Node).name as string, (d.id as Node).name as string);
+      for (const s of (n.specifiers as Node[] | undefined) ?? []) if ((s.local as Node).type === "Identifier") exportedNames.set((s.local as Node).name as string, keyOf(s.exported as Node) ?? "");
+    }
+    const fn = n.type === "VariableDeclarator" && (n.id as Node).type === "Identifier" && isNode(n.init) ? n.init : n.type === "FunctionDeclaration" && isNode(n.id) ? n : null;
+    if (!fn || (fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression" && fn.type !== "FunctionDeclaration")) return;
+    const name = (n.id as Node).name as string;
+    fns.push({ name, fn });
+    const at = (fn.params as Node[]).flatMap((p, i) => (DOC_PARAMS.has(paramName(p) ?? "") ? [i] : []));
+    if (at.length > 0) local.set(name, at);
+  });
+  // 説明にしか使わない引数。部品が増えると、それを呼ぶ部品の引数も説明だけになることがあるので、増えなくなるまで繰り返す
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const { name, fn } of fns) {
+      const at = local.get(name) ?? [];
+      (fn.params as Node[]).forEach((p, i) => {
+        const id = paramName(p);
+        if (id === null || at.includes(i) || !onlyInDocs(fn.body, id, local)) return;
+        at.push(i);
+        local.set(name, at);
+        changed = true;
+      });
+    }
+  }
+  const exported = new Map<string, number[]>();
+  for (const [inner, outer] of exportedNames) {
+    const at = local.get(inner);
+    if (at && outer) exported.set(outer, at);
+  }
+  return { local, exported };
+}
+
+function paramName(p: Node): string | null {
+  const id = p.type === "AssignmentPattern" ? (p.left as Node) : p;
+  return id.type === "Identifier" ? (id.name as string) : null;
+}
+
+function keyOf(n: Node): string | null {
+  return n.type === "Identifier" ? (n.name as string) : n.type === "Literal" && typeof n.value === "string" ? n.value : null;
+}
+
+/** body の中で name を一度でも使い、使う所がすべて外す説明の中か（説明の部品の引数か、説明の名前の値）。 */
+function onlyInDocs(body: unknown, name: string, helpers: ReadonlyMap<string, readonly number[]>): boolean {
+  const docs: { start: number; end: number }[] = [];
+  const uses: number[] = [];
+  walk(body, (n) => {
+    if (n.type === "Identifier" && n.name === name) uses.push(n.start);
+    if (n.type === "CallExpression") {
+      const args = n.arguments as Node[];
+      for (const i of docArgs(n, helpers)) {
+        const arg = args[i];
+        if (arg && arg.type === "TemplateLiteral") docs.push(arg);
+      }
+    }
+    if (n.type === "Property" && !n.shorthand) {
+      const key = keyName(n);
+      if (key !== null && DOC_KEYS.has(key) && (n.value as Node).type === "TemplateLiteral") docs.push(n.value as Node);
+    }
+  });
+  return uses.length > 0 && uses.every((u) => docs.some((d) => u >= d.start && u < d.end));
 }
 
 /** パッケージのフォルダ（入口のファイルから package.json のあるところまで上る）。 */
@@ -152,15 +233,33 @@ export function stripCommandDocs(): Plugin {
   const specs = new Set([...(lang ? ["registry.ts", "registry-play.ts", "command-meta.ts"].map((f) => join(lang, "src", f)) : [])]);
   const tables = new Set([...(lang ? [join(lang, "src", "registry-en.ts")] : []), ...(std ? [join(std, "src", "commands", "en.ts")] : [])]);
   const stdCommands = std ? join(std, "src", "commands") + sep : null;
+  // ファイルごとの、export した説明の部品（registry.ts が registry-play.ts の soundFilterParam を読むように、ほかのファイルの部品も外すため）
+  const exported = new Map<string, Map<string, number[]>>();
+  const importedFor = (file: string): ImportedHelpers => (source) => (source.startsWith(".") ? exported.get(resolve(dirname(file), source)) : undefined);
   return {
     name: "liminalia-strip-command-docs",
     apply: "build",
     enforce: "post",
+    async buildStart() {
+      // 束ねる順は決まらないので、始めにすべてのファイルを読んで部品を集める（部品を読む部品もあるので、増えなくなるまで）
+      const files = [...specs, ...(stdCommands ? readdirSync(stdCommands).filter((f) => f.endsWith(".ts")).map((f) => join(stdCommands, f)) : [])].filter((f) => existsSync(f) && !tables.has(f));
+      const asts = new Map<string, unknown>();
+      for (const f of files) asts.set(f, parseAst((await transformWithOxc(readFileSync(f, "utf8"), f, { lang: "ts" })).code));
+      exported.clear();
+      for (let changed = true; changed; ) {
+        changed = false;
+        for (const [f, ast] of asts) {
+          const next = docHelpers(ast, importedFor(f)).exported;
+          if (JSON.stringify([...next]) !== JSON.stringify([...(exported.get(f) ?? [])])) changed = true;
+          exported.set(f, next);
+        }
+      }
+    },
     transform(code, id) {
       const file = id.split("?")[0]!;
       const table = tables.has(file);
       if (!table && !specs.has(file) && !(stdCommands && file.startsWith(stdCommands) && file.endsWith(".ts"))) return null;
-      return { code: stripDocs(code, this.parse(code), table), map: null };
+      return { code: stripDocs(code, this.parse(code), table, importedFor(file)), map: null };
     },
   };
 }

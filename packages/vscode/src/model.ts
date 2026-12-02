@@ -43,6 +43,8 @@ export interface ProjectInput {
   assetActual?: () => (folder: string, path: string) => string | null | undefined;
   /** 素材のファイルの頭（Git LFS のポインタのままの素材を見分ける。@liminalia/project の assetHeads と同じ）。 */
   assetHead?: (folder: string, path: string) => Uint8Array | null;
+  /** SVG 素材のテキスト（外部 <image> 参照を検出する。@liminalia/project の assetSvgTexts と同じ）。 */
+  assetSvgText?: (folder: string, path: string) => string | null;
   /** 読み込めなかったプラグイン（理由つき）。あれば命令がないという指摘を警告にする。 */
   pluginFailures?: readonly string[];
   /**
@@ -233,7 +235,7 @@ export class LimProject {
           }
         : {}),
       translations: this.input.translations ?? [],
-      assets: this.input.assetExists ? { exists: this.input.assetExists, ...(this.input.assets ? { files: this.input.assets } : {}), ...(this.input.assetActual ? { actual: this.input.assetActual() } : {}), ...(this.input.assetHead ? { head: this.input.assetHead } : {}) } : null,
+      assets: this.input.assetExists ? { exists: this.input.assetExists, ...(this.input.assets ? { files: this.input.assets } : {}), ...(this.input.assetActual ? { actual: this.input.assetActual() } : {}), ...(this.input.assetHead ? { head: this.input.assetHead } : {}), ...(this.input.assetSvgText ? { svgText: this.input.assetSvgText } : {}) } : null,
     });
     const failures = this.input.pluginFailures ?? [];
     if (failures.length === 0) return out;

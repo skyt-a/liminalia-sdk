@@ -79,7 +79,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("頭の大きさを揃える
 
   it("確かめた測定点は絵の中身の印と一緒に覚え、開き直すと確認済み。同じパス、同じ大きさの違う絵に差し替えると確認済みでなくなる", async () => {
     expect(Object.values(await openHead())).toEqual([false, false, false]);
-    await page.getByRole("button", { name: "すべてこれでよい" }).click();
+    await page.getByRole("button", { name: "すべて確定" }).click();
     await page.locator(".dialog.head .primary").click();
     await expect.poll(() => Object.keys(heads()).sort()).toEqual(["akari/normal.webp", "akari/smile.webp", "akari/surprised.webp"]);
     for (const mark of Object.values(heads())) expect(mark.imageHash).toMatch(/^sha256-[0-9a-f]{64}$/);

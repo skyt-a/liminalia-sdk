@@ -1,7 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { join, resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { englishDiagnostic } from "@liminalia/lang";
 import { loadProject } from "../src/index.ts";
 import { projectCode, projectCodeLine, RESTRICTED_PLUGIN_MESSAGE, restrictedFromEnv } from "../src/trust.ts";
 
@@ -72,5 +73,34 @@ describe("制限付きで読む", () => {
     const free = loadProject(root, { skipBrokenPlugins: true });
     expect(free.restricted).toBeUndefined();
     expect(free.plugins).toHaveLength(2);
+  });
+
+  it("制限付きでは、作品の外（..、絶対パス、外へのリンク）を指す paths.* を既定の場所に戻して知らせる。制限なしは書いたとおり", () => {
+    const outside = join(work, "outside");
+    mkdirSync(outside);
+    const paths = { lang: "../..", assets: outside, data: "linked", scenario: "story", cast: "./cast.json" };
+    const root = project("a", { paths });
+    // 作品の中の名前だが、実体は作品の外（リンク）
+    symlinkSync(outside, join(root, "linked"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const p = loadProject(root, { restricted: true });
+    warn.mockRestore();
+    expect(p.paths.lang).toBe(join(root, "lang"));
+    expect(p.paths.assets).toBe(join(root, "assets"));
+    expect(p.paths.data).toBe(join(root, "data"));
+    // 作品の中を指すものはそのまま
+    expect(p.paths.scenario).toBe(join(root, "story"));
+    expect(p.paths.cast).toBe(join(root, "cast.json"));
+    expect(p.problems?.map((d) => [d.severity, d.code, d.message])).toEqual([
+      ["warning", "bad-config", `liminalia.json の paths.assets ${JSON.stringify(outside)} は作品のフォルダの外を指すので、制限付きでは既定の場所 assets を使います`],
+      ["warning", "bad-config", 'liminalia.json の paths.data "linked" は作品のフォルダの外を指すので、制限付きでは既定の場所 data を使います'],
+      ["warning", "bad-config", 'liminalia.json の paths.lang "../.." は作品のフォルダの外を指すので、制限付きでは既定の場所 lang を使います'],
+    ]);
+    expect(englishDiagnostic(p.problems![2]!).message).toBe('paths.lang "../.." in liminalia.json points outside the project folder, so restricted mode uses the default location lang');
+    const free = loadProject(root);
+    expect(free.paths.lang).toBe(resolve(root, "../.."));
+    expect(free.paths.assets).toBe(outside);
+    expect(free.paths.data).toBe(join(root, "linked"));
+    expect(free.problems).toBeUndefined();
   });
 });

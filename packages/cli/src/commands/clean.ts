@@ -101,7 +101,7 @@ export function pruneSourceMaps(out: string, keep: number, o: { protect?: readon
  */
 export function keepSourceMaps(keep: unknown, buildKeep: number | null): number | null {
   if (keep === undefined) return buildKeep;
-  if (typeof keep !== "number" || !Number.isInteger(keep) || keep < 0) throw new Error(`残すソースマップの控えの数（build.keepSourcemaps）は 0 以上の整数で書きます（0 は片付けない）: ${String(keep)}`);
+  if (typeof keep !== "number" || !Number.isInteger(keep) || keep < 0) throw new Error(`ソースマップの保持件数は 0 以上の整数で指定してください（0 は自動整理しない）: ${String(keep)}`);
   return keep === 0 ? null : keep;
 }
 
@@ -126,7 +126,7 @@ export const DEFAULT_KEEP = 3;
 export function keepAfterBuild(keep: unknown, env: string | undefined): number | null {
   const raw = (env ?? "").trim();
   const n = raw === "" ? (keep ?? DEFAULT_KEEP) : Number(raw);
-  if (typeof n !== "number" || !Number.isInteger(n) || n < 0) throw new Error(`残す書き出しの数（build.keep か LIMINALIA_KEEP）は 0 以上の整数で書きます（0 は片付けない）: ${String(n)}`);
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 0) throw new Error(`書き出しの保持件数は 0 以上の整数で指定してください（0 は自動整理しない）: ${String(n)}`);
   return n === 0 ? null : n;
 }
 
@@ -144,7 +144,7 @@ export function runClean(dir: string, o: { keep?: number; targets?: string[]; dr
   const chosen = o.targets?.length ? o.targets : known;
   const targets = chosen.filter((t): t is StampedTarget => (STAMPED_TARGETS as readonly string[]).includes(t));
   const mapsKeep = o.keep ?? (config?.keepSourcemaps || keep);
-  const maps = chosen.includes(SOURCEMAPS) && mapsKeep !== keep ? `（ソースマップの控えは ${mapsKeep} 件）` : "";
+  const maps = chosen.includes(SOURCEMAPS) && mapsKeep !== keep ? `（ソースマップは ${mapsKeep} 件）` : "";
   const old = [
     ...(targets.length > 0 ? pruneBuilds(project.paths.out, keep, { targets, ...(o.dryRun ? { dryRun: true } : {}) }) : []),
     ...(chosen.includes(SOURCEMAPS) ? pruneSourceMaps(project.paths.out, mapsKeep, o.dryRun ? { dryRun: true } : {}) : []),

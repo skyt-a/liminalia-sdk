@@ -4,7 +4,7 @@ const INK = "#2d3a55";
 const CORAL = "#ef6f6c";
 
 /** ノートの紙。角の丸い紙に、内側の細い線（破線は切り分けて伸ばすと崩れる）。 */
-const paper = (size: number, fill: string, dash: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+const paper = /* @__NO_SIDE_EFFECTS__ */ (size: number, fill: string, dash: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
 <rect x="1" y="1" width="${size - 2}" height="${size - 2}" rx="14" fill="${fill}" stroke="#b9c6dc" stroke-width="2"/>
 <rect x="6" y="6" width="${size - 12}" height="${size - 12}" rx="10" fill="none" stroke="${dash}" stroke-width="1.5"/>
 </svg>

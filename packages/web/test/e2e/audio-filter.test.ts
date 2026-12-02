@@ -28,7 +28,10 @@ describe.skipIf(!e2e)("音のフィルターと同時のボイス（ブラウザ
   let list: { name: string; browser: Browser }[];
   beforeAll(async () => {
     project = await startProject({
-      scenario: { a: SCENARIO },
+      scenario: {
+        a: SCENARIO,
+        loading: "@window show\n@bgm quiet_night.wav filter=muffled\n@bgm quiet_night.wav filter=radio\n無線の曲。\n",
+      },
       config: { entry: "a" },
       files: { "assets/voice/y1.wav": join(SOUND, "chime.wav"), "assets/voice/m1.wav": join(SOUND, "radio.wav"), "assets/voice/m2.wav": join(SOUND, "radio.wav") },
       // 話者に ユイ と ミカ を足す
@@ -54,6 +57,29 @@ describe.skipIf(!e2e)("音のフィルターと同時のボイス（ブラウザ
     expect(await text(p)).toContain(until);
   };
   const filterOf = (p: Page, kind: string, channel?: number) => p.evaluate(([k, c]) => (window as unknown as { __liminalia: { host: { audio: { filterOf(k: string, c?: number): unknown } } } }).__liminalia.host.audio.filterOf(k as string, c as number | undefined), [kind, channel] as const);
+
+  it("同じ BGM を読み込み中に指定し直したフィルターが最初の再生に効く", async () => {
+    for (const { name, browser } of list) {
+      const p = await browser.newPage();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      await p.route("**/quiet_night.wav", async (route) => {
+        await held;
+        await route.continue();
+      });
+      try {
+        await p.goto(`${project.url}?autostart=1&start=loading`);
+        await p.waitForFunction(() => window.__liminalia?.host.waiting === true);
+        expect(await filterOf(p, "bgm"), name).toBeNull();
+        release();
+        await p.waitForFunction(() => window.__liminalia!.host.audio.filterOf("bgm") !== null);
+        expect(await filterOf(p, "bgm"), name).toEqual({ type: "radio", strength: 100 });
+      } finally {
+        release();
+        await p.close();
+      }
+    }
+  });
 
   it("BGM にフィルターを掛け、同じ曲に掛け直し、セーブとロードで戻る。二人のボイスは同時に鳴り、名前欄に二人の名前を出す", async () => {
     for (const { name, browser } of list) {

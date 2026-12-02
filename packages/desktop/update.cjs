@@ -40,6 +40,42 @@ const ID = /^[A-Za-z0-9_-]+$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 
 /**
+ * @typedef {"network" | "corrupted" | "verify" | "disk" | "unknown"} UpdateErrorCode
+ */
+
+/**
+ * 内部詳細の文言を保ったまま、プレイヤー向け表示用の分類コードを付与する。
+ * @param {string} msg
+ * @param {UpdateErrorCode} code
+ */
+function updateError(msg, code) {
+  return Object.assign(new Error(msg), { updateCode: code });
+}
+
+/**
+ * プレイヤー向けのエラー種別を返す（生の例外文言はログのみに残し、画面へは出さない）。
+ * @param {unknown} e
+ * @returns {UpdateErrorCode}
+ */
+function classifyUpdateError(e) {
+  if (e && typeof e === "object") {
+    const u = /** @type {{ updateCode?: unknown, code?: unknown, name?: unknown }} */ (e);
+    if (u.updateCode === "network" || u.updateCode === "corrupted" || u.updateCode === "verify" || u.updateCode === "disk") return u.updateCode;
+    const code = typeof u.code === "string" ? u.code : "";
+    if (["ENOSPC", "EACCES", "EPERM", "EROFS", "EBUSY"].includes(code)) return "disk";
+    if (["ENOTFOUND", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "ERR_NETWORK", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_SOCKET"].includes(code)) return "network";
+    if (code.startsWith("Z_")) return "corrupted";
+    if (u.name === "AbortError" || u.name === "TimeoutError") return "network";
+    if (e instanceof TypeError && /fetch|network|load/i.test(e.message)) return "network";
+  }
+  const msg = e instanceof Error ? e.message : String(e);
+  if (/ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_|ERR_TIMED_OUT|ERR_NETWORK_CHANGED|ERR_SSL_|net::ERR_/i.test(msg)) return "network";
+  if (/sha256|CRC|zip64|中央ディレクトリ|zip が壊れ|zip ではありません|pack\.json がありません|大きさが合いません|圧縮の方式/i.test(msg)) return "corrupted";
+  if (/署名|CFBundleIdentifier|一致しません|違います|展開先の外|リンクがあります|https ではない|package\.json/i.test(msg)) return "verify";
+  return "unknown";
+}
+
+/**
  * 版を比べる（1.2.10 > 1.2.9。- の後ろ（1.0.0-beta）は無いものより前）。a が新しければ正。
  * @param {string} a
  * @param {string} b
@@ -257,11 +293,11 @@ function sha256File(file) {
  * @returns {Promise<string>}
  */
 async function download(fetchImpl, url, dest, expect, onProgress) {
-  if (!allowedUrl(url)) throw new Error(`https ではない URL からはダウンロードしません: ${url}`);
+  if (!allowedUrl(url)) throw updateError(`https ではない URL からはダウンロードしません: ${url}`, "verify");
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   const part = `${dest}.part`;
   const res = await fetchImpl(url);
-  if (!res.ok || !res.body) throw new Error(`${url} をダウンロードできません（${res.status}）`);
+  if (!res.ok || !res.body) throw updateError(`${url} をダウンロードできません（${res.status}）`, "network");
   const total = Number(res.headers.get("content-length")) || expect.size || 0;
   const hash = crypto.createHash("sha256");
   const fd = fs.openSync(part, "w");
@@ -276,7 +312,7 @@ async function download(fetchImpl, url, dest, expect, onProgress) {
       if (expect.size !== undefined && got > expect.size) {
         // ダウンロードをやめるのが先。止められなくても下で投げる
         await reader.cancel().catch(() => undefined);
-        throw new Error(`${url} が指定された大きさ（${expect.size} バイト）より大きいため、ダウンロードを中止しました`);
+        throw updateError(`${url} が指定された大きさ（${expect.size} バイト）より大きいため、ダウンロードを中止しました`, "corrupted");
       }
       hash.update(chunk);
       fs.writeSync(fd, chunk);
@@ -295,11 +331,11 @@ async function download(fetchImpl, url, dest, expect, onProgress) {
   const digest = hash.digest("hex");
   if (digest !== expect.sha256) {
     fs.rmSync(part, { force: true });
-    throw new Error(`${path.basename(dest)} の sha256 がマニフェストと一致しません（${digest}）。ダウンロードしたファイルは使用しません`);
+    throw updateError(`${path.basename(dest)} の sha256 がマニフェストと一致しません（${digest}）。ダウンロードしたファイルは使用しません`, "corrupted");
   }
   if (expect.size !== undefined && got !== expect.size) {
     fs.rmSync(part, { force: true });
-    throw new Error(`${path.basename(dest)} の大きさがマニフェストと合いません（${got} バイト）`);
+    throw updateError(`${path.basename(dest)} の大きさがマニフェストと合いません（${got} バイト）`, "corrupted");
   }
   fs.renameSync(part, dest);
   return dest;
@@ -323,17 +359,17 @@ function zipEntries(fd, size) {
       break;
     }
   }
-  if (eocd < 0) throw new Error("zip ではありません（終わりの印が見つかりません）");
+  if (eocd < 0) throw updateError("zip ではありません（終わりの印が見つかりません）", "corrupted");
   const count = tail.readUInt16LE(eocd + 10);
   const cdSize = tail.readUInt32LE(eocd + 12);
   const cdOffset = tail.readUInt32LE(eocd + 16);
-  if (count === 0xffff || cdOffset === 0xffffffff) throw new Error("4 GB を超える zip（zip64）は扱えません");
+  if (count === 0xffff || cdOffset === 0xffffffff) throw updateError("4 GB を超える zip（zip64）は扱えません", "corrupted");
   const cd = Buffer.alloc(cdSize);
   fs.readSync(fd, cd, 0, cdSize, cdOffset);
   const entries = [];
   let p = 0;
   for (let i = 0; i < count; i++) {
-    if (cd.readUInt32LE(p) !== 0x02014b50) throw new Error("zip の中央ディレクトリが壊れています");
+    if (cd.readUInt32LE(p) !== 0x02014b50) throw updateError("zip の中央ディレクトリが壊れています", "corrupted");
     const flags = cd.readUInt16LE(p + 8);
     const method = cd.readUInt16LE(p + 10);
     const crc = cd.readUInt32LE(p + 16);
@@ -390,27 +426,27 @@ function extractZip(zipPath, dir) {
     const entries = zipEntries(fd, fs.fstatSync(fd).size);
     for (const e of entries) {
       const rel = safeEntryPath(e.name);
-      if (rel === null) throw new Error(`zip に展開先の外を指す名前があります: ${e.name}`);
+      if (rel === null) throw updateError(`zip に展開先の外を指す名前があります: ${e.name}`, "verify");
       if (rel === "" || rel.startsWith("__MACOSX/")) continue;
-      if (e.symlink) throw new Error(`zip にリンクがあります: ${e.name}`);
+      if (e.symlink) throw updateError(`zip にリンクがあります: ${e.name}`, "verify");
       const target = path.join(dir, ...rel.split("/"));
       if (e.name.endsWith("/")) {
         fs.mkdirSync(target, { recursive: true });
         continue;
       }
-      if (e.flags & 0x1) throw new Error(`暗号化された zip は扱えません: ${e.name}`);
+      if (e.flags & 0x1) throw updateError(`暗号化された zip は扱えません: ${e.name}`, "verify");
       const head = Buffer.alloc(30);
       fs.readSync(fd, head, 0, 30, e.offset);
-      if (head.readUInt32LE(0) !== 0x04034b50) throw new Error(`zip が壊れています: ${e.name}`);
+      if (head.readUInt32LE(0) !== 0x04034b50) throw updateError(`zip が壊れています: ${e.name}`, "corrupted");
       const start = e.offset + 30 + head.readUInt16LE(26) + head.readUInt16LE(28);
       const raw = Buffer.alloc(e.compressed);
       fs.readSync(fd, raw, 0, e.compressed, start);
       let data;
       if (e.method === 0) data = raw;
       else if (e.method === 8) data = zlib.inflateRawSync(raw);
-      else throw new Error(`扱えない圧縮の方式（${e.method}）です: ${e.name}`);
-      if (data.length !== e.uncompressed) throw new Error(`zip の中身の大きさが合いません: ${e.name}`);
-      if (typeof zlib.crc32 === "function" && zlib.crc32(data) >>> 0 !== e.crc >>> 0) throw new Error(`zip の中身が壊れています（CRC）: ${e.name}`);
+      else throw updateError(`扱えない圧縮の方式（${e.method}）です: ${e.name}`, "corrupted");
+      if (data.length !== e.uncompressed) throw updateError(`zip の中身の大きさが合いません: ${e.name}`, "corrupted");
+      if (typeof zlib.crc32 === "function" && zlib.crc32(data) >>> 0 !== e.crc >>> 0) throw updateError(`zip の中身が壊れています（CRC）: ${e.name}`, "corrupted");
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, data);
       files++;
@@ -429,7 +465,7 @@ function extractZip(zipPath, dir) {
  * @param {string} manifestId
  */
 function installPack(zipPath, packsDir, manifestId) {
-  if (!ID.test(manifestId)) throw new Error(`パックの id が正しくありません: ${manifestId}`);
+  if (!ID.test(manifestId)) throw updateError(`パックの id が正しくありません: ${manifestId}`, "verify");
   fs.mkdirSync(packsDir, { recursive: true });
   const staging = path.join(packsDir, `.${manifestId}.new`);
   const old = path.join(packsDir, `.${manifestId}.old`);
@@ -443,10 +479,10 @@ function installPack(zipPath, packsDir, manifestId) {
       const dirs = fs.readdirSync(root).filter((d) => !d.startsWith(".") && fs.statSync(path.join(root, d)).isDirectory());
       const only = dirs.length === 1 ? dirs[0] : undefined;
       if (only !== undefined && fs.existsSync(path.join(root, only, "pack.json"))) root = path.join(root, only);
-      else throw new Error("パックの zip に pack.json がありません");
+      else throw updateError("パックの zip に pack.json がありません", "corrupted");
     }
     const pack = JSON.parse(fs.readFileSync(path.join(root, "pack.json"), "utf8"));
-    if (pack.id !== manifestId) throw new Error(`パックの id（${pack.id}）がマニフェスト（${manifestId}）と違います`);
+    if (pack.id !== manifestId) throw updateError(`パックの id（${pack.id}）がマニフェスト（${manifestId}）と違います`, "verify");
     const had = fs.existsSync(dest);
     if (had) fs.renameSync(dest, old);
     try {
@@ -558,4 +594,4 @@ function verifyManifestSignature(json, publicKeys) {
   return { ok: false, problem: "マニフェストの署名が、ゲームに入れた公開鍵と合いません（書き換えられたか、別の鍵で署名されています）" };
 }
 
-module.exports = { FORMAT, canonicalJson, publicKeyFrom, generateSigningKey, publicKeyOf, signManifest, verifyManifestSignature, compareVersions, allowedUrl, validateManifest, planUpdate, pickNotes, sha256File, download, listZip, extractZip, safeEntryPath, installPack };
+module.exports = { FORMAT, classifyUpdateError, canonicalJson, publicKeyFrom, generateSigningKey, publicKeyOf, signManifest, verifyManifestSignature, compareVersions, allowedUrl, validateManifest, planUpdate, pickNotes, sha256File, download, listZip, extractZip, safeEntryPath, installPack };

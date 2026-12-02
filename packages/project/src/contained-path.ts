@@ -51,3 +51,10 @@ export function containedPath(root: string, path: string): boolean {
   const actual = prospectivePath(path);
   return base !== null && actual !== null && within(base, actual);
 }
+
+/** フォルダ内のファイルを扱うパス。作成前のファイルは存在する親まで確かめる。 */
+export function containedFile(root: string, name: string): string {
+  const path = resolve(root, name);
+  if (!name || path === resolve(root) || !containedPath(root, path)) throw new Error(`フォルダの外は読み書きできません: ${name}`);
+  return path;
+}

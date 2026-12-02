@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyFix, assetNameResolver, CORE_COMMANDS, createRegistry, isLfsPointer, MEDIA_EXTENSIONS, MEDIA_TYPES, mediaKindOf, missingAssets, parse, unexportedAssets } from "../src/index.ts";
+import { applyFix, assetNameResolver, CORE_COMMANDS, createRegistry, isLfsPointer, MEDIA_EXTENSIONS, MEDIA_TYPES, mediaKindOf, missingAssets, parse, svgExternalImages, unexportedAssets } from "../src/index.ts";
 
 const registry = createRegistry(CORE_COMMANDS);
 
@@ -48,10 +48,10 @@ describe("Git LFS のポインタのままの素材", () => {
       head: (folder, path) => heads[`${folder}/${path}`] ?? null,
     });
     expect(d.map((x) => [x.severity, x.code, x.file, x.line, x.message])).toEqual([
-      ["error", "lfs-pointer", "a", 1, "素材 bgimage/hill.webp は Git LFS のポインタのままです（中身を取り込んでいないので、表示も再生もできません）"],
-      ["error", "lfs-pointer", "cast.json", 1, "キャラクター アカリ の立ち絵 fgimage/akari/normal.png は Git LFS のポインタのままです（中身を取り込んでいないので、表示も再生もできません）"],
+      ["error", "lfs-pointer", "a", 1, "素材 bgimage/hill.webp は実体が入っていない参照ファイルのままです（表示や再生ができません）"],
+      ["error", "lfs-pointer", "cast.json", 1, "キャラクター アカリ の立ち絵 fgimage/akari/normal.png は実体が入っていない参照ファイルのままです（表示できません）"],
     ]);
-    expect(d[0]!.hint).toBe("git lfs pull で中身を取り込みます（CI では actions/checkout に lfs: true を書きます）");
+    expect(d[0]!.hint).toBe("元の素材ファイルを配置し直すか、ファイルの実体を取得してください");
     expect(d[1]!.cast).toEqual({ who: "アカリ" });
     expect(isLfsPointer(pointer)).toBe(true);
     expect(isLfsPointer(png)).toBe(false);
@@ -81,7 +81,7 @@ describe("大文字と小文字の違う素材（asset-case-mismatch）", () => 
       ["missing-asset", "a", 4],
       ["asset-case-mismatch", "cast.json", 1],
     ]);
-    expect(d[0]!.message).toBe("素材 bgimage/room.jpg は、ファイルの名前と大文字と小文字が違います（ファイルは Room.jpg。Linux のサーバーやスマホでは読めません）");
+    expect(d[0]!.message).toBe("素材 bgimage/room.jpg は、ファイルの名前と大文字と小文字が違います（ファイルは Room.jpg。Web サーバーやスマホでは読み込めません）");
     expect(d[1]!.fix).toEqual({ kind: "replace", find: "sub/night.png", with: "Sub/Night.png" });
     expect(applyFix("@bg sub/night.png", d[1]!.fix!, d[1]!.column)).toMatchObject({ text: "@bg Sub/Night.png" });
     // キャストの定義は行の置き換えができないので直し方は付けない
@@ -123,5 +123,34 @@ describe("書き出しに入らない種類の素材", () => {
     for (const f of ["yui/yui.moc3", "yui/yui.model3.json", "yui/motions/idle.motion3.json", "hero/hero.skel", "hero/hero.json", "hero/hero.atlas"]) expect(mediaKindOf(f)).toBe("model");
     expect(mediaKindOf("live2d/live2dcubismcore.min.js")).toBe("script");
     expect([MEDIA_TYPES[".js"], MEDIA_TYPES[".json"]]).toEqual(["text/javascript", "application/json"]);
+  });
+});
+
+describe("SVG 内の外部画像参照（svg-external-image）", () => {
+  const externalSvg = `<svg xmlns="http://www.w3.org/2000/svg"><image href="base.png" xlink:href="base.png"/><image href="data:image/png;base64,AA=="/></svg>`;
+  const inlineSvg = `<svg xmlns="http://www.w3.org/2000/svg"><!-- <image href="ignored.png"/> --><image href="data:image/png;base64,AA=="/></svg>`;
+
+  it("data: URI やコメント内は無視し、外部ファイルを参照する <image> を最初に参照した所へ一度だけ警告する", () => {
+    const scripts = new Map([["a", parse("@bg map.svg\n@bg map.svg\n@bg ok.svg\n", "a")]]);
+    const svgs: Record<string, string> = {
+      "bgimage/map.svg": externalSvg,
+      "bgimage/ok.svg": inlineSvg,
+      "fgimage/akari/normal.svg": externalSvg,
+    };
+    const d = missingAssets({
+      scripts,
+      registry,
+      cast: { アカリ: { appearances: { default: { variants: { normal: { image: "akari/normal.svg" } } } } } },
+      castFile: "cast.json",
+      exists: () => true,
+      svgText: (folder, path) => svgs[`${folder}/${path}`] ?? null,
+    });
+    expect(d.map((x) => [x.severity, x.code, x.file, x.line, x.message])).toEqual([
+      ["warning", "svg-external-image", "a", 1, "SVG 素材 bgimage/map.svg が外部画像（base.png）を参照しています（<img> 表示では描画されません）"],
+      ["warning", "svg-external-image", "cast.json", 1, "キャラクター アカリ の立ち絵 fgimage/akari/normal.svg が外部画像（base.png）を参照しています（<img> 表示では描画されません）"],
+    ]);
+    expect(d[0]!.hint).toBe("下絵を PNG などの画像として別レイヤーに出すか、SVG へ埋め込んでください");
+    expect(svgExternalImages(externalSvg)).toEqual(["base.png"]);
+    expect(svgExternalImages(inlineSvg)).toEqual([]);
   });
 });

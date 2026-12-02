@@ -43,8 +43,8 @@ describe("Android の targetSdk", () => {
     expect(compilePlatform(sdk, 36)).toEqual({ api: 36, dir: join(sdk, "platforms", "android-36.1") });
     // 33 より前の targetSdk でも、組み立ては 33 以上（いちばん新しいもの）
     expect(compilePlatform(sdk, 30).api).toBe(36);
-    expect(() => compilePlatform(sdk, 37)).toThrow('Android 17（API 37）の SDK Platform がありません（入っているのは API 33、34、36）。Android Studio の SDK Manager で入れてください（コマンドなら sdkmanager "platforms;android-37"）');
-    expect(missingPlatformMessage(36, [])).toContain("一つも入っていません");
+    expect(() => compilePlatform(sdk, 37)).toThrow("Android 17（API 37）の SDK Platform が見つかりません（インストール済み: API 33、34、36）。Android Studio の SDK Manager からインストールしてください");
+    expect(missingPlatformMessage(36, [])).toContain("インストールされているバージョンはありません");
   });
 
   // lim doctor の確かめ（手元の道具を一つずつ起こす）を三度流す
@@ -60,7 +60,7 @@ describe("Android の targetSdk", () => {
       const of = (checks: ReturnType<typeof doctorChecks>, name: string) => checks.find((c) => c.name.startsWith(name));
       const plain = doctorChecks(loadProject(game), ["android"], {});
       expect(of(plain, "SDK Platform")).toMatchObject({ name: `SDK Platform（targetSdk ${PLAY_TARGET_SDK}）`, ok: false, need: "required" });
-      expect(of(plain, "SDK Platform")!.detail).toContain("入っているのは API 33");
+      expect(of(plain, "SDK Platform")!.detail).toContain("インストール済み: API 33");
       expect(of(plain, "targetSdk（Google Play）")).toBeUndefined();
       writeFileSync(join(game, "liminalia.json"), JSON.stringify({ id: "g", title: "G", entry: "start", build: { androidAab: true, android: { targetSdk: 33 } } }));
       const low = doctorChecks(loadProject(game), ["android"], {});

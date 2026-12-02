@@ -59,7 +59,7 @@ describe("TyranoScript 標準の立ち絵の取り込み（fixtures/chara-projec
 
   it("報告の頭（lim import が出す 14 行）は、英語の表で日本語を残さずに読み替えられる（lim import --lang en）", () => {
     const head = ctx.report.markdown.split("\n").slice(0, 14);
-    expect(head[0]).toMatch(/^# 取り込みの報告/);
+    expect(head[0]).toMatch(/^# インポートの報告/);
     expect(head.map(englishBuildLine).filter((l) => /[぀-ヿ㐀-鿿]/.test(l))).toEqual([]);
   });
 
@@ -154,7 +154,7 @@ describe("立ち絵プラグイン tatie の取り込み（fixtures/tatie-projec
     expect(ctx.report.totals.manual).toBe(0);
     expect(ctx.report.fidelity).toEqual([{ file: "scene.ks", pages: 3, mismatch: null }]);
     expect(ctx.report.ok).toBe(true);
-    expect(ctx.report.markdown).toContain("tatie の設定から 2 人のキャストを読みました");
+    expect(ctx.report.markdown).toContain("tatie の設定から 2 人のキャラクターを読み込みました");
   });
 
   it("[tatie] を既定値（time=500・wait=false・cross=true・position=center）を引き継いだ @chara にする", () => {

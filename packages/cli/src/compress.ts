@@ -89,7 +89,7 @@ export async function compressAssets(assetsDir: string, o: MobileCompression, ca
   if (o.images) {
     const quality = o.images.quality ?? 80;
     const scale = o.images.scale;
-    if (scale !== undefined && !(scale > 0 && scale <= 1)) throw new Error(`images.scale は 0 より大きく 1 以下の数で書きます: ${scale}`);
+    if (scale !== undefined && !(scale > 0 && scale <= 1)) throw new Error(`画像の縮小倍率（scale）は 0 より大きく 1 以下の数値で指定してください: ${scale}`);
     const scaleFolders = new Set(o.images.scaleFolders ?? SCALE_FOLDERS);
     for (const folder of o.images.folders ?? ["bgimage", "fgimage", "image"]) {
       for (const file of walk(join(assetsDir, folder))) {
@@ -121,9 +121,9 @@ export async function compressAssets(assetsDir: string, o: MobileCompression, ca
         const [cmd, args] = job.args(job.file, tmp);
         try {
           await run(cmd, args);
-        } catch (e) {
+        } catch {
           rmSync(tmp, { force: true });
-          throw new Error(`${relative(assetsDir, job.file)} を圧縮できませんでした（${cmd}）: ${(e as { stderr?: string }).stderr?.trim() || (e as Error).message}`);
+          throw new Error(`${relative(assetsDir, job.file)} の圧縮に失敗しました。ファイル形式が破損していないか確認してください`);
         }
         renameSync(tmp, cached);
       }

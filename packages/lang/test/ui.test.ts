@@ -42,7 +42,7 @@ describe("ゲームの設定（liminalia.json の ui）", () => {
     ]);
     // 帯には作品の画面（screen:<名前>）も置ける
     expect(checkUi({ menuBar: { items: ["save", "screen:town.map"], labels: { "screen:town.map": "地図" } } })).toEqual([]);
-    expect(checkUi({ menuBar: { items: ["screen:"] } }).map((d) => d.message)).toEqual([expect.stringMatching(/screen:<作品の画面の名前> の配列で書きます$/)]);
+    expect(checkUi({ menuBar: { items: ["screen:"] } }).map((d) => d.message)).toEqual([expect.stringMatching(/screen:<プロジェクトの画面の名前> の配列で書きます$/)]);
     expect([autosaveSlotCount(undefined), autosaveSlotCount({ autosave: { slots: 0 } }), autosaveSlotCount({ autosave: { slots: 40 } })]).toEqual([3, 0, 10]);
   });
 

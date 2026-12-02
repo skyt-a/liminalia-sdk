@@ -42,7 +42,7 @@ describe.skipIf(!e2e)("新しく作ったプラグイン（ブラウザ）", { t
       const s = await browser.newPage({ viewport: { width: 1400, height: 900 } });
       // はじめての案内は 600ms 後に画面を覆うので、見たことにしておく（ここで確かめたいのはプラグインの画面）
       await s.addInitScript(`localStorage.setItem("liminalia.studio.tourDone", "1")`);
-      await s.goto(`${project.url}__liminalia/studio`);
+      await s.goto(`${project.studioUrl}__liminalia/studio`);
       await s.waitForSelector(".tabs-more .tab", { timeout: 60_000 });
       const tabs = (await s.evaluate(`[...document.querySelectorAll(".tabs-more .tab")].map((t) => t.textContent)`)) as string[];
       expect(tabs.some((t) => /プラグイン|Plugins/.test(t)), name).toBe(true);

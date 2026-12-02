@@ -1,6 +1,9 @@
 import type { AutoLayoutRules, Cast, CommandSpec, DataDeclaration, Diagnostic, HeadMark, PunctuationConfig, TextStats, TranslationFile, UiConfig, VariantGroup, VoiceScriptRow } from "@liminalia/lang";
 import type { ProjectConfig } from "@liminalia/project";
 import type { SaveData, StageState, Value } from "@liminalia/runtime";
+import type { ApprovalRule } from "./agent-types.ts";
+import type { PickDetailKind } from "./pick.ts";
+import type { AiRoutine } from "./routine-types.ts";
 import type { Origin, RouteStep } from "./protocol/sweep.ts";
 
 /**
@@ -19,6 +22,100 @@ export const STUDIO_EVENT = "liminalia:studio";
 /** 制作画面から開くプレビューのウィンドウ名。 */
 export const STUDIO_STAGE_WINDOW = "liminalia-stage";
 
+// ---- 制作画面とゲームのオリジン（2026-11-22 の点検の M-1。packages/cli の origin-split.ts） ----
+
+/**
+ * 開発サーバーは制作画面とゲームのページ（舞台、画面の見本、テストプレイ）を別の番号で出す。ページの head に置く meta の名前で、
+ * 中身は DevOrigins の JSON。制作画面はこれでゲームのページの URL を組み立て、ゲームのページは送り先のオリジンを確かめる。
+ * 無ければ（LAN 共有、スマホ版、古い開発サーバー）一つのオリジンで動いている。
+ */
+export const ORIGINS_META = "liminalia-origins";
+export interface DevOrigins {
+  /** 制作画面の番号。 */
+  studio: number;
+  /** ゲームのページの番号。 */
+  game: number;
+}
+
+/** 「ここから遊ぶ」のセーブを、ゲームのページが id で受け取る口（GET ?id=。PLAY_FROM_ROUTE で預けたもの。JSON の { save }）。 */
+export const PLAY_FROM_SAVE_ROUTE = "/play-from/save";
+
+/**
+ * ゲームのオリジンでも使える制作画面の口（ゲームのページが読むもの。作品のファイルは読まない・書かない）。
+ */
+export const GAME_ORIGIN_ALLOWED: readonly { method: string; path: string; prefix?: boolean }[] = [
+  { method: "GET", path: `${STUDIO_API}/ui/themes` },
+  { method: "GET", path: `${STUDIO_API}${PLAY_FROM_SAVE_ROUTE}` },
+  // AI の案（作業コピー）の台本を読む（読むだけ。案で遊ぶ・並べて比べる）
+  { method: "GET", path: `${STUDIO_API}/agents/draft` },
+  { method: "GET", path: `${STUDIO_API}/agents/draft-image` },
+  // スマホのプレビュー（組み立てたプレイヤーと、作品の中身。@liminalia/web の phone-studio.ts）
+  { method: "GET", path: `${STUDIO_PAGE}/phone-preview/`, prefix: true },
+];
+
+/** 開発サーバーの中で、撮影・計測が開くゲームのページの置き場を口へ渡す見出し（外から送られたものは捨てる）。 */
+export const GAME_BASE_HEADER = "x-liminalia-game-base";
+
+/** LAN 共有の中継（studio-desktop の lan.ts）が付ける見出し。中継した要求は一つのオリジンのまま出す（スマホは別の番号へ移れない）。 */
+export const LAN_PROXY_HEADER = "x-liminalia-lan-proxy";
+
+/**
+ * ブラウザのテストプレイ（別のタブ。ゲームのオリジン）と制作画面のあいだの知らせ（TestPlayMessage）。オリジンが違うと BroadcastChannel が
+ * 届かないので、開発サーバーの WebSocket（Vite のカスタムイベント）で送り、開発サーバーがつながっているページすべてへ流す。
+ */
+export const TEST_PLAY_HOT_EVENT = "liminalia:test-play";
+
+/**
+ * テストプレイのセーブデータを消すページ（ゲームのオリジン。?project=<id>）。制作画面が見えない iframe で開くと、ゲームのオリジンの
+ * 置き場所から "liminalia:<id>:" の鍵を消し、開いているテストプレイに知らせてから、PlayDataCleared を親へ送る。
+ */
+export const PLAY_DATA_PAGE = "/play-data.html";
+export interface PlayDataCleared {
+  type: "liminalia:play-data-cleared";
+  /** 消した鍵の数（失敗したら null と error）。 */
+  count: number | null;
+  error?: string;
+}
+
+/**
+ * 舞台（ゲームのオリジン）で押したキーとマウスの戻る・進むを、制作画面へ渡す（制作画面のショートカットを舞台の中でも効かせる）。
+ * 舞台は ⌘・Ctrl と F2・F6・F12 のキーの既定の動き（ページの保存・印刷など）を止めて送る。
+ */
+export type StageInputMessage =
+  | { type: "liminalia:stage-key"; key: string; code: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; repeat: boolean }
+  | { type: "liminalia:stage-mouse"; button: number };
+
+/** 画面の見本の中の四角（見本の iframe の中の座標）。 */
+export interface PartRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+/** 見本で当たった部品。 */
+export interface PartHit {
+  screen: string;
+  selector: string;
+  /** 同じセレクタの要素の中の番号。 */
+  index: number;
+  rect: PartRect | null;
+}
+
+/**
+ * ゲームの画面のタブの「部品を選ぶ」: 制作画面が見本（ゲームのオリジン）に、探す部品と枠を出す要素を知らせ（parts-watch）、
+ * 見本が毎フレーム枠の位置を返す（parts-boxes）。押したところの部品は parts-hit で尋ねる。
+ * candidates は探す順の部品（選んでいる画面の部品が先）。related は欄の値が効くほかの部品のセレクタ、css は CSS の欄のカーソルの規則の
+ * セレクタの候補（selectorsToFind。当たる最初のもの）。hover は指している点。
+ */
+export type PartsMessage =
+  | { type: "liminalia:parts-watch"; candidates: { screen: string; selector: string }[]; picked: { selector: string; index: number } | null; related: string[]; css: string[]; hover: { x: number; y: number } | null }
+  | { type: "liminalia:parts-unwatch" }
+  | { type: "liminalia:parts-hit"; id: number; x: number; y: number; candidates: { screen: string; selector: string }[] };
+export type PartsReply =
+  | { type: "liminalia:parts-boxes"; hover: PartRect | null; picked: PartRect | null; related: PartRect[]; css: PartRect[] }
+  | { type: "liminalia:parts-hit"; id: number; hit: PartHit | null };
+
+
 // ---- 作品のプラグインの開発サーバー側の口（STUDIO_API/plugin/<name>/…。../server-plugin.ts） ----
 
 /** プラグインの口の場所。STUDIO_API/plugin/<name>/<path>。 */
@@ -33,7 +130,7 @@ export const STUDIO_PLUGIN_HEADER = "x-liminalia-studio";
 /** デスクトップ版の制作画面のウィンドウに置く口の名前。ブラウザで開いた制作画面（lim studio）には無い。 */
 export const STUDIO_DESKTOP_GLOBAL = "liminaliaDesktop";
 /** 口の呼び名（invoke のチャンネルは studio:<名前>）。 */
-export const STUDIO_DESKTOP_CHANNELS = ["pickPluginFolder", "pickAssetFiles", "showFile", "focusStagePopup", "tourSeen", "markTourSeen", "setTheme", "askLoadPlugins"] as const;
+export const STUDIO_DESKTOP_CHANNELS = ["pickPluginFolder", "pickAssetFiles", "pickSettingsPath", "showFile", "focusStagePopup", "tourSeen", "markTourSeen", "setTheme", "askLoadPlugins", "notify", "testPlayReply"] as const;
 
 /**
  * 素材のファイルを選ぶ画面（pickAssetFiles）に渡すもの。kind は素材の種類（fgimage など）、folder はその中のフォルダ（キャラクターの画像の
@@ -44,6 +141,12 @@ export interface AssetFilePick {
   folder?: string;
   extensions: string[];
   multiple: boolean;
+}
+
+export interface SettingsPathPick {
+  base: "project" | "assets";
+  directories: boolean;
+  current: string;
 }
 
 /** 選んだファイル（名前と中身）。 */
@@ -61,6 +164,8 @@ export interface StudioDesktopApi {
    * 前に選んだ場所で開き、初めてなら素材の当てはまるフォルダ（assets/<kind>/<folder>）で開く（OS が覚えている前の場所で開かない）。
    */
   pickAssetFiles(pick: AssetFilePick): Promise<PickedFile[]>;
+  /** 設定に使うファイルやフォルダを OS の画面で選び、base からの相対パスを返す（やめたら null）。 */
+  pickSettingsPath(pick: SettingsPathPick): Promise<string | null>;
   /** 作品の中のファイル（作品のフォルダからの相対パス）を、OS のファイルの画面（Finder・エクスプローラー）で選んだ状態で開く。 */
   showFile(path: string): Promise<void>;
   /** この作品の別ウィンドウのプレビューを前に出す。無い場合は false。 */
@@ -76,8 +181,18 @@ export interface StudioDesktopApi {
    * 読み込むと選ばれたら、アプリが開発サーバーを起動し直して制作画面を開き直す。
    */
   askLoadPlugins(): Promise<void>;
+  /**
+   * OS の通知を出す（AI の承認待ちや完了。制作画面を見ていないときに画面が呼ぶ）。押されたら、アプリは作品のウィンドウを前に出し、
+   * view の画面（"agents" など）を開く。
+   */
+  notify(notice: { title: string; body: string; view: string }): Promise<void>;
   /** テストプレイのウィンドウからの知らせ（このページをシナリオで開く・実行時の警告）を受ける。アプリは制作画面のウィンドウを前に出してから渡す。 */
   onTestPlay?(listener: (message: TestPlayMessage) => void): void;
+  /**
+   * テストプレイのウィンドウへ返す（受けたことの返事と、未解決のコメントの数だけ。アプリが testPlayNotice で確かめてから渡す）。
+   * テストプレイのウィンドウが開いていれば true。前の版のアプリには無いので、呼ぶ側は、あるかを確かめてから呼ぶ。
+   */
+  testPlayReply(message: TestPlayMessage): Promise<boolean>;
 }
 
 // ---- テストプレイから制作画面へ（開発サーバーのときだけ。packages/web の play-dev.ts が送る） ----
@@ -101,17 +216,94 @@ export interface TestPlayDiagnostic {
 }
 
 /**
- * テストプレイから制作画面への知らせ。
+ * テストプレイと制作画面のあいだの知らせ。テストプレイのページはゲームのオリジンで、作品のスクリプト（プラグイン、画面の JS）も同じ口から
+ * 同じ形の知らせを送れる。届いたものは、形を testPlayNotice で確かめ、中身（ファイル、行、件数）は受けた制作画面がもう一度確かめる。
+ *
+ * テストプレイ → 制作画面（TEST_PLAY_FROM_PLAY）
  * - test-play-start: テストプレイを開いた（session ごとに一つ。前のテストプレイで出た問題を片づける）
  * - test-play-diagnostic: 実行時の問題（制作画面のチェックの「テストプレイ」の分類に並べる）
  * - test-play-open: このページをシナリオで開く（⇧E とメニュー）。id は受けたことの返事（test-play-ack）に使う
- * - test-play-ack: 制作画面が test-play-open を受けた（ブラウザだけ。アプリは呼び出しの戻り値で分かる）
+ * - test-play-comment: この場面にコメントを付ける。載せるのは場所（ファイルと行）、本文、スクリーンショットを添付するか（shot）、
+ *   保存したあと AI の入力欄の対象に入れるか（ai）だけ。画像、行の中身、書いた人の名前、時刻は載せない（制作画面と開発サーバーが自分で決める）。
+ *   reviews/ へ書くのは、受けた制作画面のページ。id は、同じコメントを二度書かないための鍵と、返事に使う
+ * - test-play-reviews: コメントの一覧を Studio で開く
+ *
+ * 制作画面 → テストプレイ（TEST_PLAY_FROM_STUDIO）
+ * - test-play-ack: test-play-open、test-play-comment、test-play-reviews を受けた。ok が false なら、受けたが行わなかった（コメントを保存しなかった）
+ * - test-play-comments: 未解決のコメントの数（プロジェクト全体）と、AI を使うか。本文、名前、ファイルごとの内訳は載せない
  */
 export type TestPlayMessage =
   | { type: "test-play-start"; session: string }
   | { type: "test-play-diagnostic"; session: string; diagnostic: TestPlayDiagnostic }
   | { type: "test-play-open"; id: string; file: string; line: number }
-  | { type: "test-play-ack"; id: string };
+  | { type: "test-play-comment"; id: string; session: string; file: string; line: number; body: string; shot: boolean; ai: boolean }
+  | { type: "test-play-reviews"; id: string }
+  | { type: "test-play-ack"; id: string; ok?: boolean }
+  | { type: "test-play-comments"; count: number; ai: boolean };
+
+/** テストプレイから制作画面へ送る種類と、制作画面からテストプレイへ返す種類。 */
+export const TEST_PLAY_FROM_PLAY = ["test-play-start", "test-play-diagnostic", "test-play-open", "test-play-comment", "test-play-reviews"] as const;
+export const TEST_PLAY_FROM_STUDIO = ["test-play-ack", "test-play-comments"] as const;
+
+/** 知らせの id と session の長さの上限。 */
+export const TEST_PLAY_ID_MAX = 64;
+/** コメントの知らせの id と session（reviews/ のファイル名の一部になるので、小文字の英数字だけ）。 */
+export const TEST_PLAY_COMMENT_ID = /^[a-z0-9]{1,32}$/;
+/** ファイル名、問題の種類の長さの上限と、問題の文の長さの上限。 */
+export const TEST_PLAY_NAME_MAX = 200;
+export const TEST_PLAY_TEXT_MAX = 2000;
+/** テストプレイで付けるコメントの本文の長さの上限（文字）。制作画面で書くコメントの上限（10,000 字）より短い。 */
+export const TEST_PLAY_COMMENT_MAX = 2000;
+/** 一回のテストプレイ（session）で受けるコメントの数の上限。session は送る側が名乗る値なので、これとは別に全体の上限を置く。 */
+export const TEST_PLAY_SESSION_COMMENTS = 30;
+/** 未解決の「テストプレイで追加」のコメントの数の上限（プロジェクト全体。開発サーバーが数える）。 */
+export const TEST_PLAY_OPEN_COMMENTS = 200;
+/** テストプレイへ知らせる未解決のコメントの数の上限（これより多ければ、この数で知らせる）。 */
+export const TEST_PLAY_COUNT_MAX = 9999;
+
+/** テストプレイで付けたコメントのスレッドの id（知らせの id から決まる。同じ知らせからは同じ id）。 */
+export const testPlayThreadId = (id: string): string => `tp-${id}`;
+
+/**
+ * テストプレイの知らせを、決まった形のものだけにする（余計な項目は捨てる。決まった形でなければ null）。
+ * ブラウザの中継（@liminalia/cli の origin-split.ts）と、制作アプリの口（studio-desktop の shared/test-play.ts）が、同じこの関数を通す。
+ * 見るのは形と長さだけ。知っているファイルか、行が範囲の内か、件数の上限は、受けた制作画面（client/model/test-play-comments.ts）と開発サーバーが確かめる。
+ */
+export function testPlayNotice(raw: unknown): TestPlayMessage | null {
+  if (!raw || typeof raw !== "object") return null;
+  const m = raw as Record<string, unknown>;
+  const text = (v: unknown, max: number): v is string => typeof v === "string" && v.length <= max;
+  const id = (v: unknown): v is string => text(v, TEST_PLAY_ID_MAX) && v !== "";
+  const line = (v: unknown, min: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= min && v < 10_000_000;
+  switch (m.type) {
+    case "test-play-start":
+      return id(m.session) ? { type: "test-play-start", session: m.session } : null;
+    case "test-play-open":
+      return id(m.id) && text(m.file, TEST_PLAY_NAME_MAX) && line(m.line, 0) ? { type: "test-play-open", id: m.id, file: m.file, line: m.line } : null;
+    case "test-play-diagnostic": {
+      const d = m.diagnostic as Record<string, unknown> | null | undefined;
+      if (!id(m.session) || !d || typeof d !== "object") return null;
+      if (d.severity !== "error" && d.severity !== "warning" && d.severity !== "info") return null;
+      if (!text(d.code, TEST_PLAY_NAME_MAX) || !text(d.message, TEST_PLAY_TEXT_MAX) || !text(d.file, TEST_PLAY_NAME_MAX) || !line(d.line, 0)) return null;
+      return { type: "test-play-diagnostic", session: m.session, diagnostic: { severity: d.severity, code: d.code, message: d.message, file: d.file, line: d.line } };
+    }
+    case "test-play-comment": {
+      const key = (v: unknown): v is string => typeof v === "string" && TEST_PLAY_COMMENT_ID.test(v);
+      if (!key(m.id) || !key(m.session) || !text(m.file, TEST_PLAY_NAME_MAX) || m.file === "" || !line(m.line, 1)) return null;
+      if (!text(m.body, TEST_PLAY_COMMENT_MAX) || m.body.trim() === "" || typeof m.shot !== "boolean" || typeof m.ai !== "boolean") return null;
+      return { type: "test-play-comment", id: m.id, session: m.session, file: m.file, line: m.line, body: m.body, shot: m.shot, ai: m.ai };
+    }
+    case "test-play-reviews":
+      return id(m.id) ? { type: "test-play-reviews", id: m.id } : null;
+    case "test-play-ack":
+      if (!id(m.id) || (m.ok !== undefined && typeof m.ok !== "boolean")) return null;
+      return { type: "test-play-ack", id: m.id, ...(m.ok === false ? { ok: false } : {}) };
+    case "test-play-comments":
+      return typeof m.count === "number" && Number.isInteger(m.count) && m.count >= 0 && m.count <= TEST_PLAY_COUNT_MAX && typeof m.ai === "boolean" ? { type: "test-play-comments", count: m.count, ai: m.ai } : null;
+    default:
+      return null;
+  }
+}
 
 /** 制作アプリのテストプレイのウィンドウの口（preload が window[TEST_PLAY_GLOBAL] に置く）。 */
 export interface TestPlayDesktopApi {
@@ -119,6 +311,8 @@ export interface TestPlayDesktopApi {
   send(message: TestPlayMessage): Promise<boolean>;
   /** アプリのメニュー（この場所から読み直す・このページをシナリオで開く）を受ける。 */
   onCommand(listener: (command: "reload" | "open") => void): void;
+  /** 制作画面からの返事（受けたことの返事と、未解決のコメントの数）を受ける。前の版のアプリには無い。 */
+  onMessage?(listener: (message: TestPlayMessage) => void): void;
 }
 
 /** 流す口の応答（application/x-ndjson）の一行。口が出したものは event、途中で失敗したら error で終わる。 */
@@ -240,6 +434,10 @@ export interface ProjectInfo {
   pluginErrors?: { spec: string; message: string }[];
   /** 制限付きで開いたので、プラグインを読まずに開いた（@liminalia/project の trust.ts）。無ければ送らない。 */
   restricted?: true;
+  /** 機能の構成（minimal は基本機能のみ、専門機能はプラグインで有効化）。 */
+  featureProfile?: "minimal" | "full";
+  /** 導入済みプラグイン（liminalia.enables）が有効化している機能トークン一覧。 */
+  enabledFeatures?: string[];
 }
 
 /**
@@ -399,14 +597,18 @@ export interface CheckedDiagnostic extends Diagnostic {
 }
 
 // ---- POST /coverage ----
-// 本文は省略できる。{ runs: N } でファイルごとに流す回数を変える（既定 4）。
+// 本文は省略できる。{ runs: N } で、はじめからと各ファイルの試行上限を変える（既定 8）。
 
 /** 画面なしで流して確かめた結果（実行した確認）。 */
 export interface CoverageResult {
   at: string;
-  files: { file: string; lines: number; reached: number; unreached: number[] }[];
-  /** 実行時に出た診断（実行した確認として、検査とは分けて出す）。 */
+  /** 作品の開始地点から実行した結果。 */
+  files: CoverageFileResult[];
   diagnostics: Diagnostic[];
+  /** 作品の開始地点から流した試行。以前のファイル別検査の結果には無い。 */
+  route?: { entry: string; runs: number; complete: boolean };
+  /** 各ファイルを初期状態から単独で流した補助検査。 */
+  fileCheck?: { files: CoverageFileResult[]; diagnostics: Diagnostic[]; incompleteFiles: number };
   /** 実行したときのファイルの hash（実行後にシナリオが変わったかを画面が見る）。 */
   hashes?: Record<string, string>;
   /** 実行したエンジンの版（無ければ、版を覚える前の制作画面が実行したもの）。 */
@@ -415,23 +617,37 @@ export interface CoverageResult {
   inputs?: string;
   /**
    * GET /coverage が付ける、今の結果として使えないわけ。"engine" はエンジンの版が違う（か分からない）、"settings" は実行後に
-   * 設定（inputs のもの）が変わった。画面は古い結果として出す（全ルートテストは重いので、自動では流し直さない）。
+   * 設定（inputs のもの）が変わった。"scope" は以前のファイル別検査。画面は古い結果として出す。
    */
-  outdated?: "engine" | "settings";
+  outdated?: "engine" | "settings" | "scope";
+}
+
+export interface CoverageFileResult {
+  file: string;
+  lines: number;
+  reached: number;
+  unreached: number[];
 }
 
 /**
  * POST /coverage/stream が一行ずつ流すもの（StreamLine の event）。一回流し終えるたびに progress、終わったら done。
  * 結果は .liminalia/coverage.json に覚え、GET /coverage で読める（無ければ null。エンジンの版か設定が変わっていれば outdated を付ける）。
  */
-export type CoverageEvent = { kind: "progress"; done: number; total: number; file: string } | { kind: "done"; result: CoverageResult };
+export interface CoverageProgress {
+  phase: "route" | "files";
+  done: number;
+  total: number;
+  file: string;
+}
+
+export type CoverageEvent = ({ kind: "progress" } & CoverageProgress) | { kind: "done"; result: CoverageResult };
 
 // ---- GET /map （地図） ----
 
 /** 台本から作る分岐の俯瞰（@liminalia/lang の buildStoryMap）。 */
 export type { MapEdge, MapNode, StoryMap } from "@liminalia/lang";
 
-export { afterGame, lineAssigned, lineChoices, lineSave, type AfterState, type LineState, type Origin, type RouteStep, type StageMarks, type StageTrack, type Sweep, type SweepReach } from "./protocol/sweep.ts";
+export { afterGame, afterSave, lineAssigned, lineChoices, lineSave, type AfterState, type LineState, type Origin, type RouteStep, type StageMarks, type StageTrack, type Sweep, type SweepReach } from "./protocol/sweep.ts";
 
 // ---- POST /import （取り込み直す） ----
 
@@ -467,7 +683,7 @@ export type DataWriteResult = { ok: true; name: string; hash: string } | { ok: f
  * 制作画面のデータのうち、プロジェクトと一緒に共有するもの（.liminalia/shared.json。Git に入れ、共同作者とスマホ版に届ける）。
  * ほかはその人の手元だけのもの（.liminalia/studio.json。Git に入れない）。
  */
-export const STUDIO_SHARED_KEYS = ["sceneMarks", "castNotes", "faces", "heads", "mapPositions"] as const;
+export const STUDIO_SHARED_KEYS = ["sceneMarks", "castNotes", "faces", "heads", "mapPositions", "aiInstructions", "aiReferences", "aiReferencesOff", "aiRecipes"] as const;
 
 /**
  * 制作画面だけが使う、作品ごとのデータ（共有するもの STUDIO_SHARED_KEYS は .liminalia/shared.json、ほかは .liminalia/studio.json）。
@@ -488,6 +704,61 @@ export interface StudioState {
   favorites?: StudioFavorite[];
   /** シナリオのファイル → ブックマークを付けた行（行番号と、その行の中身とハッシュ。中身は一覧に出し、ハッシュで行を探し直す）。 */
   bookmarks?: Record<string, StudioBookmark[]>;
+  /**
+   * 「AI を使う」を切にした印（切のときだけ書く。無ければ入）。その人の手元だけで、共同作者には届かない（STUDIO_SHARED_KEYS に入れない）。
+   * 切にすると、「AI」のタブ、右の欄の AI、「AI に相談」の入口、通知を出さない（client/model/agent-mode.ts）。
+   */
+  ai?: { enabled: false };
+  /**
+   * プロジェクトの指示（AI への前置き。相談にはいつも添え、依頼には手元で aiInstructionsInTasks を入にしたときだけ添える。共同作者と共有する。長さは AI_INSTRUCTIONS_MAX まで）。
+   * 公式プラグイン「AI 相談」の設定にはなかったもの。
+   */
+  aiInstructions?: string;
+  /**
+   * 正本の資料（プロジェクトからのパス。ファイルかフォルダ。相談の文脈に添える）。共同作者と共有する。
+   * 無ければ資料を添えない。空の並びは、移行や設定で「資料なし」と決めたしるし（無いのと同じ扱い）。
+   * 隠しフォルダ、プロジェクトの外、絶対パスは書けない（AI_REFERENCES_MAX 件まで）。
+   */
+  aiReferences?: string[];
+  /**
+   * 相談で最後に使ったエージェントと、選んだ項目（項目の id → 値。AgentOption）。手元だけで、共同作者には届かない（STUDIO_SHARED_KEYS に入れない）。
+   * 次に相談を始めるときの初期値と、公式プラグイン「AI 相談」の設定の移し先。
+   */
+  aiConsult?: { agent: string; options?: Record<string, string> };
+  /**
+   * 正本の資料のうち、いまは AI に渡さないもの（aiReferences に残したまま、チェックを外した資料。プロジェクトからのパス）。共同作者と共有する。
+   * aiReferences にないパスは、読むときに外す。
+   */
+  aiReferencesOff?: string[];
+  /** 保存した依頼（頼むこと、種類、対象、承認、エージェントを名前をつけて覚えたもの。入力欄から呼び出す）。共同作者と共有する。 */
+  aiRecipes?: AiRecipe[];
+  /**
+   * プロジェクトの指示を、依頼（作業コピーで書かせる）の前置きにも添える印（真のときだけ書く。無ければ添えない）。手元だけで、共同作者には届かない
+   * （共同作者が Git で届けた文を、書き込みやコマンドの実行ができるエージェントへ、作者の知らないまま渡さないため）。
+   * 相談の前置きには、いつも添える。
+   */
+  aiInstructionsInTasks?: true;
+  /** エージェントごとの承認の規則（origin が agent）。手元だけ（他人の機械のコマンドの許可にならないよう、共有しない）。AI_RULES_MAX 件まで。 */
+  aiApprovalRules?: ApprovalRule[];
+  /**
+   * エージェントごとの、頼むときの初めの選び（エージェントの id → 設定）。手元だけ。pick は「頼むときに最初から選ぶ」、
+   * options は選んだ項目（項目の id → 値。モデル、深さ、承認など）。何も決めていないエージェントは持たない。
+   */
+  aiAgents?: Record<string, AiAgentPref>;
+  /** 頼むときの承認の段階の既定（"ask" は毎回尋ねる、"all" はすべて任せる。無ければ編集は任せる）。エージェントごとの選びが無いときに使う。手元だけ。 */
+  aiApprovalDefault?: "ask" | "all";
+  /** 知らせを切ったもの（切ったときだけ false を書く。無ければ知らせる）。手元だけ。 */
+  aiNotify?: { approval?: false; done?: false; failed?: false };
+  /**
+   * コメントからの依頼（依頼の id → 対象にしたコメント）。依頼の記録は手元のものなので、手元だけに置く（reviews/ には書かない）。
+   * resolve は「反映したらコメントを解決」、resolved は、反映してコメントを解決し終えたしるし。
+   */
+  aiCommentAsks?: Record<string, AiCommentAsk>;
+  /**
+   * 素材、キャラクター、画面パーツを対象にした依頼（依頼の id → 対象の名前）。会話の見出しと依頼の一覧の、対象のタグに出す。
+   * これらはシナリオの行ではないので、依頼の記録の対象（ファイルと行）には入らない。依頼の記録は手元のものなので、手元だけに置く。
+   */
+  aiThingAsks?: Record<string, AiThingAsk>;
   /** 文字数の目標（台詞・地の文・選択肢の字数の合計）。 */
   textGoal?: number;
   /** 日付（YYYY-MM-DD）→ [その日に最初に数えた字数, 最後に数えた字数]（日ごとの進み。client/model/text-progress.ts）。 */
@@ -503,6 +774,11 @@ export interface StudioState {
    * フローチャートのカード、シーン一覧の点、絞り込み、⌘K に使う。ゲームには入れない。
    */
   sceneMarks?: Record<string, SceneMark>;
+  /**
+   * 定期実行（予定、実行するもの、知らせ方。チェックの画面の「定期実行」）。手元だけで、共同作者には届かない（STUDIO_SHARED_KEYS に入れない）。
+   * 実行の結果と無視した指摘は、開発サーバーが書く .liminalia/routine-runs.json にある（画面の全体を書き直す更新とぶつからないよう、ここには入れない）。
+   */
+  aiRoutines?: AiRoutine[];
 }
 
 /** シーンの状態（下書き、要確認、確認済み）。 */
@@ -521,6 +797,80 @@ export interface SceneMark {
 
 /** キャラクターの覚え書きの長さの上限（文字）。 */
 export const CAST_NOTE_MAX = 20_000;
+
+/** プロジェクトの指示（AI への前置き）の長さの上限（文字）。 */
+export const AI_INSTRUCTIONS_MAX = 8000;
+/** 正本の資料の数の上限と、一つのパスの長さの上限（文字）。 */
+export const AI_REFERENCES_MAX = 50;
+export const AI_REFERENCE_MAX = 200;
+
+/** 保存した依頼の数、名前と本文の長さ、一つの依頼に付けるエージェントの数の上限。 */
+export const AI_RECIPES_MAX = 50;
+export const AI_RECIPE_NAME_MAX = 60;
+export const AI_RECIPE_PROMPT_MAX = 4000;
+export const AI_RECIPE_AGENTS_MAX = 6;
+/** エージェントごとの承認の規則の数と、エージェントごとの初めの選びの数の上限。 */
+export const AI_RULES_MAX = 50;
+export const AI_AGENT_PREFS_MAX = 20;
+/** 一つのエージェントの、最初の設定のほかの、別の設定の数の上限。 */
+export const AI_AGENT_VARIANTS_MAX = 5;
+
+/**
+ * 正本の資料（プロジェクトからのパス）の、種類と大きさ（設定の「資料と指示」の表）。
+ * フォルダは中のファイルの数と合計の大きさ。プロジェクトの外を指すものと、無いものは missing。
+ */
+export interface ReferenceInfo {
+  path: string;
+  kind: "file" | "dir" | "missing";
+  /** ファイルの大きさ（バイト）。フォルダは、数えたファイルの合計。 */
+  size: number;
+  /** フォルダの中で数えたファイルの数。 */
+  count?: number;
+  /** 数えきれずに打ち切った。 */
+  more?: true;
+}
+
+/** コメントからの依頼の一つ（aiCommentAsks の値）。ids は、対象にしたコメント（reviews/ のスレッド）の id。 */
+export interface AiCommentAsk {
+  ids: string[];
+  resolve?: true;
+  resolved?: true;
+}
+
+/** 素材、キャラクター、画面パーツを対象にした依頼の、対象の名前（aiThingAsks の値）。 */
+export interface AiThingAsk {
+  kind: "asset" | "character" | "part";
+  /** タグの文（素材の名前、キャラクターの名前、画面とパーツの名前）。 */
+  label: string;
+  /** キャラクター ID（タグに顔を出す。キャラクターのときだけ）。 */
+  face?: string;
+  /** 素材の画像の場所（"種類/パス"。タグに見本を出す。画像の素材のときだけ）。 */
+  image?: string;
+}
+
+/** 保存した依頼（aiRecipes の一つ）。 */
+export interface AiRecipe {
+  /** 英数字、_、- の 64 字まで。 */
+  id: string;
+  name: string;
+  /** 頼むこと（入力欄に入れる文）。 */
+  prompt: string;
+  kind: "consult" | "task";
+  /** 対象の決め方（選んだ行、カーソルのあるシーン、プロジェクト全体）。 */
+  target: "selection" | "scene" | "project";
+  /** 承認の設定（"" は既定、ask は毎回尋ねる、all はすべて任せる）。依頼のときだけ。 */
+  approval?: "" | "ask" | "all";
+  /** 頼むエージェントと、選んだ項目（無ければ、いま選んでいるもの）。 */
+  agents?: { id: string; options?: Record<string, string> }[];
+}
+
+/** エージェントごとの、頼むときの初めの選び（aiAgents の一つ）。 */
+export interface AiAgentPref {
+  pick?: true;
+  options?: Record<string, string>;
+  /** 最初の設定（options）のほかに、同じエージェントで並べて比べる別の設定（5 つまで。設定の数だけ案ができる）。 */
+  variants?: Record<string, string>[];
+}
 
 /** あふれを計る本文のページ（文字の出し方の部品。実行器の NvlPart と同じ形）。 */
 export interface MeasurePage {
@@ -608,8 +958,8 @@ export interface SampleAssetsResult {
 /** 素材のフォルダの中身。files は相対パス（"/" 区切り、名前順）、dirs は中のフォルダ（空のものも）。 */
 export interface AssetFolderListing {
   kind: string;
-  /** width・height は画像の大きさ（ファイルの頭から読めたときだけ）。 */
-  files: { path: string; bytes: number; width?: number; height?: number }[];
+  /** width・height は画像の大きさ（ファイルの頭から読めたときだけ）。mtime は更新時刻（ミリ秒の整数部。サムネイルのキャッシュに使う）。 */
+  files: { path: string; bytes: number; mtime?: number; width?: number; height?: number }[];
   dirs: string[];
 }
 
@@ -641,6 +991,30 @@ export interface AssetRenameResult {
   /** 書き換えた liminalia.json の場所（ui・extra・items の素材の参照）。 */
   config?: string[];
   /** 書き換えた作品の CSS（作品のフォルダからのパス。url() と @import）。 */
+  css?: string[];
+  /** ⌘Z で戻すための控え（POST /undo/apply）。 */
+  undo?: string;
+}
+
+/** 素材を差し替えた結果（POST /assets/replace。圧縮後の保存で名前や拡張子が変わったときの参照書き換え結果も含む）。 */
+export interface AssetReplaceResult {
+  kind: string;
+  from: string;
+  to: string;
+  bytes: number;
+  width?: number;
+  height?: number;
+  /** 参照を書き換えた台本のファイル。 */
+  files: string[];
+  /** キャストを書き換えたか。 */
+  cast: boolean;
+  /** 書き換えられなかった参照。 */
+  left: AssetUse[];
+  /** 書き換えた liminalia.json の場所。 */
+  config?: string[];
+  /** 参照を書き換えた作品のデータ。 */
+  data?: string[];
+  /** 書き換えた作品の CSS。 */
   css?: string[];
   /** ⌘Z で戻すための控え（POST /undo/apply）。 */
   undo?: string;
@@ -899,31 +1273,45 @@ export interface PluginList {
 /** 新しく作るプラグインの入口（命令は必ず作る）。 */
 export type PluginPart = "commands" | "web" | "studio";
 
-// ---- 公式のプラグイン（GET /plugins/catalog・POST /plugins/install。アプリに同梱した一覧から入れる） ----
+// ---- 公式のプラグイン（GET /plugins/catalog・POST /plugins/install。公開カタログから入れる） ----
 
 /**
- * 公式のプラグインの一覧の一つ（同梱の catalog.json と、作品に入れてあるかどうか）。
+ * 公式のプラグインの一覧の一つ（公開カタログ と、作品に入れてあるかどうか）。
  * 入れると作品の plugins/<id> に写し、liminalia.json の plugins に ./plugins/<id> を足す（起動し直すと効く）。
  */
+/** 公式プラグインの分類（検索・絞り込みに使う）。 */
+export type PluginCategory = "effects" | "gameplay" | "studio" | "import" | "publishing" | "ai" | "motion";
+
+/** 公式プラグインの適用範囲。project は書き出すゲームにも入る作品向け、tool は制作環境（Studio・CLI）向け。 */
+export type PluginScope = "project" | "tool";
+
 export interface CatalogPluginInfo {
   id: string;
   name: string;
   nameEn: string;
   description: string;
   descriptionEn: string;
-  /** 同梱の版。 */
+  /** 公開版。 */
   version: string;
-  /** 持っている入口（commands・web・import・studio・studio-server）。 */
+  /** 持っている入口（commands・web・import・studio・studio-server・cli・build）。 */
   entries: string[];
+  /** 用途の分類（省略時は未分類）。 */
+  category?: PluginCategory;
+  /** 適用範囲（project: 作品向け / tool: 制作ツール）。 */
+  scope?: PluginScope;
+  /** 検索用のキーワード。 */
+  tags?: string[];
+  /** 提供するコマンド名（@command や lim command など）。 */
+  commands?: string[];
   /** 作品の plugins/<id> に入れてある版（入れていなければ null）。 */
   installed: string | null;
   /** liminalia.json の plugins に ./plugins/<id> があるか。 */
   added: boolean;
-  /** 入れてある版より同梱の版が新しい。 */
+  /** 入れてある版より公開版が新しい。 */
   update: boolean;
-  /** 入れられないわけ（同梱のフォルダが無い、plugins/<id> に別のプラグインがある など）。 */
+  /** 入れられないわけ（エンジンの更新が必要、plugins/<id> に別のプラグインがある など）。 */
   error?: string;
-  /** このアプリに同梱していない（開発用の取り出しなどで、同梱のフォルダが無い）。画面では誤りではなく「含まれていない」と出す。 */
+  /** この環境ではインストールできない。 */
   unavailable?: true;
 }
 
@@ -1046,10 +1434,37 @@ export interface ReviewThread {
   hash: string;
   /** 範囲（二行以上）に付けたときの最後の行。行と中身とハッシュは line・text・hash と同じ決まり。 */
   end?: { line: number; text: string; hash: string };
+  /** プレビューで付けたコメントの、画面の上の場所と指した要素（シナリオの行に付けたコメントには無い。前の版のファイルにも無い）。 */
+  stage?: ReviewStageMark;
+  /**
+   * 出どころ。test-play は、テストプレイのウィンドウで付けたコメント（本文は、ゲームのオリジンから知らせとして届いたもの。作品のスクリプトも
+   * 同じ形の知らせを送れるので、コメントの画面と AI の入力欄の対象の一覧に「テストプレイで追加」と出す）。制作画面で付けたコメントには無い。
+   */
+  via?: "test-play";
   resolved: boolean;
   resolvedBy?: string;
   resolvedAt?: string;
   comments: ReviewComment[];
+}
+
+/** プレビューでドラッグ選択した矩形範囲（画面の中の割合 0 から 1）。 */
+export interface ReviewStageBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * プレビューで付けたコメントの場所。x と y は、プレビューの画面の中の割合（0 から 1。左上が 0）。
+ * box はドラッグで囲んだ範囲（ピンだけのときは無い）。
+ * element は、その場所にあった要素の種類（メッセージウィンドウ、名前欄、顔、背景、立ち絵、選択肢、メニュー、画像、UI パーツ）と名前。
+ */
+export interface ReviewStageMark {
+  x: number;
+  y: number;
+  box?: ReviewStageBox;
+  element?: { kind: PickDetailKind; name?: string };
 }
 
 export interface ReviewComment {
@@ -1062,7 +1477,7 @@ export interface ReviewComment {
   /** 書き直した時刻（ISO 8601。書き直していなければ無い）。 */
   edited?: string;
   /** テスト版の指摘から取り込んだもの（build は指摘したテスト版のバージョンとエディション）。 */
-  feedback?: { build?: string };
+  feedback?: { build?: string; recording?: true };
   /** 付いているスクリーンショット（reviews/ からの相対パス。GET /reviews/shot?path= で読む）。 */
   image?: string;
 }
@@ -1084,7 +1499,21 @@ export interface ReviewList {
 /** POST /reviews の頼み。返すのは ReviewList。 */
 export type ReviewAction =
   /** end は範囲（二行以上）に付けるときの最後の行と、その中身。 */
-  | { kind: "create"; file: string; line: number; text: string; body: string; end?: { line: number; text: string } }
+  | {
+      kind: "create";
+      file: string;
+      line: number;
+      text: string;
+      body: string;
+      end?: { line: number; text: string };
+      /** プレビューで付けたときの、画面の上の場所と要素。 */
+      stage?: ReviewStageMark;
+      /**
+       * テストプレイのウィンドウで付けたコメントの、知らせの id（TEST_PLAY_COMMENT_ID の形）。スレッドの id はここから決まり（testPlayThreadId）、
+       * 同じ id のスレッドが既にあれば書かずに 409 を返す（制作画面のタブが二つ、スマホがつながっていても、一度だけ書く）。出どころの印（via）が付く。
+       */
+      testPlay?: string;
+    }
   | { kind: "reply"; id: string; body: string }
   | { kind: "resolve"; id: string; resolved: boolean }
   /** コメントを消す（スレッドのコメントが無くなればスレッドごと）。 */
@@ -1093,6 +1522,12 @@ export type ReviewAction =
   | { kind: "edit"; id: string; comment: string; body: string }
   /** 行が書き換えられたときに、今の行へ付け直す（範囲なら end も）。 */
   | { kind: "anchor"; id: string; line: number; text: string; end?: { line: number; text: string } };
+
+// ---- AI に任せる（STUDIO_API/agents/…。制作画面のサーバーの server/agents.ts） ----
+
+/** 仕事の記録（@liminalia/agents が取りまとめる。形は ./agent-types.ts）。 */
+export type AgentTaskView = import("./agent-types.ts").TaskRecord;
+export type AgentCatalogView = (import("./agent-types.ts").AgentDefinition & { found: string | null })[];
 
 // ---- 開発サーバーからの知らせ（STUDIO_EVENT） ----
 
@@ -1111,7 +1546,7 @@ export type StudioEvent =
   /** liminalia.json（変数の初期値のほか）、訳のファイル、ボイスの番号の固定が変わった。検査を取り直す。 */
   | { type: "config-changed" }
   /** 素材のフォルダにファイルが増えた・減った。 */
-  | { type: "assets-changed" }
+  | { type: "assets-changed"; paths?: string[] }
   /**
    * 検査が読む作品の画面のファイル（作品の CSS と @import の先、url() の指すもの、画面のテンプレートと画面の JS）が変わった
    * （外の書き込みも、制作画面の欄の保存も）。検査とゲームの画面のタブを取り直す。
@@ -1122,20 +1557,38 @@ export type StudioEvent =
   /** レビューのコメント（reviews/）が変わった（画面自身の書き込みも、git で取り込んだものも）。 */
   | { type: "reviews-changed" }
   /** 制作画面の共有するデータ（.liminalia/shared.json）が変わった（git で取り込んだ共同作者の変更も）。 */
-  | { type: "studio-state-changed" };
+  | { type: "studio-state-changed" }
+  /** AI に任せた仕事が進んだ（@liminalia/agents の TaskRecord。画面は id で差し替える）。 */
+  | { type: "agent-task"; task: AgentTaskView };
 
 // ---- プレイヤー（舞台の iframe）との受け渡し（postMessage） ----
+
+/** プレビュー内だけで使う、編集中の台本。 */
+export interface StageDraft { file: string; text: string }
+export interface StageSequence { file: string; through: number; hold: number }
+
+/**
+ * 画面 → プレイヤー（`/?play=1` で、制作画面の中に並べたもの。案の比較）。並べた枠を同じ操作で進める。
+ * 受けるのは制作画面のオリジンの親の画面からだけ。
+ */
+export type PlayMessage =
+  /**
+   * 一回進める。本文を待っていれば次へ送る。選択肢が出ているときは、choose と同じ文の選択肢（なければ、文を含むもの）を選び、
+   * 当てはまるものがなければ選ばない（書き手が選ぶ）。
+   */
+  { type: "liminalia:play-step"; choose?: string };
 
 /** 画面 → プレイヤー（`/?studio=1` で開いたもの）。 */
 export type StageMessage =
   /** この状態から始めて、そのページを出して止まる（クリック待ち）。 */
-  | { type: "liminalia:stage-show"; save: SaveData }
+  | { type: "liminalia:stage-show"; save: SaveData; draft?: StageDraft; sequence?: StageSequence; /** 元の台本の版（同じ版ならプレビュー側の台本キャッシュを使える）。 */ source?: string }
   /**
    * 本文を出さずに、この舞台の様子の画面だけを組み立てる（命令の行を実行した直後）。プレイヤーは実行器を進めず、
    * 今のプレイを止めてから、描画側の組み立て直し（ロードと同じ restore と、プラグインの restorers）だけで出す。メッセージ枠の本文は空。
    */
-  | { type: "liminalia:stage-still"; stage: StageState; next?: SaveData }
+  | { type: "liminalia:stage-still"; stage: StageState; next?: SaveData; draft?: StageDraft }
   | { type: "liminalia:stage-cast"; cast: Cast }
+  | { type: "liminalia:stage-images"; paths?: string[] }
   /**
    * 舞台を止める。今の画面のまま、音（BGM・効果音・動画）と動いている演出（アニメーション・文字送り・オート・待ち）を止め、
    * 舞台への入力も受けない。止めている間、画面は stage-show・stage-still を送らない。
@@ -1158,7 +1611,22 @@ export type StageMessage =
    * プレビューで動いている実行器の変数（game.・temp.・system.）の値を変える。ファイルや初期値には書かない。止めている間（ブレークポイント・一時停止）も効き、
    * 続けるとその値で進む。stage-show・stage-still で組み立て直すと元に戻る。stage-var-set を返す。
    */
-  | { type: "liminalia:stage-set-var"; path: string; value: Value };
+  | { type: "liminalia:stage-set-var"; path: string; value: Value }
+  /** 別ウィンドウの舞台の中身をこの大きさにする（ウィンドウが自分で resizeTo する）。 */
+  | { type: "liminalia:stage-resize"; width: number; height: number }
+  /** 別ウィンドウのプレビューへ、コメント機能の状態（今の行・ピン一覧・未解決の数・AI を使うか・要素ラベル）を送る。 */
+  | {
+      type: "liminalia:stage-comment-state";
+      open: number;
+      ai: boolean;
+      line: { file: string; line: number } | null;
+      pins: { id: string; n: number; x: number; y: number; box?: ReviewStageBox }[];
+      labels?: Partial<Record<PickDetailKind, string>>;
+    }
+  /** 制作画面の「コメント」ボタンから、別ウィンドウのコメントモードを切り替える。 */
+  | { type: "liminalia:stage-comment-mode"; active: boolean }
+  /** 別ウィンドウから送られたコメントの保存結果。 */
+  | { type: "liminalia:stage-comment-ack"; id: string; ok: boolean; error?: string };
 
 /**
  * プレイヤー → 画面。stage-shown の at は出し始めたページ（選択肢ならその選択肢）の位置。
@@ -1183,7 +1651,11 @@ export type StageReply =
   /** ブレークポイントの行の命令の前で止めた（舞台は止まっている。stage-resume で続ける）。played はその時点の状態。 */
   | { type: "liminalia:stage-break"; at: { file: string; line: number }; played: StagePlayed | null }
   /** stage-set-var の返事。at はプレビューが今出している行、played はその時点の状態。入れられなかったら error（実行器が無い・パスが誤り）。 */
-  | { type: "liminalia:stage-var-set"; path: string; value: Value; at: { file: string; line: number } | null; played: StagePlayed | null; error?: string };
+  | { type: "liminalia:stage-var-set"; path: string; value: Value; at: { file: string; line: number } | null; played: StagePlayed | null; error?: string }
+  /** 別ウィンドウのプレビュー内で書いたコメントを制作画面へ送る（保存・撮影・AI への引き継ぎは制作画面が行う）。 */
+  | { type: "liminalia:stage-comment-submit"; id: string; body: string; shot: boolean; ai: boolean; stage: ReviewStageMark }
+  /** 別ウィンドウ内でコメントモードを切り替えた。 */
+  | { type: "liminalia:stage-comment-mode"; active: boolean };
 
 /**
  * 舞台で遊んで着いたページ（か選択肢）の時点の状態。変数の出どころと選んだ選択肢は、頼まれたページ（最後の stage-show）から先の分だけを持つ
@@ -1285,6 +1757,7 @@ export interface ScreenPartInfo {
  * 撮影の道具は、同じものを window.__liminaliaScreenPreview と html の data-lm-screen-preview（ready か failed）で読める。
  */
 export interface ScreenPreviewReport {
+  layout?: ScreenLayoutIssue[];
   type: "liminalia:screen-preview";
   /** 画面の id（ScreenInfo の id）。 */
   screen: string;
@@ -1295,6 +1768,8 @@ export interface ScreenPreviewReport {
   replaced: Record<string, string>;
   /** 開けなかった理由と、ページで出た例外。 */
   problems: string[];
+  /** 見本のページごとに変わる印（開き直したかを制作画面が見分ける）。 */
+  page?: string;
 }
 
 /**
@@ -1501,6 +1976,8 @@ export interface ProfileReport {
  * 書いた .md のパスつき。英語の表示から計ったときは profile.md・profile.json）。
  * 画面が要求を切ると（やめる）、計測を止めてブラウザを閉じる（何も書かない）。
  */
+export type ScreenLayoutIssue = { kind: "outside" | "clipped"; label: string } | { kind: "overlap"; label: string; other: string };
+
 /** 見た目の確かめ（POST /regress。lim regress と同じ置き場 .liminalia/regress）の結果。ratio は違う画素の割合（0〜1）。 */
 export interface RegressResult {
   /** 撮ったシーンの数。 */
@@ -1510,6 +1987,7 @@ export interface RegressResult {
   /** 基準が無かったので基準にしたシーン。 */
   added: string[];
   failed: { scene: string; error: string }[];
+  layout?: { scene: string; issues: ScreenLayoutIssue[] }[];
   /** 今の見た目を基準にした（比べていない）。 */
   updated: boolean;
 }

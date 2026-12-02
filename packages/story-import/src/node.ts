@@ -9,7 +9,8 @@ import type { EndMode } from "./ir.ts";
 import { importInk } from "./ink.ts";
 import { importRenpy, renpyLanguageCode, type RenpyResult, type RenpyTranslation } from "./renpy.ts";
 import { importTwine } from "./twine.ts";
-import { recheck, storyReport } from "./report.ts";
+import { englishStory } from "./ir.ts";
+import { recheck, storyReport, type StoryCheck } from "./report.ts";
 import { limFileName, type StoryImportResult } from "./session.ts";
 import { importYarn } from "./yarn.ts";
 
@@ -40,6 +41,8 @@ export interface StoryProjectResult {
   assets: AssetCopyResult | null;
   /** Ren'Py の translate から作った訳のファイル（言語、ファイル、訳を入れた項目の数、項目の数）。 */
   translations: { language: string; file: string; filled: number; total: number }[];
+  /** 読み直しの構文エラーと命令の検査エラー。 */
+  check: StoryCheck;
   /** 未対応・手作業・構文エラー・検査エラーが 0 か。 */
   ok: boolean;
 }
@@ -189,7 +192,146 @@ export function importStoryProject(dir: string, kind: StoryKind, inputs: readonl
   const reportPath = join(project.paths.scenario, "..", `${kind}-import-report.md`);
   writeFileSync(reportPath, report);
   const ok = result.totals.generic === 0 && result.totals.manual === 0 && check.syntaxErrors.length === 0 && check.checkErrors.length === 0 && refused.length === 0;
-  return { result, report, reportPath, written, refused, assets, translations, ok };
+  return { result, report, reportPath, written, refused, assets, translations, check, ok };
+}
+
+// ---- Ren'Py の作品 ----
+
+/** Ren'Py の作品（lim new --from-renpy と、制作アプリの「Ren'Py のプロジェクトから」）。 */
+export interface RenpyGameInfo {
+  /** 作品のフォルダ（game/ のあるところ）。 */
+  root: string;
+  /** game/ のフォルダ。 */
+  game: string;
+  /** define config.name の題名（無ければ作品のフォルダの名前）。 */
+  title: string;
+  /** gui.init(幅, 高さ) の画面の大きさ（無ければ null）。 */
+  screen: { width: number; height: number } | null;
+  /** 台本にひらがなとカタカナが一つも無い（英語の作品）。 */
+  english: boolean;
+}
+
+/** game/ の下の .rpy（tl/ の訳と、. で始まるフォルダは除く）。game/ からのパス。 */
+function renpyScripts(game: string): string[] {
+  let all: string[];
+  try {
+    all = readdirSync(game, { recursive: true, encoding: "utf8" }) as string[];
+  } catch {
+    // 読めないフォルダは .rpy が無いものとする（Ren'Py の作品ではない）
+    return [];
+  }
+  return all
+    .map((p) => p.split(sep).join("/"))
+    .filter((p) => p.endsWith(".rpy") && !p.split("/").some((part) => part.startsWith(".")) && !/^tl\//.test(p))
+    .sort();
+}
+
+/**
+ * Ren'Py の作品か（game/ に .rpy がある）。作品のフォルダのほか、その game/ を選んでもよい。
+ * 題名は config.name（_("…") でも "…" でも）、画面の大きさは gui.init(幅, 高さ)（無ければ config.screen_width と config.screen_height）から読む。
+ */
+export function renpyGame(picked: string): RenpyGameInfo | null {
+  const dir = resolve(picked);
+  const candidates = [dir, ...(basename(dir) === "game" ? [dirname(dir)] : [])];
+  for (const root of candidates) {
+    const game = join(root, "game");
+    if (!existsSync(game) || !statSync(game).isDirectory()) continue;
+    const scripts = renpyScripts(game);
+    if (scripts.length === 0) continue;
+    const texts = scripts.map((f) => readFileSync(join(game, f), "utf8"));
+    let title: string | null = null;
+    let screen: RenpyGameInfo["screen"] = null;
+    for (const t of texts) {
+      // define config.name = _("…") のほか、init python: の中の config.name = "…" も
+      title ??= /^\s*(?:define\s+)?config\.name\s*=\s*(?:_\(\s*)?(["'])(.*?)\1/m.exec(t)?.[2]?.trim() || null;
+      const m = /\bgui\.init\(\s*(\d+)\s*,\s*(\d+)\s*\)/.exec(t) ?? /config\.screen_width\s*=\s*(\d+)[\s\S]*?config\.screen_height\s*=\s*(\d+)/.exec(t);
+      if (!screen && m) {
+        const [width, height] = [Number(m[1]), Number(m[2])];
+        if (width >= 320 && height >= 320 && width <= 7680 && height <= 7680) screen = { width, height };
+      }
+    }
+    return { root, game, title: title ?? basename(root), screen, english: englishStory(...texts) };
+  }
+  return null;
+}
+
+// ---- Ink、Yarn Spinner、Twine の作品 ----
+
+/** Ink、Yarn Spinner、Twine の作品（lim new --from-ink / --from-yarn / --from-twine と、制作アプリの「ほかの制作ツールのプロジェクトから」）。 */
+export interface StorySourceInfo {
+  /** 選んだファイルかフォルダ。 */
+  root: string;
+  /** importStoryProject に渡すもの（Ink は始まりのファイル。Yarn Spinner と Twine は見つけたファイル）。 */
+  inputs: string[];
+  /** 題名（Twine は StoryTitle、Ink は先頭の # title: タグ。無ければファイルかフォルダの名前）。 */
+  title: string;
+  /** 台本にひらがなとカタカナが一つも無い（英語の作品）。 */
+  english: boolean;
+}
+
+/** 探さないフォルダ（Unity などの作品のフォルダを選んだときに、生成物の中まで探さない）。 */
+const SKIP_DIRS = new Set(["node_modules", "Library", "Temp", "Logs", "obj", "Build", "Builds"]);
+
+/** フォルダの中の ext のファイル（. で始まるものと SKIP_DIRS は除く）。絶対パス。 */
+function findFiles(dir: string, ext: readonly string[]): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    let names: string[];
+    try {
+      names = readdirSync(d).sort();
+    } catch {
+      // 読めないフォルダは飛ばす
+      return;
+    }
+    for (const name of names) {
+      if (name.startsWith(".") || SKIP_DIRS.has(name)) continue;
+      const p = join(d, name);
+      let st;
+      try {
+        st = statSync(p);
+      } catch {
+        // 消えたファイルやリンク切れは飛ばす
+        continue;
+      }
+      if (st.isDirectory()) walk(p);
+      else if (ext.some((e) => name.toLowerCase().endsWith(e))) out.push(p);
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+const STEM = (p: string) => basename(p).replace(/\.[^.]+$/, "");
+
+/**
+ * Ink、Yarn Spinner、Twine の作品か。ファイルを選べばそのファイル、フォルダを選べば中のファイル（Ink は INCLUDE されていない始まりのファイル）を使う。
+ * その形式のファイルが無ければ null。
+ */
+export function storySource(kind: Exclude<StoryKind, "renpy">, picked: string): StorySourceInfo | null {
+  const root = resolve(picked);
+  if (!existsSync(root)) return null;
+  const ext = kind === "ink" ? [".ink"] : SOURCE_EXTENSIONS[kind];
+  const isDir = statSync(root).isDirectory();
+  const files = isDir ? findFiles(root, ext) : ext.some((e) => root.toLowerCase().endsWith(e)) ? [root] : [];
+  if (files.length === 0) return null;
+  const texts = new Map(files.map((f) => [f, readFileSync(f, "utf8")] as const));
+  // Yarn Spinner と Twine は見つけたファイル（フォルダを渡すと生成物のフォルダの中まで読むため）
+  let inputs: string[] = files;
+  let title: string | null = null;
+  if (kind === "ink") {
+    // 始まりのファイル: ほかのファイルから INCLUDE されていないもの（いくつもあれば main か story、それも無ければ名前順の最初）
+    const included = new Set<string>();
+    for (const [f, t] of texts) for (const m of t.matchAll(/^\s*INCLUDE\s+(.+?)\s*$/gm)) included.add(resolve(dirname(f), m[1]!));
+    const tops = files.filter((f) => !included.has(f));
+    const main = isDir ? (tops.find((f) => /^(main|story)$/i.test(STEM(f))) ?? tops[0] ?? files[0]!) : root;
+    inputs = [main];
+    title = /^\s*#\s*title\s*:\s*(.+?)\s*$/im.exec(texts.get(main) ?? "")?.[1] ?? null;
+  } else if (kind === "twine") {
+    for (const t of texts.values()) {
+      title ??= /^::\s*StoryTitle\s*(?:\[[^\]]*\]\s*)?(?:\{[^}]*\}\s*)?\r?\n\s*(.+?)\s*$/m.exec(t)?.[1] ?? null;
+    }
+  }
+  return { root, inputs, title: title ?? (isDir ? basename(root) : STEM(root)), english: englishStory(...texts.values()) };
 }
 
 // ---- Ren'Py の素材と訳 ----

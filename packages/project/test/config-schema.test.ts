@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jsonSyntaxError, lineColumn, placeConfigLines, readConfigJson } from "@liminalia/lang";
 import { ConfigError, configSchema, loadProject, readCast, voiceLockProblem } from "../src/index.ts";
 import { generateConfigSchemas, SCHEMA_OUTPUTS, VSCODE_SCHEMA_DIR, vscodeOnlySchemas } from "../scripts/config-schema-gen.ts";
@@ -96,6 +96,22 @@ describe("liminalia.json と cast.json の読み込み", () => {
       ["bad-config", 'liminalia.json の saves.location は "user" か "portable" です'],
     ]);
   });
+
+  it("AI の検査は、Studio が選んだ作品のプラグインだけを解決する", () => {
+    writeFileSync(join(dir, "liminalia.json"), JSON.stringify({ id: "sample", title: "作品", entry: "start", plugins: ["./new-plugin"] }));
+    const trusted = resolve(dir, "../original-plugin");
+    vi.stubEnv("LIMINALIA_AGENT_PLUGINS", JSON.stringify([trusted]));
+    try {
+      expect(loadProject(dir).plugins.slice(1)).toEqual([trusted]);
+      vi.stubEnv("LIMINALIA_AGENT_WORKCOPY", dir);
+      writeFileSync(join(dir, "liminalia.json"), JSON.stringify({ id: "sample", title: "作品", entry: "start", paths: { out: "../build" } }));
+      expect(() => loadProject(dir)).toThrow("作業コピーの外");
+      writeFileSync(join(dir, "liminalia.json"), JSON.stringify({ id: "sample", title: "作品", entry: "start" }));
+      expect(loadProject(dir, { restricted: true }).plugins.slice(1)).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });
 
 describe("設定の形の誤りの行", () => {
@@ -123,4 +139,5 @@ describe("設定の形の誤りの行", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
 });

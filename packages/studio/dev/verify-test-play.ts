@@ -2,7 +2,7 @@
  * テストプレイと制作画面の往復を、lim studio と同じ開発サーバーをブラウザで開いて確かめる（制作アプリの口は packages/studio-desktop の単体テスト）。
  *   npx tsx packages/studio/dev/verify-test-play.ts [スクリーンショットの置き場所]
  * - シナリオを直すとテストプレイに「シナリオが変わりました」と「この場所から読み直す」が出て、⇧R とボタンで今のページから読み直す（直した文が出る）
- * - ⇧E とメニューの「このページをシナリオで開く」で、制作画面がその行を開く（BroadcastChannel）。制作画面が無ければそう知らせる
+ * - ⇧E とメニューの「このページをシナリオで開く」で、制作画面がその行を開く（開発サーバーの WebSocket）。制作画面が無ければそう知らせる
  * - 実行時の問題をテストプレイの右上に数で出し、制作画面のチェックの「テストプレイで出たもの」にも並べる
  * - タイトルにいるときはシナリオが変わっても知らせない
  * ひな形（templates/default）を一時フォルダに写して使う。結果は一行ずつ「OK」か「NG」で出す（NG でも終了コードは 0）。
@@ -83,7 +83,7 @@ try {
 
   // 実行時の問題（@open-screen の無い画面）を右上と制作画面のチェックに
   await play.waitForTimeout(500);
-  const entry = (await play.locator(".lm-play-dev-entry").textContent()) ?? "";
+  const entry = (await play.locator(".lm-play-dev-count").textContent()) ?? "";
   ok("実行時の問題をテストプレイの右上に数で出す", entry === "警告 1", entry);
   await play.screenshot({ path: join(shots, "play-warning.png") });
   await studio.locator(".tabs-main .tab", { hasText: "チェック" }).first().click();
@@ -95,7 +95,8 @@ try {
   const rows = await studio.locator(".check-problems .diag").allTextContents();
   ok("分類で絞ると、テストプレイで出た問題だけが並ぶ", rows.length === 1 && rows[0]!.includes("nowhere_screen") && rows[0]!.includes("tp.lim 4"), rows);
   await studio.screenshot({ path: join(shots, "studio-check-testplay.png") });
-  const badge = (await studio.locator(".tabs-main .badge").textContent()) ?? "";
+  // チェックのタブの丸（主な画面の並びには、フローチャートと「AI」のタブにも丸がある）
+  const badge = (await studio.locator(".tabs-main .tab", { hasText: "チェック" }).locator(".badge").textContent()) ?? "";
   ok("点検のタブの数にも入る", Number(badge) >= 1, badge);
   await pill.click();
 
@@ -141,7 +142,7 @@ try {
   await play.waitForTimeout(200);
   await play.screenshot({ path: join(shots, "play-menu.png") });
   const items = await play.locator(".lm-play-dev-menu > button").allTextContents();
-  ok("右上のメニューに「この場所から読み直す」と「このページをシナリオで開く」と問題の一覧", items.join("|") === "この場所から読み直す|このページをシナリオで開く" && (await play.locator(".lm-play-dev-problems button").count()) === 1, items);
+  ok("右上のメニューに「コメントを追加」「この場所から読み直す」「このページをシナリオで開く」「コメントの一覧を Studio で開く」と問題の一覧", items.join("|") === "コメントを追加M|この場所から読み直す⇧R|このページをシナリオで開く⇧E|コメントの一覧を Studio で開く" && (await play.locator(".lm-play-dev-problems button").count()) === 1, items);
   await play.locator(".lm-play-dev-menu > button", { hasText: "このページをシナリオで開く" }).click();
   await studio.waitForTimeout(1200);
   ok("メニューの「このページをシナリオで開く」でも開く", (await studioApp<number>("return ed.cursorLine()")) === 5);
@@ -160,7 +161,7 @@ try {
   } catch {
     // 出なかった
   }
-  ok("制作画面が開いていなければ、テストプレイにそう知らせる", missing.includes("制作画面が開いていません"), missing);
+  ok("制作画面が開いていなければ、テストプレイにそう知らせる", missing.includes("Studio が開いていません"), missing);
 
   // タイトルにいるときは知らせない（次に始めるプレイは新しい台本を読む）
   const title = await context.newPage();

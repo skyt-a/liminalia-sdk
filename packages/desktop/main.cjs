@@ -147,14 +147,11 @@ function mainError(kind, error) {
   const e = error instanceof Error ? error : new Error(String(error));
   console.error(`${kind}: ${e.stack || e.message}`);
   recovery.writeCrashLog(logsDir(), JSON.stringify({ message: `${kind}: ${e.message}`, stack: e.stack ?? "", process: "main", version: app.getVersion(), date: new Date().toISOString() }, null, 2));
-  if (kind === "uncaughtException" && !win) fatal(e);
+  if (kind === "uncaughtException" && !win) fatal();
 }
-/**
- * 起動できなかったことを知らせて終了する。
- * @param {Error} e
- */
-function fatal(e) {
-  if (!smoke) dialog.showErrorBox(game.title, `${menus.texts(textLanguage()).startFailed}\n${e.message}`);
+/** 起動できなかったことを知らせて終了する（詳細エラーは mainError でログに記録済み）。 */
+function fatal() {
+  if (!smoke) dialog.showErrorBox(game.title, menus.texts(textLanguage()).startFailed);
   app.exit(1);
 }
 process.on("uncaughtException", (e) => mainError("uncaughtException", e));
@@ -604,14 +601,15 @@ ipcMain.on("liminalia:update-enabled", (event) => {
   event.returnValue = game.update && !smoke ? { startup: game.update.startup !== false } : null;
 });
 ipcMain.handle("liminalia:update-check", async (_event, fresh) => {
-  if (!game.update) return { ok: false, error: "アップデートの確認は設定されていません" };
+  if (!game.update) return { ok: false, code: "unknown", error: "unknown" };
   try {
     const plan = await (fresh ? checkForUpdate() : (startupCheck ??= checkForUpdate()));
     return { ok: true, plan };
   } catch (e) {
     if (!fresh) startupCheck = null;
     console.log(`アップデートを確認できませんでした: ${message(e)}`);
-    return { ok: false, error: message(e) };
+    const code = update.classifyUpdateError(e);
+    return { ok: false, code, error: code };
   }
 });
 
@@ -632,7 +630,7 @@ function updateProgress(name, done, total) {
  */
 ipcMain.handle("liminalia:update-apply", async (_event, what) => {
   const plan = updatePlan;
-  if (!plan) return { ok: false, error: "先にアップデートを確認してください" };
+  if (!plan) return { ok: false, code: "unknown", error: "unknown" };
   const downloads = path.join(app.getPath("userData"), "updates");
   try {
     if (what === "packs") {
@@ -678,10 +676,13 @@ ipcMain.handle("liminalia:update-apply", async (_event, what) => {
       if (problem) shell.showItemInFolder(dest);
       return { ok: true, action: "opened" };
     }
-    return { ok: false, error: "更新するものがありません" };
+    return { ok: false, code: "unknown", error: "unknown" };
   } catch (e) {
-    console.log(`アップデートできませんでした: ${message(e)}`);
-    return { ok: false, error: message(e) };
+    const detail = message(e);
+    console.error(`アップデートできませんでした: ${detail}`);
+    recovery.writeCrashLog(logsDir(), JSON.stringify({ message: `update-failed: ${detail}`, stack: e instanceof Error ? (e.stack ?? "") : "", version: app.getVersion(), date: new Date().toISOString() }, null, 2));
+    const code = update.classifyUpdateError(e);
+    return { ok: false, code, error: code };
   }
 });
 
@@ -1097,5 +1098,5 @@ app
   .catch((e) => {
     // 起動の途中で止まった（ウィンドウを出せないまま見えないプロセスが残らないように、知らせて終了する）
     mainError("startup", e);
-    fatal(e instanceof Error ? e : new Error(String(e)));
+    fatal();
   });

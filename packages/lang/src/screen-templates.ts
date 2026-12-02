@@ -284,7 +284,7 @@ function checkScriptFile(screen: string, file: string, js: string, std: Standard
   const code = blankComments(js);
   const lineOf = (index: number) => (code.slice(0, index).match(/\n/g) ?? []).length + 1;
   if (!/\bexport\s+default\b|\bas\s+default\b/.test(code)) {
-    out.push({ severity: "warning", code: "template-script-export", message: `画面 ${screen} の JS に export default がありません（読んでも動きません）`, file, line: 1, hint: "export default function (screen, api) { … } と書きます" });
+    out.push({ severity: "warning", code: "template-script-export", message: `画面 ${screen} の JavaScript に export default がありません（読み込んでも動きません）`, file, line: 1, hint: "export default function (screen, api) { … } と書きます" });
   }
   const known: readonly string[] = SCREEN_SCRIPT_API;
   for (const m of code.matchAll(/\bapi\s*\.\s*([A-Za-z_$][\w$]*)/g)) {
@@ -361,19 +361,19 @@ function checkTemplateFile(screen: string, file: string, html: string, std: Stan
     if (tag.name === "style" && tag.text !== undefined) for (const u of unsafeCss(tag.text)) at((tag.textLine ?? tag.line) + u.line, "template-unsafe", "warning", `<style> の ${u.what} は外されます（動きません）`, UNSAFE_HINT);
   };
   for (const style of mine.styles) styleIssues(style);
-  // 部品も <style> も無いファイルは、遊ぶ側が何も使わない（標準の部品のまま動く）。書き誤りか、別の画面のファイルを指している
+  // パーツも <style> も無いファイルは、遊ぶ側が何も使わない（標準のパーツのまま動く）。書き誤りか、別の画面のファイルを指している
   if (mine.parts.length === 0 && mine.styles.length === 0) {
-    at(1, "template-unknown-part", "warning", `部品（<template data-part>）も <style> も無いため、このファイルは使われません（画面 ${screen} は標準のまま動きます）`, `部品の名前: ${[...stdParts.keys()].join("、")}`);
+    at(1, "template-unknown-part", "warning", `パーツ（<template data-part>）も <style> も無いため、このファイルは使われません（画面 ${screen} は標準のまま動きます）`, `パーツの名前: ${[...stdParts.keys()].join("、")}`);
   }
   for (const part of mine.parts) {
     if (part.name === null) {
-      at(part.line, "template-unknown-part", "warning", "data-part の無い <template> は使われません", `部品の名前: ${[...stdParts.keys()].join("、")}`);
+      at(part.line, "template-unknown-part", "warning", "data-part の無い <template> は使われません", `パーツの名前: ${[...stdParts.keys()].join("、")}`);
       continue;
     }
     const known = stdParts.get(part.name);
     if (!known) {
       const near = nearest(part.name, stdParts.keys());
-      at(part.line, "template-unknown-part", "warning", `部品 ${part.name} は画面 ${screen} にありません（使われません）`, near ? `${near} のことですか？` : `部品の名前: ${[...stdParts.keys()].join("、")}`);
+      at(part.line, "template-unknown-part", "warning", `パーツ ${part.name} は画面 ${screen} にありません（使われません）`, near ? `${near} のことですか？` : `パーツの名前: ${[...stdParts.keys()].join("、")}`);
       continue;
     }
     // 写した元の版が標準より古い（標準のテンプレートが変わった）
@@ -382,7 +382,7 @@ function checkTemplateFile(screen: string, file: string, html: string, std: Stan
         part.line,
         "template-outdated",
         "warning",
-        part.version === undefined ? `部品 ${part.name} に data-version がありません（標準の現在のバージョンは ${known.version} です）` : `部品 ${part.name} は標準のバージョン ${part.version} からコピーしたもので、標準の現在のバージョンは ${known.version} です`,
+        part.version === undefined ? `パーツ ${part.name} に data-version がありません（標準の現在のバージョンは ${known.version} です）` : `パーツ ${part.name} は標準のバージョン ${part.version} からコピーしたもので、標準の現在のバージョンは ${known.version} です`,
         `lim screens diff ${screen} で標準テンプレートの変更点を確認して反映し、data-version を現在のバージョンにします`,
       );
     }
@@ -401,8 +401,8 @@ function checkTemplateFile(screen: string, file: string, html: string, std: Stan
       const list = attr("data-list");
       if (list !== undefined) {
         const item = attr("data-item");
-        if (item === undefined || item.trim() === "") at(tag.line, "template-list-item", "error", `data-list="${list}" に data-item がありません（一覧の一行を作れません）`, "一行にする部品の名前を data-item に書きます");
-        else if (!merged.has(item)) at(tag.line, "template-list-item", "error", `data-item の部品 ${item} がありません（一覧の一行を作れません）`, `部品の名前: ${[...merged.keys()].join("、")}`);
+        if (item === undefined || item.trim() === "") at(tag.line, "template-list-item", "error", `data-list="${list}" に data-item がありません（一覧の一行を作れません）`, "一行にするパーツの名前を data-item に書きます");
+        else if (!merged.has(item)) at(tag.line, "template-list-item", "error", `data-item のパーツ ${item} がありません（一覧の一行を作れません）`, `パーツの名前: ${[...merged.keys()].join("、")}`);
       }
     }
   }
@@ -425,4 +425,4 @@ function checkTemplateFile(screen: string, file: string, html: string, std: Stan
   }
 }
 
-const UNSAFE_HINT = "テンプレートの中ではスクリプトと外の読み込みを使えません。動きは画面の JS（テンプレートと同じ名前の .js）かプラグインの screens.* で、絵は素材のパスで書きます";
+const UNSAFE_HINT = "テンプレートの中では JavaScript と外部の読み込みを使えません。動きは画面の JavaScript（テンプレートと同じ名前の .js）かプラグインの screens.* で、画像は素材のパスで書きます";

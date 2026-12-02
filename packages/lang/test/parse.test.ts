@@ -315,6 +315,11 @@ describe("制御", () => {
     expect(codes('@if save.version == "1.0.0"\n@end')).toEqual([]);
     expect(codes("@if game.a = 1\n@end")).toEqual(["bad-expression"]);
     expect(codes("@if rand(3) > 1\n@end")).toEqual(["unknown-function"]);
+    // 添字の文字列や括弧の中の = では分けない（@set game.d["x=y"] = 1 が読める）
+    expect(codes('@set game.d["x=y"] = 1\n@set game.e["a+=b"] += 2')).toEqual([]);
+    expect(body('@set game.d["x=y"] = 1')[0]).toMatchObject({ kind: "set", op: "=" });
+    // 添字の式の中の比較でも分けない
+    expect(codes("@set game.d[game.i == 1] = 2")).toEqual([]);
   });
 
   it("__proto__、constructor、prototype は変数の名前やキーに使えない（forbidden-property）", () => {
@@ -345,14 +350,14 @@ describe("制御", () => {
     expect(node).toEqual({ kind: "script", code: "const a = { b: 1 };\n// # これはラベルではない", line: 1 });
   });
 
-  it("@script の中身は実行しないので、allowScript を書いた作品でも書いた所で知らせる", () => {
+  it("allowScript の設定にかかわらず @script は廃止のエラーになる", () => {
     const src = "はじめ\n@script\n  const a = 1;\n@end";
     const diagnostics = (allowScript: boolean) => {
       const script = parse(src, "t.lim", { speakers });
       return check(script, { allowScript }).map((d) => `${d.severity} ${d.code}:${d.line}`);
     };
     expect(diagnostics(false)).toEqual(["error script-not-allowed:2"]);
-    expect(diagnostics(true)).toEqual(["warning script-skipped:2"]);
+    expect(diagnostics(true)).toEqual(["error script-not-allowed:2"]);
   });
 
   it("構造のエラー", () => {
@@ -568,7 +573,7 @@ describe("台詞の形なのに地の文になった行", () => {
       "2 ユイ のことですか？（別の人物なら ユイィ を話者に追加します）",
       "3 ユイ「… と詰めて書きます",
       "4 白石ミナ のことですか？（別の人物なら ミナ を話者に追加します）",
-      "5 店員 を話者（cast.json の speakers）に追加するか、名前の綴りを直します。地の文なら行頭を全角スペースで字下げします",
+      "5 店員 を話者（cast.json の speakers）に追加するか、名前の綴りを修正します。地の文なら行頭を全角スペースで字下げします",
     ]);
   });
 
@@ -581,7 +586,7 @@ describe("台詞の形なのに地の文になった行", () => {
       "2 Yui のことですか？（別の人物なら Yuii を話者に追加します）",
       '3 Yui "… と書きます（空白は半角の一つまで）',
       "4 Yui “… と書きます（空白は半角の一つまで）",
-      "5 Ken を話者（cast.json の speakers）に追加するか、名前の綴りを直します。地の文なら行頭を全角スペースで字下げします",
+      "5 Ken を話者（cast.json の speakers）に追加するか、名前の綴りを修正します。地の文なら行頭を全角スペースで字下げします",
     ]);
   });
 

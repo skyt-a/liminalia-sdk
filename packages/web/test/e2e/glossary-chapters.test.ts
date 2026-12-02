@@ -8,7 +8,7 @@ import { browsers, e2e, openPlayer, startProject, type TestProject } from "./har
  */
 
 const SCENARIO = `@window show
-はじまりの空に星が流れた。
+はじまりの空に星が流れた。🌠もう一つ流れ星。
 @set game.count = 1
 # second
 第二章の始まり。ほうき星が見える。
@@ -50,17 +50,17 @@ describe.skipIf(!e2e)("用語集と章選択（ブラウザ）", { timeout: 180_
   it("用語の印と説明、解放、章の解放と読み直し", async () => {
     for (const { name, browser } of list) {
       const p = await openPlayer(browser, project.url, "a");
-      await p.waitForTimeout(500);
+      await p.waitForFunction(() => window.__liminalia?.host.waiting);
       // 別の書き方（星が流れ）にも印が付く
-      expect(await p.evaluate(`[...document.querySelectorAll(".lm-term")].map((e) => e.textContent).join("")`), name).toBe("星が流れ");
+      expect(await p.evaluate(`[...document.querySelectorAll(".lm-term")].map((e) => e.textContent).join("")`), name).toBe("星が流れ流れ星");
       await p.locator(".lm-term").first().click();
       await p.waitForSelector(".lm-term-pop");
       expect(await p.evaluate(`document.querySelector(".lm-term-pop").textContent`), name).toBe("流れ星空を横切る光。");
       // 押しても本文は進まない。どこかを押すと説明だけ閉じる
-      expect(await text(p), name).toBe("はじまりの空に星が流れた。");
+      expect(await text(p), name).toBe("はじまりの空に星が流れた。🌠もう一つ流れ星。");
       await p.mouse.click(640, 300);
       await p.waitForTimeout(200);
-      expect([await p.evaluate(`!!document.querySelector(".lm-term-pop")`), await text(p)], name).toEqual([false, "はじまりの空に星が流れた。"]);
+      expect([await p.evaluate(`!!document.querySelector(".lm-term-pop")`), await text(p)], name).toEqual([false, "はじまりの空に星が流れた。🌠もう一つ流れ星。"]);
       await advance(p);
       expect(await text(p), name).toBe("第二章の始まり。ほうき星が見える。");
       // link: false の語は印を付けずに解放だけ

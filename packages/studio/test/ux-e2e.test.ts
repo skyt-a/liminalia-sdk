@@ -67,6 +67,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の使い勝手
     // 訳す言語（翻訳のタブ。韓国語はシステム画面の文言も並ぶ）
     const cfg = readJson("liminalia.json");
     cfg.languages = ["ja", "ko"];
+    cfg.extra = { cg: Array.from({ length: 24 }, (_, i) => ({ id: `cg${i}`, images: [`filter-probe-${i}.webp`] })) };
     writeFileSync(join(dir, "liminalia.json"), `${JSON.stringify(cfg, null, 2)}\n`);
     // 訳す欄のある作品のデータ（図鑑。翻訳のタブにデータの文も並ぶ）
     mkdirSync(join(dir, "data"), { recursive: true });
@@ -113,16 +114,19 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の使い勝手
     try {
       await showView("reviews");
       await requested;
-      await reviews.getByRole("button", { name: "解決済み0", exact: true }).click();
-      expect(await reviews.locator(".reviews-empty").textContent()).toBe("当てはまるコメントはありません");
+      // 絞り込み（未解決、解決済み、すべて）は見出しの行の切り替え。件数は、切り替えの右に出る
+      await reviews.locator('.reviews-bar .seg[data-filter="resolved"]').click();
+      expect(await reviews.locator(".reviews-total").textContent()).toBe("0 件");
+      expect(await reviews.locator(".reviews-empty").textContent()).toBe("該当するコメントはありません");
       const response = page.waitForResponse((r) => r.url().endsWith("/file?file=warn"));
       release();
       await (await response).finished();
       await expect.poll(() => app<boolean>('return s.reviewTexts.has("warn")')).toBe(true);
       await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       expect(await reviews.locator(".review-thread").count()).toBe(0);
-      expect(await reviews.locator(".reviews-empty").textContent()).toBe("当てはまるコメントはありません");
-      await reviews.getByRole("button", { name: "未解決1", exact: true }).click();
+      expect(await reviews.locator(".reviews-empty").textContent()).toBe("該当するコメントはありません");
+      await reviews.locator('.reviews-bar .seg[data-filter="open"]').click();
+      expect(await reviews.locator(".reviews-total").textContent()).toBe("1 件");
       await expect.poll(() => reviews.locator(".review-thread").count()).toBe(1);
       expect(await reviews.locator(".review-thread").textContent()).toContain("読み込み待ちのコメント");
     } finally {
@@ -145,12 +149,38 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の使い勝手
     await expect.poll(() => head.textContent()).toContain("コマンドリファレンス");
   });
 
+  it("別の画面からはじめての案内を開くと、シナリオの画面に戻って各欄を照らす", async () => {
+    const desk = page.locator(".desk");
+    const tour = page.locator(".tour");
+    await page.locator(".topbar .proj").click();
+    await desk.waitFor({ state: "hidden" });
+    try {
+      await page.locator(".topbar-more").click();
+      await page.getByRole("menuitem", { name: "はじめての案内", exact: true }).click();
+      // 案内は、シナリオの画面の欄を照らす段から始まる（一段目は「ブロックとコード」）
+      await tour.getByRole("heading", { name: "ブロックとコード", exact: true }).waitFor();
+      expect(await desk.isVisible()).toBe(true);
+      await expect.poll(() => tour.evaluate((el) => el.classList.contains("no-target"))).toBe(false);
+
+      const clipPath = () => tour.locator(".tour-shade").evaluate((el) => el.style.clipPath);
+      for (const title of ["やりたいことで検索", "シナリオ", "プレビュー"]) {
+        const previous = await clipPath();
+        await tour.getByRole("button", { name: "次へ" }).click();
+        await tour.getByRole("heading", { name: title, exact: true }).waitFor();
+        await expect.poll(clipPath).not.toBe(previous);
+        expect(await tour.evaluate((el) => el.classList.contains("no-target"))).toBe(false);
+      }
+    } finally {
+      if (await tour.isVisible()) await page.keyboard.press("Escape");
+      await showView("desk");
+    }
+  });
+
   it("ファイルのタブは矢印で選び、閉じられないときは元のタブに留まる", async () => {
     await app(`
-      const Tabs = s.fileTabs.constructor;
       let files = ["a", "b", "c"], current = "a";
       const state = window.tabTest = { blocked: false, opened: [], closed: [] };
-      const tabs = new Tabs({
+      const tabs = s.debug.fileTabs({
         open: async (file) => {
           state.opened.push(file);
           if (state.blocked) return;
@@ -172,7 +202,8 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の使い勝手
       tabs.el.id = "tab-test";
       document.body.append(tabs.el);
       tabs.render([], null);
-      state.empty = tabs.el.hidden && tabs.el.childElementCount === 0;
+      // タブが無いあいだは帯ごと隠し、タブを一つも並べない（帯の中には、左右へ流す矢印とタブの並びの入れ物がいつもある）
+      state.empty = tabs.el.hidden && tabs.el.querySelectorAll('[role="tab"]').length === 0;
       tabs.render(files, current);
     `);
     const tabs = page.locator("#tab-test");
@@ -185,7 +216,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の使い勝手
     };
     try {
       expect(await app<boolean>("return window.tabTest.empty")).toBe(true);
-      expect(await tabs.getAttribute("role")).toBe("tablist");
+      expect(await tabs.locator(".file-tabs-strip").getAttribute("role")).toBe("tablist");
       await selected().focus();
       for (const [key, file] of [["ArrowLeft", "c"], ["ArrowRight", "a"], ["End", "c"], ["Home", "a"], ["ArrowRight", "b"], ["Enter", "b"], ["Space", "b"]]) {
         await page.keyboard.press(key!);
@@ -221,7 +252,6 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の使い勝手
     const onError = (e: Error) => pageErrors.push(e.message);
     page.on("pageerror", onError);
     await app(`
-      const Tabs = s.fileTabs.constructor;
       const state = window.tabFailureTest = { errors: [], unhandled: [], calls: 0 };
       state.listener = e => state.unhandled.push(String(e.reason));
       window.addEventListener("unhandledrejection", state.listener);
@@ -233,7 +263,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の使い勝手
         tabs.render(${JSON.stringify(mode)} === "hidden" ? ["a"] : ["a", "b"], "a");
         if (${JSON.stringify(mode)} !== "hidden") throw new Error("tab action failed");
       };
-      const tabs = new Tabs({
+      const tabs = s.debug.fileTabs({
         open: run,
         close: run,
         error: e => state.errors.push(e.message),
@@ -389,6 +419,29 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の使い勝手
     await expect.poll(() => page.locator('.scene-row[data-file="start"] .scene-dot.is-mark-red').count(), { timeout: 15_000 }).toBe(1);
   });
 
+  it("おまけの素材候補は操作中の欄だけに展開し、選んだ値は基本と往復しても残る", async () => {
+    await showView("project");
+    const project = view("project");
+    const extra = project.getByRole("button", { name: "おまけ", exact: true });
+    await extra.click();
+    const rows = project.locator(".proj-item.has-thumb");
+    const last = rows.last();
+    const thumb = last.locator("label", { hasText: "サムネイル" }).locator("select");
+    await last.scrollIntoViewIfNeeded();
+    expect(await rows.locator("option").count()).toBe(2 * 24);
+    await thumb.focus();
+    const image = "filter-probe-80.webp";
+    await thumb.selectOption(image);
+    await thumb.press("Tab");
+    expect(await thumb.inputValue()).toBe(image);
+    expect(await thumb.locator("option").count()).toBe(2);
+    await project.getByRole("button", { name: "基本", exact: true }).click();
+    await project.locator(".proj-section.is-settings").first().waitFor();
+    await extra.click();
+    expect(await thumb.inputValue()).toBe(image);
+    expect(await rows.locator("option").count()).toBe(2 * 24 + 1);
+  });
+
   it("翻訳のタブで、シナリオとシステム画面の数を分けて数え、並びも同じ数え方で絞る", async () => {
     await showView("project");
     const project = view("project");
@@ -498,6 +551,48 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の使い勝手
       }
     });
     expect(result).toEqual({ detached: true, pending: 1, rescheduled: 0 });
+  });
+
+  it("プロジェクト設定とゲームの設定の入力欄・プルダウンの間に縦の隙間がある", async () => {
+    const minGap = async (container: Locator, fieldSelector: string) =>
+      container.locator(fieldSelector).evaluateAll((fields) => {
+        const gaps: number[] = [];
+        const visible = fields.filter((el) => {
+          const style = getComputedStyle(el);
+          return style.display !== "none" && el.getBoundingClientRect().height > 0;
+        });
+        for (let i = 1; i < visible.length; i++) {
+          const prevCtrl = visible[i - 1]!.children[1]?.getBoundingClientRect() ?? visible[i - 1]!.getBoundingClientRect();
+          const nextCtrl = visible[i]!.children[1]?.getBoundingClientRect() ?? visible[i]!.getBoundingClientRect();
+          gaps.push(nextCtrl.top - prevCtrl.bottom);
+        }
+        return gaps;
+      });
+
+    await showView("project");
+    const project = view("project");
+    await project.getByRole("button", { name: "基本", exact: true }).click();
+    const basicSection = project.locator(".proj-section.is-settings").first();
+    await basicSection.waitFor();
+    const basicGaps = await minGap(basicSection, ":scope > .proj-field");
+    expect(basicGaps.length).toBeGreaterThan(0);
+    for (const gap of basicGaps) expect(gap).toBeGreaterThanOrEqual(6);
+
+    await project.locator(".segmented button", { hasText: /^翻訳$/ }).click();
+    const translationSection = project.locator(".proj-section").first();
+    await translationSection.locator(".proj-lang").first().waitFor();
+    const translationGaps = await minGap(translationSection, ":scope > .proj-field");
+    expect(translationGaps.length).toBeGreaterThan(0);
+    for (const gap of translationGaps) expect(gap).toBeGreaterThanOrEqual(6);
+
+    await showView("game");
+    const game = view("game");
+    await openGameSection(game, "title");
+    const menuRect = await game.locator('[data-field="title.menu"]').boundingBox();
+    const variantsRect = await game.locator('[data-field="title.variants"]').boundingBox();
+    expect(menuRect).not.toBeNull();
+    expect(variantsRect).not.toBeNull();
+    expect(variantsRect!.y - (menuRect!.y + menuRect!.height)).toBeGreaterThanOrEqual(6);
   });
 
   it("ページの例外が出ていない", () => {

@@ -133,7 +133,7 @@ describe("縦長専用のテーマ", () => {
 
   it("横長の作品には当てられず、理由を返す。何も書かない", () => {
     const before = readFileSync(join(dir, "liminalia.json"), "utf8");
-    expect(() => applyTheme(ws, "chat")).toThrowError(/縦長の作品専用/);
+    expect(() => applyTheme(ws, "chat")).toThrowError(/縦長のプロジェクト専用/);
     expect(readFileSync(join(dir, "liminalia.json"), "utf8")).toBe(before);
     expect(existsSync(join(dir, "assets/image/themes/chat"))).toBe(false);
   });

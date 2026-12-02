@@ -35,7 +35,7 @@ describe("lim build の素材の参照", () => {
   it("大文字と小文字だけが違う素材の名前で止める（Mac と Windows でファイルが開けても）", async () => {
     addLine("@bg Hill_Dusk.webp");
     const ctx = await loadContext(dir);
-    expect(() => checkAssetReferences(ctx)).toThrow(/ファイルの名前と大文字と小文字が違う素材が 1 件あります[\s\S]*hill_dusk\.webp/);
+    expect(() => checkAssetReferences(ctx)).toThrow(/ファイル名の大文字と小文字が異なる素材が 1 件あります[\s\S]*hill_dusk\.webp/);
   });
 
   it("無い素材があれば、無い素材の件数で止め、大文字と小文字の違いも並べる", async () => {

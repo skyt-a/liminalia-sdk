@@ -50,7 +50,7 @@ describe("lim import-ink / import-yarn / import-renpy / import-twine", { timeout
     expect(r.out).toContain("| generic | 1 |");
     expect(readFileSync(join(dir, "scenario/ending.lim"), "utf8")).toContain("@stop");
     // 背景のある market から移る ending の初めに背景が無いのは、書き方の提案（情報）
-    expect(checkDiagnostics(dir)).toEqual(["ending:3 scene-start-no-bg シーン Ending の初めに背景を決める命令がありません（ほかのファイル market から飛んできます）。前のファイルの画面のまま始まり、途中から再生したときと画面が変わります", "market:4 missing-asset 素材 bgimage/market.png がありません"]);
+    expect(checkDiagnostics(dir)).toEqual(["ending:3 scene-start-no-bg シーン Ending の初めに背景を決めるコマンドがありません（ほかのファイル market から飛んできます）。前のファイルの画面のまま始まり、途中から再生したときと画面が変わります", "market:4 missing-asset 素材 bgimage/market.png がありません"]);
   });
 
   it("Ren'Py を取り込み、lim check で出るのは無い素材だけ", () => {
@@ -129,5 +129,94 @@ describe("lim import-ink / import-yarn / import-renpy / import-twine", { timeout
     cpSync(TEMPLATE, dir, { recursive: true });
     expect(lim(["import-ink", dir]).err).toContain("取り込む .ink のファイルを指定してください");
     expect(lim(["import-yarn", dir, FIXTURES, "--end", "later"]).err).toContain("--end には");
+  });
+});
+
+describe("lim new --from-renpy", { timeout: 60_000 }, () => {
+  it("Ren'Py の作品から、題名と画面の大きさと原文の言語を読んで作り、シナリオ、素材、訳を取り込み、「はじめから」を label start にする", () => {
+    const game = join(work, "renpy-source");
+    cpSync(join(FIXTURES, "renpy-game"), game, { recursive: true });
+    writeFileSync(join(game, "game/options.rpy"), 'init python:\n    config.name = "Morning Room"\n    config.screen_width = 1024\n    config.screen_height = 768\n');
+    writeFileSync(join(game, "game/prologue.rpy"), 'label prologue:\n    "前の話。"\n    return\n');
+    const dir = join(work, "from-renpy");
+    // game/ を選んでも、その作品から作る
+    const r = lim(["new", dir, "--from-renpy", join(game, "game")]);
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(r.out).toContain("「はじめから」: script");
+    const config = JSON.parse(readFileSync(join(dir, "liminalia.json"), "utf8")) as { title: string; entry: string; screen: { width: number; height: number }; languages: string[] };
+    expect(config.title).toBe("Morning Room");
+    expect(config.entry).toBe("script");
+    expect(config.screen).toEqual({ width: 1024, height: 768 });
+    expect(config.languages).toEqual(["ja", "en"]);
+    // 白紙の台本は残さない（Ren'Py のラベルはファイルをまたいで共通なので、# start が重なる）
+    expect(existsSync(join(dir, "scenario/start.lim"))).toBe(false);
+    expect(existsSync(join(dir, "scenario/prologue.lim"))).toBe(true);
+    expect(existsSync(join(dir, "assets/bgimage/bg room.png"))).toBe(true);
+    expect(existsSync(join(dir, "lang/en.json"))).toBe(true);
+    expect(readFileSync(join(dir, "renpy-import-report.md"), "utf8")).toContain("## 新しいプロジェクト");
+    expect(checkDiagnostics(dir).filter((d) => !d.includes("untranslated"))).toEqual([]);
+  });
+
+  it("label start がファイルの最初のラベルでなければ、「はじめから」をそのラベルにする。かなの無い作品は英語の作品にする", () => {
+    const game = join(work, "renpy-english");
+    cpSync(join(FIXTURES, "renpy-game"), game, { recursive: true });
+    rmSync(join(game, "game/tl"), { recursive: true });
+    writeFileSync(join(game, "game/script.rpy"), 'define e = Character("Eileen")\n\nlabel intro:\n    e "Hello."\n    return\n\nlabel start:\n    e "Good morning."\n    return\n');
+    const dir = join(work, "from-renpy-english");
+    const r = lim(["new", dir, "--from-renpy", game, "--ci"]);
+    expect(r.code, r.out + r.err).toBe(0);
+    const config = JSON.parse(readFileSync(join(dir, "liminalia.json"), "utf8")) as { title: string; entry: string; languages: string[] };
+    expect(config.entry).toBe("script#start");
+    expect(config.title).toBe("renpy-english");
+    expect(config.languages).toEqual(["en"]);
+    expect(checkDiagnostics(dir)).toEqual([]);
+    // --ci の「はじめから終わりまで流れる」テストは label start から流れる（label intro は通らない）
+    const t = lim(["test", dir]);
+    expect(t.code, t.out + t.err).toBe(0);
+    expect(t.out).toContain("（1 ページ）");
+  });
+
+  it("Ren'Py の作品でなければ止まり、--from-tyrano と一緒には使えない", () => {
+    expect(lim(["new", join(work, "not-renpy"), "--from-renpy", TEMPLATE]).err).toContain("Ren'Py のプロジェクトフォルダではありません");
+    expect(existsSync(join(work, "not-renpy"))).toBe(false);
+    expect(lim(["new", join(work, "both"), "--from-renpy", FIXTURES, "--from-tyrano", FIXTURES]).err).toContain("一つだけ指定します");
+  });
+});
+
+describe("lim new --from-ink / --from-yarn / --from-twine", { timeout: 60_000 }, () => {
+  it("Ink はフォルダを選ぶと INCLUDE されていない始まりのファイルから作り、「はじめから」をそのファイルにする", () => {
+    const src = join(work, "ink-source");
+    cpSync(join(FIXTURES, "lighthouse.ink"), join(src, "lighthouse.ink"));
+    cpSync(join(FIXTURES, "parts"), join(src, "parts"), { recursive: true });
+    const dir = join(work, "from-ink");
+    const r = lim(["new", dir, "--from-ink", src]);
+    expect(r.out + r.err).toContain("「はじめから」: lighthouse");
+    const config = JSON.parse(readFileSync(join(dir, "liminalia.json"), "utf8")) as { title: string; entry: string; languages: string[] };
+    expect(config).toMatchObject({ title: "ink-source", entry: "lighthouse" });
+    expect(existsSync(join(dir, "scenario/start.lim"))).toBe(false);
+    expect(readFileSync(join(dir, "ink-import-report.md"), "utf8")).toContain("## 新しいプロジェクト");
+  });
+
+  it("Yarn Spinner は Start のノードのあるファイルを「はじめから」にする", () => {
+    const src = join(work, "yarn-source");
+    cpSync(join(FIXTURES, "ending.yarn"), join(src, "a-ending.yarn"));
+    cpSync(join(FIXTURES, "market.yarn"), join(src, "b-market.yarn"));
+    const dir = join(work, "from-yarn");
+    const r = lim(["new", dir, "--from-yarn", src]);
+    expect(r.out + r.err).toContain("「はじめから」: b-market");
+    expect(JSON.parse(readFileSync(join(dir, "liminalia.json"), "utf8"))).toMatchObject({ title: "yarn-source", entry: "b-market" });
+  });
+
+  it("Twine は StoryTitle を題名にし、ファイルを「はじめから」にする。lim check のエラーも警告も無い", () => {
+    const dir = join(work, "from-twine");
+    const r = lim(["new", dir, "--from-twine", join(FIXTURES, "forest.twee")]);
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(JSON.parse(readFileSync(join(dir, "liminalia.json"), "utf8"))).toMatchObject({ title: "森の小道", entry: "forest" });
+    expect(checkDiagnostics(dir)).toEqual([]);
+  });
+
+  it("その形式のファイルが無ければ止まる", () => {
+    expect(lim(["new", join(work, "no-ink"), "--from-ink", TEMPLATE]).err).toContain("Ink のファイル（.ink）がありません");
+    expect(existsSync(join(work, "no-ink"))).toBe(false);
   });
 });

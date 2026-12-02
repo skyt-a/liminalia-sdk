@@ -73,12 +73,12 @@ describe("cast.json の model を描くもの", () => {
     }).filter((d) => d.code === "model-plugin-missing");
   };
 
-  it("Live2D と Spine のプラグインが無ければ、その人物の行に一度だけ警告する（遊ぶ画面では画像の立ち絵で出る）", () => {
+  it("Live2D と Spine のプラグインが無ければ、その人物の行に一度だけ警告する（ゲーム画面では画像の立ち絵で表示される）", () => {
     const d = models({ type: "live2d", src: "" }, { variant: { type: "live2d", expression: "f01" } });
-    expect(d.map((x) => [x.severity, x.message, x.cast])).toEqual([["warning", "ユイ の model の Live2D（type live2d）を描くプラグインが入っていません（遊ぶ画面では画像の立ち絵で出ます）", { who: "ユイ" }]]);
+    expect(d.map((x) => [x.severity, x.message, x.cast])).toEqual([["warning", "ユイ の model の Live2D（type live2d）を描くプラグインが入っていません（ゲーム画面では画像の立ち絵で表示されます）", { who: "ユイ" }]]);
     expect(d[0]!.line).toBeGreaterThan(1);
-    expect(d[0]!.hint).toBe("Studio の「プラグイン」の「公式のプラグイン」で Live2D をインストールします。使わないなら model を消します");
-    expect(models({ type: "spine", src: "a.skel" }).map((x) => x.message)).toEqual(["ユイ の model の Spine（type spine）を描くプラグインが入っていません（遊ぶ画面では画像の立ち絵で出ます）"]);
+    expect(d[0]!.hint).toBe("Studio の「プラグイン」の「公式のプラグイン」で Live2D をインストールします。使わないなら model を削除します");
+    expect(models({ type: "spine", src: "a.skel" }).map((x) => x.message)).toEqual(["ユイ の model の Spine（type spine）を描くプラグインが入っていません（ゲーム画面では画像の立ち絵で表示されます）"]);
   });
 
   it("プラグインを読み込んだか、liminalia.json の plugins に書いてあれば知らせない（src の誤りはプラグインの検査が知らせる）", () => {
@@ -90,7 +90,7 @@ describe("cast.json の model を描くもの", () => {
     expect(models({ type: "sway" })).toEqual([]);
     expect(models({ type: "puppet" })).toEqual([]);
     const typo = models({ type: "Live2D" });
-    expect(typo.map((x) => [x.message, x.hint])).toEqual([["ユイ の model の type Live2D を描くものがありません（遊ぶ画面では画像の立ち絵で出ます）", "live2d のことですか？"]]);
+    expect(typo.map((x) => [x.message, x.hint])).toEqual([["ユイ の model の type Live2D を描くものがありません（ゲーム画面では画像の立ち絵で表示されます）", "live2d のことですか？"]]);
   });
 });
 

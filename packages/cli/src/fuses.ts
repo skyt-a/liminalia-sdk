@@ -37,11 +37,11 @@ export function gameFuses(o: { platform: "darwin" | "win32" | "linux"; asar: boo
     OnlyLoadAppFromAsar: o.asar,
   };
   for (const [name, value] of Object.entries(o.overrides ?? {})) {
-    if (!(GAME_FUSE_NAMES as readonly string[]).includes(name)) return { fuses, problem: `build.desktop.fuses の ${name} は切り替えられません（${GAME_FUSE_NAMES.join("、")}）` };
-    if (typeof value !== "boolean") return { fuses, problem: `build.desktop.fuses の ${name} は true か false で書きます` };
+    if (!(GAME_FUSE_NAMES as readonly string[]).includes(name)) return { fuses, problem: `デスクトップ版の保護設定に指定できない項目「${name}」があります（指定可能: ${GAME_FUSE_NAMES.join("、")}）` };
+    if (typeof value !== "boolean") return { fuses, problem: `デスクトップ版の保護設定の項目「${name}」は true か false で指定してください` };
     fuses[name as GameFuseName] = value;
   }
-  if (!o.asar && (fuses.OnlyLoadAppFromAsar || fuses.EnableEmbeddedAsarIntegrityValidation)) return { fuses, problem: "build.asar が false のときは、build.desktop.fuses の OnlyLoadAppFromAsar と EnableEmbeddedAsarIntegrityValidation を true にできません" };
+  if (!o.asar && (fuses.OnlyLoadAppFromAsar || fuses.EnableEmbeddedAsarIntegrityValidation)) return { fuses, problem: "ファイルのアーカイブ化が無効なときは、改ざん検証やアーカイブ専用読み込みの保護設定を有効にできません" };
   return { fuses, problem: null };
 }
 
@@ -124,13 +124,13 @@ export function addMacAsarIntegrity(app: string, asars: string[]): string | null
     integrity = JSON.parse(execFileSync("plutil", ["-extract", "ElectronAsarIntegrity", "json", "-o", "-", plist], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })) as MacIntegrity;
   } catch {
     // 無いことを理由の文にして返す
-    return "Info.plist に app.asar の完全性（ElectronAsarIntegrity）がありません";
+    return "アプリの改ざん検証情報が見つかりませんでした";
   }
   const framework = join(app, "Contents", "Frameworks", "Electron Framework.framework", "Electron Framework");
   const slots = readDigestSlots(framework);
   // 組み立てが書いた要約と、ここでの計算が合うこと（合わなければ書き直せない）
   const before = macIntegrityDigest(integrity);
-  for (const s of slots) if (s.used === 1 && (s.version !== 1 || !s.digest.equals(before))) return "Electron Framework 内の整合性ハッシュが、このバージョンの書き出し計算と一致しません";
+  for (const s of slots) if (s.used === 1 && (s.version !== 1 || !s.digest.equals(before))) return "アプリの改ざん検証情報が一致しませんでした";
   for (const asar of asars) {
     const key = relative(join(app, "Contents"), asar).split(sep).join(posix.sep);
     const value = { algorithm: "SHA256", hash: asarHeaderHash(asar) };
@@ -176,7 +176,7 @@ export function addWindowsAsarIntegrity(exe: string, folder: string, asars: stri
   const executable = NtExecutable.from(readFileSync(exe));
   const res = NtExecutableResource.from(executable);
   const entry = res.entries.find((e) => e.type === "INTEGRITY" && e.id === "ELECTRONASAR");
-  if (!entry) return "実行ファイルに app.asar の完全性（INTEGRITY の資源）がありません";
+  if (!entry) return "実行ファイルにアプリの改ざん検証情報が見つかりませんでした";
   const list = JSON.parse(Buffer.from(entry.bin).toString("utf8")) as WindowsIntegrityEntry[];
   for (const asar of asars) {
     const file = relative(folder, asar).split(sep).join(win32.sep);

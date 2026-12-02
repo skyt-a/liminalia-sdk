@@ -403,13 +403,13 @@ export function castModelProblems(cast: Readonly<Record<string, unknown>>, avail
       if (label !== undefined) {
         out.push({
           who,
-          message: `${who} の model の ${label}（type ${type}）を描くプラグインが入っていません（遊ぶ画面では画像の立ち絵で出ます）`,
-          hint: `Studio の「プラグイン」の「公式のプラグイン」で ${label} をインストールします。使わないなら model を消します`,
+          message: `${who} の model の ${label}（type ${type}）を描くプラグインが入っていません（ゲーム画面では画像の立ち絵で表示されます）`,
+          hint: `Studio の「プラグイン」の「公式のプラグイン」で ${label} をインストールします。使わないなら model を削除します`,
         });
         continue;
       }
       const near = known.find((k) => k === type.toLowerCase() || typoDistanceAtMostOne(k, type.toLowerCase()));
-      if (near !== undefined) out.push({ who, message: `${who} の model の type ${type} を描くものがありません（遊ぶ画面では画像の立ち絵で出ます）`, hint: `${near} のことですか？` });
+      if (near !== undefined) out.push({ who, message: `${who} の model の type ${type} を描くものがありません（ゲーム画面では画像の立ち絵で表示されます）`, hint: `${near} のことですか？` });
     }
   }
   return out;

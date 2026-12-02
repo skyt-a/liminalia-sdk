@@ -1,14 +1,17 @@
 import type { Cast } from "@liminalia/lang";
 import type { AssetIndex, AssetUploadResult, DataText, DataWriteResult, FileInfo } from "./protocol.ts";
 
-/** 欄の境目をドラッグして幅を変えるつまみ（制作画面の目次・右の欄と同じもの）。画面の欄にも使える。 */
-export { Splitter, type SplitterOptions } from "./plugin/splitter.ts";
+/**
+ * 欄の境目をドラッグして幅を変えるつまみ（制作画面の目次・右の欄と同じもの）。画面の欄にも使える。口の版 5 から splitter(options)。
+ * Splitter は口の版 4 までの `new Splitter(options)` の書き方。
+ */
+export { splitter, Splitter, type SplitterHandle, type SplitterOptions } from "./plugin/api.ts";
 /** 作品のデータを一つの文書として編集する部品（自動で保存・ほかの変更と重ねる・⌘Z）。 */
 export { dataDocument, mergeJson, type DataChangeSource, type DataDocument, type DataDocumentOptions } from "./plugin/data.ts";
 /** 素材を選ぶ欄（作品の素材の一覧から候補を出し、画像なら見本を添える）。 */
-export { assetField, type AssetField, type AssetFieldOptions } from "./plugin/asset-field.ts";
+export { assetField, type AssetField, type AssetFieldOptions } from "./plugin/api.ts";
 /** 確かめの窓（はい・キャンセル）と、文字を尋ねる窓。制作画面のダイアログと同じ見た目で、画面の言語の文言を出す。 */
-export { askConfirm, askText } from "./plugin/dialogs.ts";
+export { askConfirm, askText } from "./plugin/api.ts";
 
 /** プラグインの口の版（plugin-version.ts）。 */
 export { STUDIO_PLUGIN_API_VERSION } from "./plugin-version.ts";
@@ -89,10 +92,12 @@ export interface StudioCommand {
 export interface StudioView {
   /** 画面の名前（英小文字・数字・-）。 */
   id: string;
-  /** 「プラグイン」のタブの左の欄に出す名前。 */
+  /** 「プラグイン」のタブの左の欄、または「その他の画面」に出す名前。 */
   title: string;
   /** 英語の表示のときの名前（無ければ title）。 */
   titleEn?: string;
+  /** 配置先。"plugins"（既定）はプラグイン画面の中、"screens" は上の帯の「その他の画面」メニューへ直接出す。 */
+  placement?: "plugins" | "screens";
   /** はじめてタブを開いたときに一度だけ呼ぶ。 */
   mount(el: HTMLElement, ctx: StudioContext): StudioViewInstance | void;
 }
@@ -227,8 +232,6 @@ export function defineStudioPlugin(plugin: StudioPlugin): StudioPlugin {
 
 // プラグインの約束（@liminalia/sdk/studio）が呼ぶ画面の部品の実装を登録する
 import { provide as provideToSdk } from "@liminalia/sdk/host";
-import { assetField as assetFieldForSdk } from "./plugin/asset-field.ts";
+import { askConfirm as askConfirmForSdk, askText as askTextForSdk, assetField as assetFieldForSdk, splitter as splitterForSdk, Splitter as SplitterForSdk } from "./plugin/api.ts";
 import { dataDocument as dataDocumentForSdk, mergeJson as mergeJsonForSdk } from "./plugin/data.ts";
-import { askConfirm as askConfirmForSdk, askText as askTextForSdk } from "./plugin/dialogs.ts";
-import { Splitter as SplitterForSdk } from "./plugin/splitter.ts";
-provideToSdk("studio", { Splitter: SplitterForSdk, dataDocument: dataDocumentForSdk, mergeJson: mergeJsonForSdk, assetField: assetFieldForSdk, askConfirm: askConfirmForSdk, askText: askTextForSdk });
+provideToSdk("studio", { splitter: splitterForSdk, Splitter: SplitterForSdk, dataDocument: dataDocumentForSdk, mergeJson: mergeJsonForSdk, assetField: assetFieldForSdk, askConfirm: askConfirmForSdk, askText: askTextForSdk });

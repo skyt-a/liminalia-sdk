@@ -1,0 +1,329 @@
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { folderWriter, TaskManager, threadOf, type AgentDefinition, type ApprovalRule, type TaskRecord } from "../src/index.ts";
+
+/**
+ * 承認の規則（TaskManager の autoAnswer と answer の remember）を、偽の ACP エージェント（fixtures/fake-acp-approvals.mjs）で通す。
+ * 台本の組ごとに許可の求めを同時に出し、答えを「answers=名前:選んだもの」で返す。
+ */
+
+const TEMPLATE = resolve(import.meta.dirname, "../../../templates/default");
+const FIX = resolve(import.meta.dirname, "fixtures");
+
+type Ask = { options?: { optionId: string; kind: string; name: string }[]; name: string; kind?: string; title: string; locations?: string[]; rawInput?: Record<string, unknown>; content?: unknown[] };
+
+let work: string;
+let root: string;
+let n = 0;
+beforeEach(() => {
+  work = mkdtempSync(join(tmpdir(), "liminalia-approvals-"));
+  root = join(work, "game");
+  cpSync(TEMPLATE, root, { recursive: true });
+});
+afterEach(() => rmSync(work, { recursive: true, force: true }));
+
+/** 台本を持つ偽のエージェント。 */
+function agent(plan: Ask[][], extra: Partial<AgentDefinition> = {}): AgentDefinition {
+  const file = join(work, `plan-${++n}.json`);
+  writeFileSync(file, JSON.stringify(plan));
+  return { id: "acp", name: "Antigravity", protocol: "acp", command: process.execPath, args: [join(FIX, "fake-acp-approvals.mjs"), file], source: "local", ...extra };
+}
+
+function manager(rules: ApprovalRule[] = []) {
+  return new TaskManager({
+    root,
+    title: "テスト",
+    store: join(work, "store"),
+    env: process.env,
+    gate: async () => ({ ok: true, check: { errors: 0, warnings: 0, items: [] }, tests: { files: 0, passed: 0, failed: 0, items: [] }, unreachable: [] }),
+    writer: folderWriter(root),
+    changed: () => undefined,
+    approvalRules: (id) => rules.filter((r) => r.agent === id),
+  });
+}
+
+async function until(m: TaskManager, id: string, ok: (t: TaskRecord) => boolean, ms = 20_000): Promise<TaskRecord> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const t = m.get(id)!;
+    if (ok(t)) return t;
+    if (Date.now() > end) throw new Error(`待ちきれません: ${t.status} ${t.error ?? ""} ${JSON.stringify(t.events.slice(-3))}`);
+    await new Promise((r) => setTimeout(r, 30));
+  }
+}
+
+const asks = (t: TaskRecord) => t.events.filter((e) => e.type === "approval") as Extract<TaskRecord["events"][number], { type: "approval" }>[];
+const resolved = (t: TaskRecord) => new Set(t.events.flatMap((e) => (e.type === "approval-resolved" ? [e.id] : [])));
+const open = (t: TaskRecord) => asks(t).filter((a) => !resolved(t).has(a.id));
+const auto = (t: TaskRecord) => t.events.filter((e) => e.type === "status" && e.text.startsWith("尋ねずに許可しました")).map((e) => (e as { text: string }).text);
+const reply = (t: TaskRecord) => t.events.filter((e) => e.type === "message").map((e) => (e as { text: string }).text).join("");
+const cmd = (name: string, command: string): Ask => ({ name, kind: "execute", title: command, rawInput: { command } });
+
+describe("承認の規則", { timeout: 60_000 }, () => {
+  it("未知の選択肢と永続許可を一回限りの許可に読み替えない", async () => {
+    const m = manager();
+    const def = agent([[{
+      name: "permission", kind: "read", title: "読む", locations: ["{{cwd}}/scenario/start.lim"],
+      options: [
+        { optionId: "future", name: "Future", kind: "unknown" },
+        { optionId: "always", name: "Always", kind: "allow_always" },
+        { optionId: "no", name: "No", kind: "reject_once" },
+      ],
+    }]]);
+    const [task] = m.start({ prompt: "確認", agents: [def] });
+    const waiting = await until(m, task!.id, (t) => open(t).length === 1);
+    const ask = open(waiting)[0]!;
+    expect(ask.options.map((o) => o.id)).toEqual(["always", "no"]);
+    m.answer(task!.id, ask.id, "always", "request");
+    m.answer(task!.id, ask.id, "future");
+    m.answer(task!.id, ask.id, "no");
+    const done = await until(m, task!.id, (t) => t.status === "ready" || t.status === "failed");
+    expect(done.events.some((e) => e.type === "message" && e.text.includes("permission:no"))).toBe(true);
+    expect(done.approvalRules ?? []).toEqual([]);
+  });
+
+  it("プロジェクトの MCP の読み取りと作業コピーの中の読み取りは尋ねず、コマンドは尋ね、「この依頼の間は許可」を覚える", async () => {
+    const m = manager();
+    const def = agent([
+      // Antigravity は、作品の MCP の読み取りのツールを種類 other で、題をツールの名前にして尋ねる
+      [
+        { name: "guide", title: "mcp_liminalia_scenario_guide" },
+        { name: "list", title: "mcp_liminalia_list_projects" },
+        { name: "check", title: "mcp_liminalia_check" },
+        { name: "read", kind: "read", title: "素材を読む", locations: ["assets/bgimage/x.png", "assets/sound/y.wav"] },
+      ],
+      [cmd("cmd1", "lim check --json")],
+      [cmd("cmd2", "lim check --json")],
+      [cmd("net", "npm install sharp")],
+      [{ name: "write", title: "mcp_liminalia_write_scenario" }],
+    ]);
+    const [t0] = m.start({ prompt: "頼み", agents: [def] });
+    const id = t0!.id;
+    // 読み取りは尋ねずに通し、コマンドで止まる
+    let t = await until(m, id, (x) => x.status === "waiting");
+    expect(auto(t)).toHaveLength(4);
+    expect(auto(t).some((s) => s.includes("mcp_liminalia_check") && s.endsWith("（作業コピーの中）"))).toBe(true);
+    const c1 = open(t)[0]!;
+    expect(c1).toMatchObject({ kind: "command", command: "lim check --json", keys: ["lim check"], risk: { level: "inside" } });
+    // 「この依頼の間は許可」: エージェントの「いつも許可」ではなく「この一回だけ許可」で答え、規則を覚える
+    m.answer(id, c1.id, "always", "request");
+    t = m.get(id)!;
+    expect(t.approvalRules).toEqual([expect.objectContaining({ kind: "command", key: "lim check", action: "allow", origin: "request", label: "lim check" })]);
+    // 同じ鍵のコマンドは尋ねない。ネットワークに出るコマンドは、規則があっても尋ね、覚えない
+    t = await until(m, id, (x) => open(x).some((a) => a.command === "npm install sharp"));
+    const net = open(t)[0]!;
+    expect(net.risk?.level).toBe("network");
+    m.answer(id, net.id, "ok", "request");
+    expect(m.get(id)!.approvalRules).toHaveLength(1);
+    // 書くツールは尋ねる
+    t = await until(m, id, (x) => open(x).some((a) => a.title === "mcp_liminalia_write_scenario"));
+    expect(open(t)[0]).toMatchObject({ kind: "tool", keys: ["liminalia.write_scenario"] });
+    m.answer(id, open(t)[0]!.id, "no");
+    t = await until(m, id, (x) => x.status === "ready");
+    expect(reply(t)).toContain("cmd1:ok");
+    expect(reply(t)).toContain("cmd2:ok");
+    expect(reply(t)).toContain("net:ok");
+    expect(reply(t)).toContain("write:no");
+    expect(reply(t)).not.toContain(":always");
+    await m.closeAll();
+  });
+
+  it("作業コピーの中の読み取りだけのコマンドは、cd \"<作業コピー>\" が付いていても尋ねない。変数や、動かすコマンド、外に出るものは尋ねる", async () => {
+    const m = manager();
+    const def = agent([
+      [
+        // エージェントは、作業フォルダの絶対パスへ cd してから動かすことが多い（{{cwd}} は作業コピーの絶対パス）
+        cmd("ls", 'cd "{{cwd}}" && ls scenario && wc -l scenario/*.lim | sort | head'),
+        cmd("grep", `cd "{{cwd}}/scenario" && grep -vE '^@' start.lim | sed 's/#//' | tail -5`),
+        // 繰り返しは語ごとに書き下して見る（$f は書き下せる）。書き下せない変数（$g）が残れば、読めない
+        cmd("loop", 'cd "{{cwd}}" && for f in start; do echo "== $f"; grep -o \'@scene.*\' scenario/$f.lim | sed \'s/@scene //\'; done'),
+        cmd("var", 'cd "{{cwd}}" && for f in start; do echo "== $g"; done'),
+        cmd("lim", "lim check"),
+        cmd("etc", "cat /etc/hosts"),
+        cmd("write", "echo x > notes.txt"),
+      ],
+    ]);
+    const [t0] = m.start({ prompt: "頼み", agents: [def] });
+    const t = await until(m, t0!.id, (x) => x.status === "waiting");
+    // 読み取りだけの三つ（繰り返しを含む）は、尋ねずに通した（作業コピーの中）
+    expect(auto(t)).toHaveLength(3);
+    expect(auto(t).every((s) => s.endsWith("（作業コピーの中）"))).toBe(true);
+    // 書き下せない変数が残る繰り返し、lim（プラグインのコードが動く）、外のファイル、書き出しは尋ねる
+    expect(open(t).map((a) => a.command)).toEqual(['cd "' + t.workcopy!.path + '" && for f in start; do echo "== $g"; done', "lim check", "cat /etc/hosts", "echo x > notes.txt"]);
+    expect(open(t).map((a) => a.risk?.level)).toEqual(["unknown", "inside", "outside", "inside"]);
+    await m.cancel(t0!.id);
+    await m.closeAll();
+  });
+
+  // 大文字小文字を区別しないファイルシステム（macOS と Windows の初期設定）のときだけ
+  const caseInsensitive = (() => {
+    const d = mkdtempSync(join(tmpdir(), "liminalia-case-"));
+    try {
+      mkdirSync(join(d, "a"));
+      return existsSync(join(d, "A"));
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  })();
+  it.skipIf(!caseInsensitive)("置き場を別の大文字小文字で渡されても、実際のフォルダの綴りにそろえ、エージェントが実際の綴りで言うパスを、作業コピーの中として読む", async () => {
+    // 実際のフォルダは Cache。呼んだ側は cache と言う（Chromium が先に Cache を作っていた、制作アプリの置き場と同じ）
+    mkdirSync(join(work, "Cache", "h"), { recursive: true });
+    const m = new TaskManager({
+      root,
+      title: "テスト",
+      store: join(work, "cache", "h", "agents"),
+      env: process.env,
+      gate: async () => ({ ok: true, check: { errors: 0, warnings: 0, items: [] }, tests: { files: 0, passed: 0, failed: 0, items: [] }, unreachable: [] }),
+      writer: folderWriter(root),
+      changed: () => undefined,
+    });
+    const def = agent([[cmd("ls", 'cd "{{cwd}}" && ls scenario')]]);
+    const [t0] = m.start({ prompt: "頼み", agents: [def] });
+    const t = await until(m, t0!.id, (x) => x.status === "running" || x.status === "ready" || auto(x).length > 0);
+    // 作業コピーの場所は、実際の綴り（Cache）で持つ。エージェントの cd は、尋ねずに通す
+    expect(t.workcopy!.path).toContain("/Cache/h/agents/work/");
+    const done = await until(m, t0!.id, (x) => x.status === "ready");
+    expect(open(done)).toHaveLength(0);
+    expect(auto(done)).toHaveLength(1);
+    await m.closeAll();
+  });
+
+  it("二つ同時に待つとき、片方に答えても承認待ちのままにし、覚えた規則で残りにその場で答える", async () => {
+    const m = manager();
+    const def = agent([
+      // どこを読むか分からない読み取りは尋ねる
+      [{ name: "r1", kind: "read", title: "読む" }, { name: "r2", kind: "read", title: "読む" }],
+      [cmd("x1", "lim test"), cmd("x2", "lim test")],
+    ]);
+    const [t0] = m.start({ prompt: "頼み", agents: [def] });
+    const id = t0!.id;
+    let t = await until(m, id, (x) => open(x).length === 2);
+    expect(t.status).toBe("waiting");
+    m.answer(id, open(t)[0]!.id, "ok");
+    t = m.get(id)!;
+    expect(open(t)).toHaveLength(1);
+    expect(t.status).toBe("waiting");
+    m.answer(id, open(t)[0]!.id, "ok");
+    expect(m.get(id)!.status).toBe("running");
+    // 二つのコマンド: 一つを「この依頼の間は許可」にすると、もう一つにもその場で答える
+    t = await until(m, id, (x) => open(x).length === 2);
+    m.answer(id, open(t)[0]!.id, "ok", "request");
+    t = m.get(id)!;
+    expect(open(t)).toHaveLength(0);
+    expect(auto(t).some((s) => s.includes("lim test"))).toBe(true);
+    t = await until(m, id, (x) => x.status === "ready");
+    expect(reply(t)).toContain("x1:ok");
+    expect(reply(t)).toContain("x2:ok");
+    await m.closeAll();
+  });
+
+  it("依頼の規則は同じ依頼のほかの記録にも効き、外せて、依頼が終わると外れる（空の規則は保存しない）", async () => {
+    const m = manager();
+    const [a0] = m.start({ prompt: "頼み", agents: [agent([[cmd("c", "lim check")]])] });
+    let a = await until(m, a0!.id, (x) => x.status === "waiting");
+    m.answer(a.id, open(a)[0]!.id, "ok", "request");
+    a = await until(m, a.id, (x) => x.status === "ready");
+    // 同じ依頼に続けて頼んだ新しい組でも、覚えた規則が効く
+    const [b0] = m.start({ prompt: "続き", agents: [agent([[cmd("c", "lim check")], [cmd("d", "lim test")]])], thread: threadOf(a) });
+    let b = await until(m, b0!.id, (x) => x.status === "waiting");
+    expect(auto(b).some((s) => s.includes("lim check"))).toBe(true);
+    m.answer(b.id, open(b)[0]!.id, "ok", "request");
+    b = await until(m, b.id, (x) => x.status === "ready");
+    expect(b.approvalRules?.map((r) => r.key)).toEqual(["lim test"]);
+    // 外す（同じ依頼のどの記録にあっても）
+    expect(m.removeRule(a.id, b.approvalRules![0]!.id)).toBe(true);
+    expect(m.get(b.id)!.approvalRules).toBeUndefined();
+    expect(Object.keys(JSON.parse(readFileSync(join(work, "store", "tasks", `${b.id}.json`), "utf8")))).not.toContain("approvalRules");
+    // 依頼が終わる（すべて反映済みか破棄）と外れる
+    expect(m.get(a.id)!.approvalRules).toHaveLength(1);
+    await m.discard(a.id);
+    expect(m.get(a.id)!.approvalRules).toHaveLength(1);
+    await m.discard(b.id);
+    expect(m.get(a.id)!.approvalRules).toBeUndefined();
+    expect(Object.keys(JSON.parse(readFileSync(join(work, "store", "tasks", `${a.id}.json`), "utf8")))).not.toContain("approvalRules");
+    await m.closeAll();
+  });
+
+  it("エージェントごとの規則は既定より先に効き、「すべて任せる」は見立てを添えて通す", async () => {
+    const created = new Date().toISOString();
+    const m = manager([
+      { id: "a1", kind: "command", key: "lim test", label: "lim test", action: "allow", origin: "agent", agent: "acp", created },
+      { id: "a2", kind: "read", key: "workcopy", label: "作業コピーの中の読み取り", action: "ask", origin: "agent", agent: "acp", created },
+      { id: "a3", kind: "command", key: "lim check", label: "lim check", action: "allow", origin: "agent", agent: "other", created },
+    ]);
+    const [t0] = m.start({ prompt: "頼み", agents: [agent([[cmd("t", "lim test")], [cmd("c", "lim check")], [{ name: "r", kind: "read", title: "読む", locations: ["scenario/start.lim"] }]])] });
+    let t = await until(m, t0!.id, (x) => x.status === "waiting");
+    // lim test はこのエージェントの規則で通り、lim check はほかのエージェントの規則なので尋ねる
+    expect(auto(t).some((s) => s.includes("lim test"))).toBe(true);
+    expect(open(t)[0]?.command).toBe("lim check");
+    m.answer(t.id, open(t)[0]!.id, "ok");
+    // 中の読み取りでも、尋ねる規則があれば尋ねる
+    t = await until(m, t.id, (x) => open(x).some((a) => a.kind === "read"));
+    m.answer(t.id, open(t)[0]!.id, "ok");
+    await until(m, t.id, (x) => x.status === "ready");
+    // すべて任せる: ネットワークに出るコマンドも通し、見立てを記録の文に添える
+    const [all0] = m.start({ prompt: "頼み", agents: [{ ...agent([[cmd("n", "curl https://example.com")]]), options: { approvals: "all" } }] });
+    const all = await until(m, all0!.id, (x) => x.status === "ready");
+    expect(auto(all)).toEqual([expect.stringMatching(/（ネットワーク）$/)]);
+    expect(asks(all)).toEqual([]);
+    await m.closeAll();
+  });
+
+  it("編集の提案（ACP の diff）を承認に添え、外のパスの編集は作業コピーの外として尋ねる", async () => {
+    const m = manager();
+    const before = readFileSync(join(root, "scenario", "start.lim"), "utf8");
+    const [t0] = m.start({
+      prompt: "頼み",
+      agents: [
+        {
+          ...agent([[{ name: "e", kind: "edit", title: "start.lim に書く", content: [{ type: "diff", path: "scenario/start.lim", oldText: before, newText: `${before}\n足した行。\n` }] }], [{ name: "o", kind: "edit", title: "外に書く", locations: ["/etc/hosts"] }]]),
+          options: { approvals: "ask" },
+        },
+      ],
+    });
+    let t = await until(m, t0!.id, (x) => x.status === "waiting");
+    expect(open(t)[0]).toMatchObject({ kind: "edit", paths: [expect.stringContaining("scenario/start.lim")], risk: { level: "inside" }, edit: { path: "scenario/start.lim", before, after: `${before}\n足した行。\n` } });
+    m.answer(t.id, open(t)[0]!.id, "ok");
+    t = await until(m, t.id, (x) => open(x).some((a) => a.title === "外に書く"));
+    expect(open(t)[0]?.risk?.level).toBe("outside");
+    m.answer(t.id, open(t)[0]!.id, "no");
+    t = await until(m, t.id, (x) => x.status === "ready");
+    expect(t.changes.map((c) => c.path)).toEqual(["scenario/start.lim"]);
+    await m.closeAll();
+  });
+  it("既定の承認でも、どこを書くか読めない編集、移す先が外の編集、リンクを通って外に出る編集は尋ねずに通さない", async () => {
+    const m = manager();
+    const outside = join(work, "outside");
+    mkdirSync(outside);
+    const [t0] = m.start({
+      prompt: "頼み",
+      agents: [
+        agent([
+          [{ name: "nopath", kind: "edit", title: "書く" }],
+          [{ name: "move", kind: "move", title: "移す", rawInput: { source: "scenario/start.lim", destination: join(outside, "start.lim") } }],
+          [{ name: "inside", kind: "edit", title: "中に書く", locations: ["{{cwd}}/scenario/start.lim"] }],
+          [{ name: "link", kind: "edit", title: "リンクの先に書く", locations: ["esc/run.sh"] }],
+        ]),
+      ],
+    });
+    let t = await until(m, t0!.id, (x) => open(x).some((a) => a.title === "書く"));
+    expect(open(t)[0]).toMatchObject({ kind: "edit", keys: ["unknown"], risk: { level: "unknown" } });
+    m.answer(t.id, open(t)[0]!.id, "no");
+    t = await until(m, t.id, (x) => open(x).some((a) => a.title === "移す"));
+    expect(open(t)[0]).toMatchObject({ kind: "edit", risk: { level: "outside" } });
+    // 作業コピーの中にある、外を指すリンク（エージェントがコマンドで作ったものとして、ここで置く）
+    symlinkSync(outside, join(t.workcopy!.path, "esc"), "dir");
+    m.answer(t.id, open(t)[0]!.id, "no");
+    t = await until(m, t.id, (x) => open(x).some((a) => a.title === "リンクの先に書く"));
+    expect(open(t)[0]).toMatchObject({ kind: "edit", keys: [], risk: { level: "outside", reasons: [expect.stringMatching(/^outside:.*esc\/run\.sh$/)] } });
+    // 作業コピーの中と読み取れた編集は、これまでどおり尋ねずに通した
+    expect(auto(t)).toEqual([expect.stringContaining("中に書く")]);
+    m.answer(t.id, open(t)[0]!.id, "no");
+    t = await until(m, t.id, (x) => x.status === "ready");
+    expect(reply(t)).toContain("nopath:no");
+    expect(existsSync(join(outside, "run.sh"))).toBe(false);
+    await m.closeAll();
+  });
+});

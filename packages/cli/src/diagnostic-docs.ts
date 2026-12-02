@@ -1175,6 +1175,12 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
     "section": "9. 構文チェック / 確かめること / コマンドとパラメータ",
     "related": []
   },
+  "save-plugin": {
+    "severity": "エラー",
+    "summary": "セーブに入っているプラグインの状態を読み込めない。プラグインが無いか、状態の版または形が違う",
+    "section": "9. 構文チェック / 実行時の診断",
+    "related": []
+  },
   "save-relocated": {
     "severity": "エラー、警告",
     "summary": "読み込めないセーブ（このゲームより新しいセーブバージョンか、形が崩れたもの。10 章の「セーブバージョン」）、シナリオが変わってずれたセーブの位置（近い行から再開した）",
@@ -1210,19 +1216,17 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
     "related": []
   },
   "script-not-allowed": {
-    "severity": "エラー、警告",
-    "summary": "`allowScript` を書いていないプロジェクトの `@script`（エラー）。書いたプロジェクトでも `@script` の中身は実行しない（警告。プラグインのコマンドに書き直す）",
+    "severity": "エラー",
+    "summary": "廃止済みの `@script`。台本の式かプラグインのコマンドに書き換える",
     "section": "9. 構文チェック / 確かめること / コマンドとパラメータ",
-    "related": [
-      "script-skipped"
-    ]
+    "related": []
   },
   "script-skipped": {
-    "severity": "エラー、警告",
-    "summary": "`allowScript` を書いていないプロジェクトの `@script`（エラー）。書いたプロジェクトでも `@script` の中身は実行しない（警告。プラグインのコマンドに書き直す）",
-    "section": "9. 構文チェック / 確かめること / コマンドとパラメータ",
+    "severity": "警告",
+    "summary": "その環境では動かさないコマンド（画面なしの実行での、描画だけのコマンドなど）、通った `@script`（中身は実行しない）",
+    "section": "9. 構文チェック / 実行時の診断",
     "related": [
-      "script-not-allowed"
+      "unsupported-command"
     ]
   },
   "shadows-param": {
@@ -1269,6 +1273,12 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
       "unknown-inline",
       "dangling-escape"
     ]
+  },
+  "svg-external-image": {
+    "severity": "警告",
+    "summary": "参照している SVG 素材の中に外部ファイルを参照する `<image href=\"…\">`（`data:` URI 以外）がある。`<img>` として表示する SVG では外部参照の画像が描画されないため、下絵を PNG などの画像として別レイヤーに出すか、SVG へ埋め込む。素材ごとに、最初に参照した所に出す",
+    "section": "9. 構文チェック / 確かめること / 素材とプロジェクトの設定",
+    "related": []
   },
   "target-never-offered": {
     "severity": "警告",

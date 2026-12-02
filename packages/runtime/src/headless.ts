@@ -104,7 +104,7 @@ export class HeadlessHost implements Host {
       this.trace.push({ type: "choice", options, selected: null });
       this.trace.push({
         type: "diagnostic",
-        diagnostic: { severity: "warning", code: "choice-loop", message: `選択肢「${options.join(" / ")}」に、本文を挟まずに ${repeats} 回続けて戻ったため止めました（どれを選んでも本文の無い選択肢へ戻ります）`, ...this.place(), hint: "抜ける選択肢を足すか、--choose で選ぶものを決めます" },
+        diagnostic: { severity: "warning", code: "choice-loop", message: `選択肢「${options.join(" / ")}」に、本文を挟まずに ${repeats} 回続けて戻ったため止めました（どれを選んでも本文の無い選択肢へ戻ります）`, ...this.place(), hint: "抜ける選択肢を追加するか、--choose で選ぶものを決めます" },
       });
       this.onLimit?.();
       return null;

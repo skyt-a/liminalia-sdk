@@ -2,11 +2,13 @@
  * lim — Liminalia のプロジェクトの道具。プロジェクトのフォルダ（liminalia.json のあるところ）を先頭に指定する。
  * 省略すると今のフォルダ。
  *
- *   lim new      <フォルダ> [--title "…"] [--id …] [--size 1920x1080] [--novel] [--no-title-screen] [--blank] [--ci] [--lang en] [--template ひな形のフォルダ]
+ *   lim new      <フォルダ> [--title "…"] [--id …] [--size 1920x1080] [--novel] [--no-title-screen] [--blank] [--ci] [--ai] [--lang en] [--template ひな形のフォルダ]
  *                                                     ひな形から新しいプロジェクトを作る
- *   lim new      <フォルダ> --from <ひな形の URL> [--title "…"] [--id …] [--size 1920x1080] [--novel] [--no-title-screen] [--ci] [--lang en]
+ *   lim new      <フォルダ> --from <ひな形の URL> [--title "…"] [--id …] [--size 1920x1080] [--novel] [--no-title-screen] [--ci] [--ai] [--lang en]
  *                                                     人が配るひな形を URL（github:人/リポジトリ#タグ、https のリポジトリか zip）から取って作る（中のコードは信頼するまで動かさない）
  *   lim new      <フォルダ> --from-tyrano <TyranoScript の作品> [--title "…"] [--id …] [--size 1920x1080] [--no-title-screen] [--ci] [--lang en]
+ *   lim new      <フォルダ> --from-renpy <Ren'Py の作品> [--title "…"] [--id …] [--size 1920x1080] [--no-title-screen] [--ci] [--lang en]
+ *   lim new      <フォルダ> --from-ink|--from-yarn|--from-twine <ファイルかフォルダ> [--title "…"] [--id …] [--size 1920x1080] [--no-title-screen] [--ci] [--lang en]
  *                                                     TyranoScript／TyranoBuilder の作品のシナリオと素材を取り込んで、新しいプロジェクトを作る
  *   lim import   [プロジェクト] [--assets] [--lang en] TyranoScript のプロジェクトを取り込む（import.tyrano。--assets で素材も写す。--lang en で報告を英語に）
  *   lim import-ink  [プロジェクト] <ファイル.ink> [--name 名前] [--end title|stop|return] [--force]
@@ -90,6 +92,7 @@
  *   lim backport [プロジェクト] --make-base <基準> --tyrano <TyranoScript のプロジェクト>   書き戻しの基準を作る
  *   lim backport [プロジェクト] --base <基準> [--tyrano …] [--out …] [--write [--force]]    .lim の変更を .ks に書き戻す
  *   lim mcp      [--root 作品の置き場 …]                AI のアシスタント向けの MCP サーバー（標準入出力）。置き場の既定は ~/Liminalia
+ *   lim ai-guide [プロジェクト] [--claude] [--check] [--lang en]   AI 向けの薄いガイド（AGENTS.md / CLAUDE.md）を生成・同期する
  *   lim build    [プロジェクト] <browser|mac|windows|linux|android|ios|all> [--no-import] [--no-verify]
  *                [--seed ファイル[#ラベル]] [--seed-slot 0] [--seed-mode successful_route|fresh] [--seed-title 文] [--seed-id ID] [--seed-overwrite]
  *                [--device [端末の名前か ID]]（ios のとき。実機用に署名してビルドし、つないだ端末に入れて起動する）
@@ -203,7 +206,7 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
   // - 一つの旗（-j など）と、使い方より多い引数も、黙って読み飛ばさずに止める（旗の値は数えない）
-  const given = parseFlags(rest, command === "new" ? new Set(["novel", "no-title-screen", "blank", "ci"]) : undefined).positional;
+  const given = parseFlags(rest, command === "new" ? new Set(["novel", "no-title-screen", "blank", "ci", "ai"]) : undefined).positional;
   const short = given.find((a) => /^-[A-Za-z]/.test(a));
   if (short) {
     const near = nearest(short.replace(/^-+/, ""), flags);
@@ -221,6 +224,28 @@ async function main(argv: string[]): Promise<number> {
     const { runExplain } = await import("./commands/explain.ts");
     const f = parseFlags(rest);
     return runExplain(f.positional[0], lang) ? 0 : 2;
+  }
+  if (command === "plugin") {
+    const { runPluginCommand } = await import("./commands/plugin.ts");
+    const f = parseFlags(rest);
+    const [sub = "list", ...tail] = f.positional;
+    let projectDir: string | null = null;
+    const args = [...tail];
+    if (sub === "install" || sub === "list") {
+      if (args[0] && existsSync(join(args[0], "liminalia.json"))) projectDir = args.shift()!;
+      else if (existsSync("liminalia.json")) projectDir = ".";
+    }
+    const category = str(f, "category");
+    const scope = str(f, "scope");
+    return runPluginCommand({
+      subcommand: sub,
+      args,
+      projectDir,
+      ...(category ? { category } : {}),
+      ...(scope ? { scope } : {}),
+      json: f.flags.has("json"),
+      lang,
+    });
   }
   if (command === "reference") {
     const { runReference } = await import("./commands/reference.ts");
@@ -240,18 +265,26 @@ async function main(argv: string[]): Promise<number> {
   if (command === "new") {
     const { runNew } = await import("./commands/new.ts");
     const { runNewFrom } = await import("./commands/new-from.ts");
-    const f = parseFlags(rest, new Set(["novel", "no-title-screen", "blank", "ci"]));
+    const f = parseFlags(rest, new Set(["novel", "no-title-screen", "blank", "ci", "ai"]));
     const tyrano = str(f, "from-tyrano");
+    // ほかの制作ツールの作品から（--from-renpy、--from-ink、--from-yarn、--from-twine。一つだけ）
+    const stories = (["renpy", "ink", "yarn", "twine"] as const).flatMap((kind) => {
+      const v = str(f, `from-${kind}`);
+      return v === undefined ? [] : [{ kind, source: v }];
+    });
+    if (stories.length > 1 || (stories.length === 1 && tyrano !== undefined)) throw new Error("--from-tyrano、--from-renpy、--from-ink、--from-yarn、--from-twine は一つだけ指定します");
+    const story = stories[0];
     const target = f.positional[0];
     if (!target) throw new Error("作成するフォルダを指定してください（lim new my-game）");
     const title = str(f, "title");
     const id = str(f, "id");
     const size = str(f, "size");
-    // 原文の言語。--lang が無ければ出力の言語（英語の端末なら英語の作品。TyranoScript の作品からは、制作アプリと同じく既定は日本語）
-    const language = str(f, "lang") ?? (lang === "en" && tyrano === undefined ? "en" : undefined);
+    // 原文の言語。--lang が無ければ出力の言語（英語の端末なら英語の作品。TyranoScript の作品からは、制作アプリと同じく既定は日本語。
+    // Ren'Py の作品からは、台本にかなが無ければ英語）
+    const language = str(f, "lang") ?? (lang === "en" && tyrano === undefined && story === undefined ? "en" : undefined);
     const template = str(f, "template");
     const from = str(f, "from");
-    if (from !== undefined && (template !== undefined || tyrano !== undefined || f.flags.has("blank"))) throw new Error("--from には --template、--from-tyrano、--blank を付けません（URL のひな形から作ります）");
+    if (from !== undefined && (template !== undefined || tyrano !== undefined || story !== undefined || f.flags.has("blank"))) throw new Error("--from には --template、--from-tyrano、--from-renpy などや --blank を付けません（URL のひな形から作ります）");
     const m = size === undefined ? null : /^(\d+)[x×](\d+)$/.exec(size);
     if (size !== undefined && !m) throw new Error(`--size は 幅x高さ で指定してください（例: 1920x1080）: ${size}`);
     if (tyrano !== undefined) {
@@ -270,6 +303,21 @@ async function main(argv: string[]): Promise<number> {
         ? 0
         : 1;
     }
+    if (story !== undefined) {
+      const { runNewFromStory } = await import("./commands/import-story.ts");
+      if (f.flags.has("blank") || f.flags.has("novel") || template !== undefined) throw new Error(`--from-${story.kind} には --blank、--novel、--template を付けません（インポートするシナリオから作ります）`);
+      return (await runNewFromStory(story.kind, target, {
+        source: story.source,
+        ...(title !== undefined ? { title } : {}),
+        ...(id !== undefined ? { id } : {}),
+        ...(m ? { screen: { width: Number(m[1]), height: Number(m[2]) } } : {}),
+        ...(f.flags.has("no-title-screen") ? { titleScreen: false } : {}),
+        ...(f.flags.has("ci") ? { ci: true } : {}),
+        ...(language !== undefined ? { language } : {}),
+      }))
+        ? 0
+        : 1;
+    }
     const options = {
       ...(title !== undefined ? { title } : {}),
       ...(id !== undefined ? { id } : {}),
@@ -278,6 +326,7 @@ async function main(argv: string[]): Promise<number> {
       ...(f.flags.has("no-title-screen") ? { titleScreen: false } : {}),
       ...(f.flags.has("blank") ? { blank: true } : {}),
       ...(f.flags.has("ci") ? { ci: true } : {}),
+      ...(f.flags.has("ai") ? { ai: true } : {}),
       ...(language !== undefined ? { language } : {}),
       // --lang で端末と違う言語を選んだら、案内の命令にも付ける（次の命令も同じ言語で出るように）
       ...(lang !== outputLanguage(undefined) ? { suggestLang: lang } : {}),
@@ -301,6 +350,18 @@ async function main(argv: string[]): Promise<number> {
   const dir = takeProjectDir(rest);
   const f = parseFlags(rest);
   switch (command) {
+    case "ai-guide": {
+      const { runAiGuide } = await import("./commands/ai-guide.ts");
+      const explicitLang = str(f, "lang");
+      const guideLang = explicitLang === "en" ? "en" : explicitLang === "ja" ? "ja" : undefined;
+      return runAiGuide(dir, {
+        claude: f.flags.has("claude"),
+        check: f.flags.has("check"),
+        ...(guideLang ? { language: guideLang } : {}),
+      })
+        ? 0
+        : 1;
+    }
     case "import": {
       const { runImport } = await import("./commands/import.ts");
       return (await runImport(dir, lang, { assets: f.flags.has("assets") })) ? 0 : 1;
@@ -496,7 +557,7 @@ async function main(argv: string[]): Promise<number> {
           ? 0
           : 1;
       }
-      if (where !== "steam") throw new Error("上げる先を指定してください（lim publish steam か lim publish itch。App Store と Google Play は lim build ios --archive・android --aab）");
+      if (where !== "steam") throw new Error("上げる先を指定してください（lim publish steam か lim publish itch。App Store と Google Play は lim build ios --archive、lim build android --aab）");
       const builds = str(f, "build");
       const depots = str(f, "depot");
       const appId = str(f, "app-id");
@@ -557,8 +618,13 @@ async function main(argv: string[]): Promise<number> {
         if (!Number.isFinite(v) || v < min) throw new Error(`--${name} には ${min} 以上の数を指定してください`);
         return v;
       };
+      const frames = str(f, "frames");
+      const fps = num("fps", 30, 1);
+      if (fps > 60 || !Number.isInteger(fps)) throw new Error("--fps には 1 から 60 の整数を指定してください");
       return (await runPlaytest(dir, {
+        ...(frames ? { frames: { path: frames, fps } } : {}),
         ...(f.positional[0] ? { target: f.positional[0] } : {}),
+        ...(str(f, "recording") ? { recording: str(f, "recording")! } : {}),
         build: f.flags.has("rebuild"),
         runs: Math.floor(num("runs", 1, 1)),
         choose: str(f, "choose")?.split(",").map(Number) ?? [],
@@ -621,6 +687,26 @@ async function main(argv: string[]): Promise<number> {
       const keep = f.flags.get("keep-behavior");
       const keepBehavior = keep === undefined ? undefined : keep === true ? true : keep.split(",").map((x) => x.trim()).filter(Boolean);
       return (await runMigrate(dir, { check: f.flags.has("check"), json: f.flags.has("json"), language: lang, ...(keepBehavior !== undefined ? { keepBehavior } : {}) })) ? 0 : 1;
+    }
+    case "context": {
+      // AI に台本の一か所を直してもらうときの前提（シーン、届く道筋と変数、話す人）
+      const { runContext } = await import("./commands/context.ts");
+      const before = str(f, "before");
+      const after = str(f, "after");
+      return (await runContext(dir, f.positional[0], { json: f.flags.has("json"), ...(before ? { before: Number(before) } : {}), ...(after ? { after: Number(after) } : {}) })) ? 0 : 1;
+    }
+    case "gate": {
+      // AI の作業コピーを取り込む前の関門（制作画面が作業コピーで流す。結果は JSON）。--added は「ファイル:行,行」を ; で区切る
+      const { runGate } = await import("./gate.ts");
+      const changed = new Map<string, number[]>();
+      for (const part of (str(f, "added") ?? "").split(";").filter(Boolean)) {
+        const at = part.lastIndexOf(":");
+        if (at > 0) changed.set(part.slice(0, at), part.slice(at + 1).split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0));
+      }
+      const before = str(f, "before");
+      const r = await runGate(dir, { changed, ...(before ? { before } : {}) });
+      console.log(JSON.stringify(r));
+      return r.ok ? 0 : 1;
     }
     case "coverage": {
       const { runCoverage } = await import("./commands/coverage.ts");

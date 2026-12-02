@@ -290,7 +290,7 @@ describe("検査の入力を組み立てるのは一か所", () => {
       for (const e of readdirSync(join(REPO, "packages", folder), { withFileTypes: true })) {
         const rel = `${folder}/${e.name}`;
         if (e.isDirectory()) walk(rel);
-        else if (rel.endsWith(".ts") && /\bcheckProject\(/.test(source(rel))) callers.push(rel);
+        else if (/\.tsx?$/.test(rel) && /\bcheckProject\(/.test(source(rel))) callers.push(rel);
       }
     };
     for (const pkg of readdirSync(join(REPO, "packages"))) if (pkg !== "lang" && existsSync(join(REPO, "packages", pkg, "src"))) walk(`${pkg}/src`);

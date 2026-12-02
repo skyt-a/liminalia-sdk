@@ -61,16 +61,10 @@ async function flipbook(ctx: RenderContext, a: Args): Promise<void> {
   const name = str(a.name);
   // 同じ名前で流し直したら、前のものを止める
   if (loops && name !== "") void stopLoops(ctx, name, 0);
-  const data = typeof a.data === "string" && a.data !== "" ? await flipbookDataOf(ctx, a.data) : null;
-  const plan = flipbookFrames(a, data);
-  if ("error" in plan) {
-    console.warn(plan.error);
-    return;
-  }
   const scope = ctx.scope(loops ? { keepOnSkip: true } : {});
   const img = document.createElement("img");
   if (loops) {
-    // 止める（@flipbook-off）ときのために名前で控える。片付けたら外す
+    // コマのデータを読んでいる間も @flipbook-off が止められるよう、先に名前で控える。
     const list = runningLoops(ctx);
     const entry = { name, scope, img };
     list.push(entry);
@@ -78,6 +72,14 @@ async function flipbook(ctx: RenderContext, a: Args): Promise<void> {
       const i = list.indexOf(entry);
       if (i >= 0) list.splice(i, 1);
     });
+  }
+  const data = typeof a.data === "string" && a.data !== "" ? await flipbookDataOf(ctx, a.data) : null;
+  if (scope.disposed) return;
+  const plan = flipbookFrames(a, data);
+  if ("error" in plan) {
+    console.warn(plan.error);
+    scope.dispose();
+    return;
   }
   const urls = plan.frames.map((f) => ctx.asset(plan.folder as AssetKind, f.path));
   // 全コマを読み込んでから流す（読めないコマがあっても始める）
@@ -234,6 +236,7 @@ interface CutinFrame {
   /** 引いた先（差し込む前）の姿と、置いた姿。 */
   away: Keyframe;
   home: Keyframe;
+  out: number;
 }
 
 /** 枠付きの画像を作る（まだ置かない）。大きさは width・height、無ければ max-width・max-height に収まる大きさ、無ければ画像の大きさ。 */
@@ -276,14 +279,14 @@ async function buildCutin(ctx: RenderContext, a: Args): Promise<CutinFrame> {
   const place = (shift: string, opacity: number): Keyframe => ({ transform: `translate(-50%, -50%) translate(${shift.replace(" ", ", ")}) rotate(${rotate}deg)`, opacity });
   const home = place("0 0", 1);
   Object.assign(frame.style, { transform: home.transform });
-  return { frame, away: place(offset, from === "none" ? 0 : 1), home };
+  return { frame, away: place(offset, from === "none" ? 0 : 1), home, out: num(a.out, 250) };
 }
 
 async function cutin(ctx: RenderContext, a: Args): Promise<void> {
   if (a.stay === true) return stayCutin(ctx, a);
   if (ctx.skipping) return;
   const scope = ctx.scope();
-  const { frame, away, home } = await buildCutin(ctx, a);
+  const { frame, away, home, out } = await buildCutin(ctx, a);
   if (scope.disposed) return;
   scope.add(frame);
   layerOf(ctx, str(a.layer, "overlay")).append(frame);
@@ -291,12 +294,17 @@ async function cutin(ctx: RenderContext, a: Args): Promise<void> {
   if (release) scope.defer(release);
   await frame.animate([away, home], { duration: ctx.time(num(a.in, 250)), easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", fill: "forwards" }).finished.catch(() => undefined);
   await scope.sleep(num(a.time, 1200));
-  if (!scope.disposed) await frame.animate([home, { ...away, opacity: 0 }], { duration: ctx.time(num(a.out, 250)), easing: "cubic-bezier(0.6, 0, 0.8, 0.4)", fill: "forwards" }).finished.catch(() => undefined);
+  if (!scope.disposed) await frame.animate([home, { ...away, opacity: 0 }], { duration: ctx.time(out), easing: "cubic-bezier(0.6, 0, 0.8, 0.4)", fill: "forwards" }).finished.catch(() => undefined);
   scope.dispose();
 }
 
-/** 残しているカットイン（舞台ごと。名前 → 枠と引く姿）。状態から出し直すので、演出の後始末（scope）には預けない。 */
-const stayingOf = new WeakMap<HTMLElement, Map<string, CutinFrame>>();
+/** 名前ごとの表示依頼。新しい枠が入り終わるまでは、差し替え前の枠も残る。 */
+interface StayingCutin {
+  frames: Set<CutinFrame>;
+}
+
+/** 残しているカットイン（舞台ごと）。状態から出し直すので、演出の後始末（scope）には預けない。 */
+const stayingOf = new WeakMap<HTMLElement, Map<string, StayingCutin>>();
 const staying = (ctx: RenderContext) => {
   let map = stayingOf.get(ctx.stage);
   if (!map) stayingOf.set(ctx.stage, (map = new Map()));
@@ -306,12 +314,19 @@ const staying = (ctx: RenderContext) => {
 /** 残すカットイン（stay=true）。差し込んで、そのまま置く。同じ名前のものと入れ替わる。スキップ中とロードでは動かさずに置く。 */
 async function stayCutin(ctx: RenderContext, a: Args, animate = true): Promise<void> {
   const name = str(a.name);
-  const built = await buildCutin(ctx, a);
+  const map = staying(ctx);
+  const request = { frames: map.get(name)?.frames ?? new Set<CutinFrame>() };
+  map.set(name, request);
+  const built = await buildCutin(ctx, a).catch((error: unknown) => {
+    if (map.get(name) === request && request.frames.size === 0) map.delete(name);
+    throw error;
+  });
+  // 読んでいる間に消されたり、同じ名前で出し直されたり、ロードされたりした。
+  if (map.get(name) !== request) return;
+  const previous = [...request.frames];
+  request.frames.add(built);
   built.frame.classList.add("lim-cutin-frame--stay");
   built.frame.dataset.cutin = name;
-  const map = staying(ctx);
-  const previous = map.get(name);
-  map.set(name, built);
   // 残すものの既定は、暗転の下（hud の層。暗転と章の扉の間は隠れる）
   layerOf(ctx, str(a.layer, "hud")).append(built.frame);
   const ms = animate ? ctx.time(num(a.in, 250)) : 0;
@@ -319,7 +334,10 @@ async function stayCutin(ctx: RenderContext, a: Args, animate = true): Promise<v
     const job = () => built.frame.animate([built.away, built.home], { duration: ms, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }).finished.catch(() => undefined);
     await (a["hide-window"] === true ? ctx.window.hideWhile(job) : job());
   }
-  previous?.frame.remove();
+  for (const c of previous) {
+    c.frame.remove();
+    request.frames.delete(c);
+  }
 }
 
 /** 残しているカットインを引く（name が null ならすべて）。time を省くと出したときの out。 */
@@ -327,12 +345,19 @@ async function hideCutins(ctx: RenderContext, a: Args, stage: StageState): Promi
   const name = typeof a.name === "string" ? a.name : null;
   const map = staying(ctx);
   const kept = new Set(readCutins(stage.extra).map((c) => c.name));
-  const leaving = [...map.entries()].filter(([n]) => (name === null || n === name) && !kept.has(n));
-  for (const [n] of leaving) map.delete(n);
+  const leaving: CutinFrame[] = [];
+  for (const [n, request] of map) {
+    if ((name !== null && n !== name) || kept.has(n)) continue;
+    map.delete(n);
+    const frames = [...request.frames];
+    const last = frames.pop();
+    for (const c of frames) c.frame.remove();
+    if (last) leaving.push(last);
+  }
   const job = () =>
     Promise.all(
-      leaving.map(async ([, c]) => {
-        const ms = ctx.time(typeof a.time === "number" ? a.time : 250);
+      leaving.map(async (c) => {
+        const ms = ctx.time(num(a.time, c.out));
         if (ms > 0 && c.frame.isConnected) await c.frame.animate([c.home, { ...c.away, opacity: 0 }], { duration: ms, easing: "cubic-bezier(0.6, 0, 0.8, 0.4)", fill: "forwards" }).finished.catch(() => undefined);
         c.frame.remove();
       }),
@@ -358,7 +383,7 @@ export const restorers: Restorer[] = [
     void stopLoops(ctx, null, 0);
     for (const l of readFlipbookLoops(stage.extra)) void flipbook(ctx, l.args).catch((e: unknown) => console.warn(e));
     const map = staying(ctx);
-    for (const c of map.values()) c.frame.remove();
+    for (const request of map.values()) for (const c of request.frames) c.frame.remove();
     map.clear();
     for (const c of readCutins(stage.extra)) await stayCutin(ctx, c.args, false).catch((e: unknown) => console.warn(e));
   },

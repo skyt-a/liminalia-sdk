@@ -76,9 +76,9 @@ export const TEXT_EN: UiText = {
     hide: "Hide",
     title: "Title",
     exit: "Quit",
-    checkUpdate: "Check for Updates",
+    checkUpdate: "Check for updates",
     fullscreen: "Fullscreen",
-    resume: "Back to Game",
+    resume: "Back to game",
   },
 
   help: {
@@ -266,6 +266,7 @@ export const TEXT_EN: UiText = {
     master: "Master volume",
     mute: "Mute",
     bgm: "Music volume",
+    ambience: "Ambience volume",
     se: "Sound volume",
     voice: "Voice volume",
     voiceStop: "On advance",
@@ -311,6 +312,8 @@ export const TEXT_EN: UiText = {
     speak: (speaker: string, text: string) => `${speaker}. ${text}`,
     list: (heading: string, options: readonly string[]) => `${heading}: ${options.join(", ")}`,
     speakList: (heading: string, options: readonly string[]) => `${heading}. ${options.join(". ")}`,
+    noticeKinds: { success: "Success", warning: "Warning", error: "Error" } as Record<string, string>,
+    notice: (label: string, text: string) => `${label}: ${text}`,
   },
 
   analytics: {
@@ -331,6 +334,9 @@ export const TEXT_EN: UiText = {
     where: (file: string, line: number) => `${file}, line ${line}`,
     nowhere: "The place in the script isn't known",
     shot: "Screenshot of the scene",
+    mark: "Drag to mark an area. Use the arrow keys to move it, or Shift and the arrow keys to resize it",
+    clearMark: "Clear marked area",
+    attachRecording: "Attach playtest recording",
     placeholder: "What caught your eye, what should change",
     name: "Name",
     namePlaceholder: "Name to put on the feedback",
@@ -423,8 +429,8 @@ export const TEXT_EN: UiText = {
     related: "Related",
     added: (title: string) => `Recorded: ${title}`,
     updated: (title: string) => `Updated: ${title}`,
-    addedMany: (n: number) => `Recorded: ${n} entries`,
-    updatedMany: (n: number) => `Updated: ${n} entries`,
+    addedMany: (n: number) => `Recorded: ${n} ${n === 1 ? "entry" : "entries"}`,
+    updatedMany: (n: number) => `Updated: ${n} ${n === 1 ? "entry" : "entries"}`,
   },
 
   investigate: {

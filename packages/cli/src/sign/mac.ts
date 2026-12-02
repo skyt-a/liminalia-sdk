@@ -128,7 +128,7 @@ export function hasIdentity(findIdentityOutput: string, identity: string): boole
 
 /** 書き出す前に確かめる（Mac であること、署名の証明書がキーチェーンにあること）。問題があれば理由。 */
 export function checkMacSigning(s: MacSigning): string | null {
-  if (process.platform !== "darwin") return "Mac 版の配布用の署名と公証は Mac でのみできます（環境変数 LIMINALIA_MAC_SIGN_IDENTITY を外すとアドホック署名で書き出します）";
+  if (process.platform !== "darwin") return "Mac 版の配布用の署名と公証は Mac でのみ行えます（署名の設定を外すと、自分の Mac 用の簡易署名で書き出します）";
   let out = "";
   try {
     out = execFileSync("security", ["find-identity", "-v", "-p", "codesigning"], { encoding: "utf8" });
@@ -136,9 +136,9 @@ export function checkMacSigning(s: MacSigning): string | null {
     // security が使えなければ、証明書が無いことにして下で止める
     out = "";
   }
-  if (!hasIdentity(out, s.identity)) return `署名の証明書「${s.identity}」がキーチェーンにありません（security find-identity -v -p codesigning で確かめてください）`;
-  if (s.entitlements && !existsSync(s.entitlements)) return `entitlements のファイル ${s.entitlements} がありません`;
-  if (s.notary?.kind === "api-key" && !existsSync(s.notary.key)) return `公証の API キーのファイル ${s.notary.key} がありません`;
+  if (!hasIdentity(out, s.identity)) return `署名の証明書「${s.identity}」がキーチェーンに見つかりません（キーチェーンアクセスで有効な証明書があるか確認してください）`;
+  if (s.entitlements && !existsSync(s.entitlements)) return `Mac 版の権限設定ファイル ${s.entitlements} が見つかりません`;
+  if (s.notary?.kind === "api-key" && !existsSync(s.notary.key)) return `公証の API キーファイル ${s.notary.key} が見つかりません`;
   return null;
 }
 
@@ -196,7 +196,7 @@ export function notarizeMacApp(app: string, c: NotaryCredentials, work: string, 
   mkdirSync(work, { recursive: true });
   execFileSync("ditto", ["-c", "-k", "--keepParent", app, zip]);
   const args = notarySubmitArgs(zip, c);
-  log(`  公証に送信（xcrun ${maskNotaryArgs(args).join(" ")}）`);
+  log("  Apple の公証へ送信中");
   const r = spawnSync("xcrun", args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
   const result = parseNotaryResult(r.stdout ?? "");
   if (r.status !== 0 || result.status !== "Accepted") {
@@ -208,12 +208,12 @@ export function notarizeMacApp(app: string, c: NotaryCredentials, work: string, 
     const why = result.id ? `${result.status ?? "失敗"}、ID ${result.id}` : (result.status ?? "失敗");
     throw new Error(`公証が通りませんでした（${why}）\n${detail.split("\n").slice(0, 30).join("\n")}`);
   }
-  log(`  公証が通りました（ID ${result.id}）。staple`);
+  log(`  公証が完了しました（ID ${result.id}）。公証チケットを添付中`);
   execFileSync("xcrun", ["stapler", "staple", app], { stdio: ["ignore", "pipe", "pipe"] });
   execFileSync("xcrun", ["stapler", "validate", app], { stdio: ["ignore", "pipe", "pipe"] });
   // Gatekeeper が通すか（ダウンロードしたものとして）
   const gate = spawnSync("spctl", ["--assess", "--type", "execute", "--verbose=2", app], { encoding: "utf8" });
-  if (gate.status !== 0) throw new Error(`Gatekeeper の確認が通りません\n${(gate.stderr || gate.stdout).trim()}`);
+  if (gate.status !== 0) throw new Error(`Mac のセキュリティ確認（Gatekeeper）を通りませんでした\n${(gate.stderr || gate.stdout).trim()}`);
 }
 
 /** notarytool submit --output-format json の結果。 */

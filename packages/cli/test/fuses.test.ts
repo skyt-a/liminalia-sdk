@@ -53,9 +53,9 @@ describe("書き出したゲームの Fuses", () => {
   it("build.desktop.fuses で一つずつ替えられ、書き間違いと asar なしで asar の Fuse を入れるのは止める", () => {
     expect(gameFuses({ platform: "win32", asar: true, overrides: { EnableEmbeddedAsarIntegrityValidation: false } }).fuses.EnableEmbeddedAsarIntegrityValidation).toBe(false);
     expect(gameFuses({ platform: "win32", asar: true, overrides: { RunAsNode: true } }).fuses.RunAsNode).toBe(true);
-    expect(gameFuses({ platform: "win32", asar: true, overrides: { CookieEncryption: true } }).problem).toContain("CookieEncryption は切り替えられません");
+    expect(gameFuses({ platform: "win32", asar: true, overrides: { CookieEncryption: true } }).problem).toContain("CookieEncryption");
     expect(gameFuses({ platform: "win32", asar: true, overrides: { RunAsNode: "no" as unknown as boolean } }).problem).toContain("true か false");
-    expect(gameFuses({ platform: "darwin", asar: false, overrides: { OnlyLoadAppFromAsar: true } }).problem).toContain("build.asar が false");
+    expect(gameFuses({ platform: "darwin", asar: false, overrides: { OnlyLoadAppFromAsar: true } }).problem).toContain("ファイルのアーカイブ化が無効");
   });
 
   it("実行ファイルの Fuses の線を書き換え、読み戻せる", async () => {
@@ -128,6 +128,6 @@ describe("書き出したゲームの Fuses", () => {
     // 一覧の無い実行ファイル（asar に入れていない）には足せない
     const bare = join(dir, "Bare.exe");
     writeFileSync(bare, Buffer.from(NtExecutable.createEmpty().generate()));
-    expect(addWindowsAsarIntegrity(bare, folder, [join(folder, "resources", "assets.asar")])).toContain("INTEGRITY");
+    expect(addWindowsAsarIntegrity(bare, folder, [join(folder, "resources", "assets.asar")])).toContain("改ざん検証情報");
   });
 });

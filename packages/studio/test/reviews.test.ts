@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pageKeys, parse, textHash } from "@liminalia/lang";
 import { loadProject, type Project } from "@liminalia/project";
-import { applyReview, feedbackShot, importFeedback, listReviews, REVIEWS_DIR } from "../src/server/reviews.ts";
+import { applyReview, attachReviewShot, cleanStageMark, feedbackShot, importFeedback, listReviews, moveReviewLines, relocateReviewLines, renameReviewFile, REVIEWS_DIR } from "../src/server/reviews.ts";
 import { writeStudioState } from "../src/server/studio-state.ts";
 import { locateReview, openReviews, placeReviews } from "../src/model/reviews.ts";
 import type { ReviewThread } from "../src/protocol.ts";
@@ -119,6 +119,166 @@ describe("レビューのコメントの保存（reviews/）", () => {
     expect(list.threads.map((t) => t.id).sort()).toContain("r-x");
     expect(list.threads.find((t) => t.id === "r-x")!.hash).toBe(textHash("本文"));
     expect(list.threads).toHaveLength(2);
+  });
+
+  /**
+   * 前の版（プレビューの場所を持たない版）の読み方。スレッドの形を確かめる所だけを写した（server/reviews.ts の clean の、前の版の条件）。
+   * 新しい版が書いたファイルを、前の版が読めることを固定する。
+   */
+  const oldReader = (raw: unknown): { id: string; file: string; line: number; text: string; comments: { id: string; author: string; time: string; body: string }[] } | null => {
+    const t = raw as { id?: unknown; file?: unknown; line?: unknown; text?: unknown; comments?: unknown };
+    if (typeof t.id !== "string" || !/^[a-z0-9-]{1,64}$/.test(t.id) || typeof t.file !== "string" || typeof t.line !== "number" || !Array.isArray(t.comments)) return null;
+    const comments = (t.comments as { id?: unknown; author?: unknown; time?: unknown; body?: unknown }[]).filter((c) => typeof c.id === "string" && typeof c.author === "string" && typeof c.time === "string" && typeof c.body === "string");
+    return { id: t.id, file: t.file, line: t.line, text: typeof t.text === "string" ? t.text : "", comments: comments as never };
+  };
+  const stored = (id: string) => JSON.parse(readFileSync(join(dir, REVIEWS_DIR, `${id}.json`), "utf8")) as Record<string, unknown>;
+  /** 前の版が書いたファイル（プレビューの場所もスクリーンショットも無い）。 */
+  const OLD = { id: "r-old", file: "start", line: 23, text: "坂をのぼりきった先に、小さな天文台がある。", hash: textHash("坂をのぼりきった先に、小さな天文台がある。"), resolved: false, comments: [{ id: "c-old", author: "ミナ", time: "2026-10-26T00:00:00.000Z", body: "ルビを付けたい" }] };
+
+  it("前の版のファイルは、そのまま読め、返信、解決、付け直しをしても、新しい項目は増えない", () => {
+    const now = new Date("2026-10-27T00:00:00Z");
+    applyReview(project, { kind: "create", file: "start", line: 1, text: "a", body: "b" }, now);
+    writeFileSync(join(dir, REVIEWS_DIR, "r-old.json"), `${JSON.stringify(OLD, null, 2)}\n`);
+    expect(listReviews(project).threads.find((t) => t.id === "r-old")).toEqual(OLD);
+    applyReview(project, { kind: "reply", id: "r-old", body: "了解" }, now);
+    applyReview(project, { kind: "resolve", id: "r-old", resolved: true }, now);
+    applyReview(project, { kind: "resolve", id: "r-old", resolved: false }, now);
+    applyReview(project, { kind: "anchor", id: "r-old", line: 24, text: "丸い屋根の天文台だ。" }, now);
+    const after = stored("r-old");
+    expect(Object.keys(after).sort()).toEqual(["comments", "file", "hash", "id", "line", "resolved", "text"]);
+    expect((after.comments as object[]).map((c) => Object.keys(c).sort())).toEqual([["author", "body", "id", "time"], ["author", "body", "id", "time"]]);
+  });
+
+  it("プレビューで付けたコメントは、場所と要素を持ち、前の版の読み方でも同じ行のコメントとして読める", () => {
+    const now = new Date("2026-10-27T00:00:00Z");
+    const list = applyReview(project, { kind: "create", file: "start", line: 23, text: "坂をのぼりきった先に、小さな天文台がある。", body: "唐突に聞こえる", stage: { x: 0.25, y: 0.8, element: { kind: "message" } } }, now);
+    const t = list.threads[0]!;
+    expect(t.stage).toEqual({ x: 0.25, y: 0.8, element: { kind: "message" } });
+    // 前の版が読むと、場所は読まないが、行、中身、コメントは同じ
+    expect(oldReader(stored(t.id))).toEqual({ id: t.id, file: "start", line: 23, text: "坂をのぼりきった先に、小さな天文台がある。", comments: [{ id: t.comments[0]!.id, author: "ミナ", time: "2026-10-27T00:00:00.000Z", body: "唐突に聞こえる" }] });
+    // 前からある項目の形は変えていない（足したのは stage だけ）
+    expect(Object.keys(stored(t.id)).sort()).toEqual(["comments", "file", "hash", "id", "line", "resolved", "stage", "text"]);
+  });
+
+  it("場所と要素は、返信、解決、付け直し、行の書き換え、ファイルの名前の変更、ほかのファイルへの移動のあとも残る", () => {
+    const now = new Date("2026-10-27T00:00:00Z");
+    const stage = { x: 0.5, y: 0.5, element: { kind: "sprite" as const, name: "アカリ" } };
+    const id = applyReview(project, { kind: "create", file: "start", line: 23, text: "本文", body: "b", stage }, now).threads[0]!.id;
+    applyReview(project, { kind: "reply", id, body: "了解" }, now);
+    applyReview(project, { kind: "resolve", id, resolved: true }, now);
+    applyReview(project, { kind: "anchor", id, line: 24, text: "本文" }, now);
+    expect(listReviews(project).threads[0]!.stage).toEqual(stage);
+    moveReviewLines(project, [{ file: "start", line: 24, before: "本文", after: "本文２" }]);
+    expect(listReviews(project).threads[0]).toMatchObject({ text: "本文２", stage });
+    renameReviewFile(project, "start", "opening");
+    expect(listReviews(project).threads[0]).toMatchObject({ file: "opening", stage });
+    relocateReviewLines(project, [{ from: { file: "opening", line: 24 }, file: "epilogue", line: 3, before: "本文２", after: "本文２" }]);
+    expect(listReviews(project).threads[0]).toMatchObject({ file: "epilogue", line: 3, stage });
+  });
+
+  it("形の合わない場所は捨て、スレッドは場所の無いコメントとして読む", () => {
+    expect(cleanStageMark({ x: 0.1, y: 0.2 })).toEqual({ x: 0.1, y: 0.2 });
+    expect(cleanStageMark({ x: 0.1, y: 0.2, element: { kind: "sprite", name: " アカリ " } })).toEqual({ x: 0.1, y: 0.2, element: { kind: "sprite", name: "アカリ" } });
+    // 矩形範囲と細かい DOM 要素種別（名前欄・メニュー・UI など）も残す。不正な矩形は捨てる
+    expect(cleanStageMark({ x: 0.3, y: 0.4, box: { x: 0.1, y: 0.2, width: 0.4, height: 0.4 }, element: { kind: "menu", name: "Q.SAVE" } })).toEqual({
+      x: 0.3,
+      y: 0.4,
+      box: { x: 0.1, y: 0.2, width: 0.4, height: 0.4 },
+      element: { kind: "menu", name: "Q.SAVE" },
+    });
+    expect(cleanStageMark({ x: 0.5, y: 0.5, box: { x: 0.1, y: 0.1, width: 0, height: 0.2 }, element: { kind: "name", name: "アカリ" } })).toEqual({
+      x: 0.5,
+      y: 0.5,
+      element: { kind: "name", name: "アカリ" },
+    });
+    // 知らない種類の要素は、場所だけを残す
+    expect(cleanStageMark({ x: 0, y: 1, element: { kind: "button", name: "x" } })).toEqual({ x: 0, y: 1 });
+    for (const bad of [null, "0.1,0.2", { x: 1.5, y: 0 }, { x: -0.1, y: 0 }, { x: "0.1", y: 0.2 }, { x: Number.NaN, y: 0 }, { y: 0.2 }]) expect(cleanStageMark(bad)).toBeNull();
+    applyReview(project, { kind: "create", file: "start", line: 1, text: "a", body: "b" });
+    writeFileSync(join(dir, REVIEWS_DIR, "r-bad.json"), JSON.stringify({ id: "r-bad", file: "start", line: 2, text: "本文", stage: { x: 9, y: "?" }, comments: [] }));
+    const bad = listReviews(project).threads.find((t) => t.id === "r-bad")!;
+    expect(bad).toMatchObject({ file: "start", line: 2 });
+    expect(bad.stage).toBeUndefined();
+    // 足すときの形の合わない場所も、場所の無いコメントになる
+    const made = applyReview(project, { kind: "create", file: "start", line: 3, text: "c", body: "d", stage: { x: 2, y: 2 } as never }).threads.find((t) => t.line === 3)!;
+    expect(made.stage).toBeUndefined();
+  });
+
+  it("スクリーンショットは reviews/shots/ にコメントの id の名前で付き、コメントを削除すると消える", () => {
+    const t = applyReview(project, { kind: "create", file: "start", line: 23, text: "本文", body: "b", stage: { x: 0.5, y: 0.5 } }).threads[0]!;
+    const c = t.comments[0]!;
+    const png = Buffer.from("89504e470d0a1a0a", "hex");
+    const list = attachReviewShot(project, t.id, c.id, png);
+    expect(list.threads[0]!.comments[0]!.image).toBe(`shots/${c.id}.png`);
+    expect(feedbackShot(project, `shots/${c.id}.png`)).toEqual({ data: png, type: "image/png" });
+    // 前の版も、スクリーンショットの付いたコメント（テスト版の指摘と同じ image）として読む
+    expect(oldReader(stored(t.id))!.comments).toHaveLength(1);
+    expect(() => attachReviewShot(project, "r-none", c.id, png)).toThrow(/コメントがありません/);
+    expect(() => attachReviewShot(project, t.id, "c-none", png)).toThrow(/コメントがありません/);
+    expect(() => attachReviewShot(project, t.id, c.id, Buffer.alloc(0))).toThrow(/大きすぎます/);
+    applyReview(project, { kind: "delete", id: t.id, comment: c.id });
+    expect(readdirSync(join(dir, REVIEWS_DIR, "shots"))).toEqual([]);
+  });
+
+  it("テストプレイで付けたコメントは、出どころの印を持ち、同じ知らせの id からは一度だけ書く", () => {
+    const now = new Date("2026-10-27T00:00:00Z");
+    const make = (id: string, body = "唐突に聞こえる") => applyReview(project, { kind: "create", file: "start", line: 23, text: "坂をのぼりきった先に、小さな天文台がある。", body, testPlay: id }, now);
+    const list = make("abc123");
+    const t = list.threads.find((x) => x.id === "tp-abc123")!;
+    expect(t).toMatchObject({ id: "tp-abc123", file: "start", line: 23, via: "test-play", resolved: false });
+    expect(t.comments).toHaveLength(1);
+    expect(t.comments[0]).toMatchObject({ author: "ミナ", body: "唐突に聞こえる", time: "2026-10-27T00:00:00.000Z" });
+    expect(t.stage).toBeUndefined();
+    // 同じ id の知らせを、別のタブや、つないだスマホがもう一度書こうとしても、書かない（本文が違っても、前のコメントを書き換えない）
+    expect(() => make("abc123")).toThrow(/保存済み/);
+    expect(() => make("abc123", "別の文")).toThrow(/保存済み/);
+    expect(listReviews(project).threads).toHaveLength(1);
+    expect(listReviews(project).threads[0]!.comments[0]!.body).toBe("唐突に聞こえる");
+    // 前の版が読むと、印は読まないが、行、中身、コメントは同じ。印は、返信と解決のあとも残る
+    expect(oldReader(stored(t.id))).toMatchObject({ id: "tp-abc123", file: "start", line: 23 });
+    applyReview(project, { kind: "reply", id: t.id, body: "了解" }, now);
+    applyReview(project, { kind: "resolve", id: t.id, resolved: true }, now);
+    expect(listReviews(project).threads[0]!.via).toBe("test-play");
+    // 付け直し、行の書き換え、ファイルの名前の変更、ほかのファイルへの移動のあとも残る
+    applyReview(project, { kind: "anchor", id: t.id, line: 24, text: "本文" }, now);
+    expect(listReviews(project).threads[0]).toMatchObject({ line: 24, via: "test-play" });
+    moveReviewLines(project, [{ file: "start", line: 24, before: "本文", after: "本文２" }]);
+    expect(listReviews(project).threads[0]).toMatchObject({ text: "本文２", via: "test-play" });
+    renameReviewFile(project, "start", "opening");
+    expect(listReviews(project).threads[0]).toMatchObject({ file: "opening", via: "test-play" });
+    relocateReviewLines(project, [{ from: { file: "opening", line: 24 }, file: "epilogue", line: 3, before: "本文２", after: "本文２" }]);
+    expect(listReviews(project).threads[0]).toMatchObject({ file: "epilogue", line: 3, via: "test-play" });
+    renameReviewFile(project, "epilogue", "start");
+    // 制作画面で付けたコメントには、印が無い。知らない印は読まない
+    const plain = applyReview(project, { kind: "create", file: "start", line: 1, text: "a", body: "b" }, now).threads.find((x) => x.id !== t.id)!;
+    expect(plain.via).toBeUndefined();
+    writeFileSync(join(dir, REVIEWS_DIR, `${plain.id}.json`), JSON.stringify({ ...stored(plain.id), via: "studio" }));
+    expect(listReviews(project).threads.find((x) => x.id === plain.id)!.via).toBeUndefined();
+  });
+
+  it("テストプレイのコメントは、形の違う id、無いシナリオ、範囲の外の行、長すぎる本文、上限を超える分を書かない", () => {
+    const make = (o: { id?: unknown; file?: string; line?: number; body?: string }) =>
+      applyReview(project, { kind: "create", file: o.file ?? "start", line: o.line ?? 23, text: "", body: o.body ?? "本文", testPlay: ("id" in o ? o.id : "ok1") as string });
+    for (const id of ["../x", "A1", "a b", "", "a".repeat(33), 3, null]) expect(() => make({ id }), String(id)).toThrow(/testPlay/);
+    expect(() => make({ file: "nowhere" })).toThrow(/シナリオのファイルがありません/);
+    expect(() => make({ file: "../liminalia" })).toThrow(/シナリオのファイルがありません/);
+    expect(() => make({ line: 163 })).toThrow(/範囲の外/);
+    expect(() => make({ line: 0 })).toThrow(/file と line/);
+    expect(() => make({ body: "あ".repeat(2001) })).toThrow(/長すぎます/);
+    expect(() => make({ body: "  " })).toThrow(/空です/);
+    expect(listReviews(project).threads).toHaveLength(0);
+    // 最後の行（ひな形の start.lim は、行末の改行のあとの空の行まで 162 行）には付けられる
+    make({ id: "last", line: 162 });
+    // 未解決の「テストプレイで追加」は 200 件まで（session を名乗り直しても越えられない）。解決すれば、また付けられる
+    for (let i = 1; i < 200; i++) make({ id: `n${i}` });
+    expect(() => make({ id: "over" })).toThrow(/上限/);
+    expect(listReviews(project).threads).toHaveLength(200);
+    applyReview(project, { kind: "resolve", id: "tp-n1", resolved: true });
+    make({ id: "over" });
+    expect(listReviews(project).threads).toHaveLength(201);
+    // 制作画面で付けるコメントは、この上限に数えない
+    applyReview(project, { kind: "create", file: "start", line: 1, text: "a", body: "b" });
+    expect(listReviews(project).threads).toHaveLength(202);
   });
 
   it("書き出す素材とシナリオには入らない（reviews/ はシナリオ・データ・素材のフォルダの外）", () => {

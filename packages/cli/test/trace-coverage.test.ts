@@ -140,11 +140,11 @@ describe("lim coverage の選び方（分岐の見本）", () => {
       // 見本は前の書き方（ending= に文言）のまま。種類の分からない文言は other とその名前で数える
       expect(Object.keys(report.route.endings).sort()).toEqual(["other「勇気」（start:50）", "other「帰り道」（start:56）", "other「真実」（epilogue:2）", "other「落とし物」（start:53）"].sort());
       const text = await captured(() => runCoverage(own, 8, 1, 8));
-      expect(text.out).toContain("7 回流しました（変数を引き継ぐ。選び方をすべて試しました）");
+      expect(text.out).toContain("7 回流しました（変数を引き継ぐ。探索候補を試し終えました）");
       // 上限で打ち切ったときはそう出す
       const cut = await captured(() => runCoverage(own, 2, 1, 3));
-      expect(cut.out).toContain("選び方を試し切る前に上限（--runs 2）で打ち切ったファイル: 1 件（start）");
-      expect(cut.out).toContain("上限の 3 回で打ち切り、まだ試していない選び方があります。--route-runs で増やせます");
+      expect(cut.out).toContain("探索の上限で打ち切ったファイル: 1 件（start。試行回数の上限は --runs 2）");
+      expect(cut.out).toContain("探索の上限で打ち切りました。試行回数の上限は --route-runs 3");
     } finally {
       rmSync(own, { recursive: true, force: true });
     }

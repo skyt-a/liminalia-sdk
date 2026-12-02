@@ -22,7 +22,7 @@ describe("プライバシーマニフェスト", () => {
     expect(xml).toContain("<key>NSPrivacyTracking</key>\n\t<false/>");
     expect(xml).toContain("<key>NSPrivacyCollectedDataTypes</key>\n\t<array/>");
     expect(xml).toContain("<key>NSPrivacyAccessedAPITypes</key>\n\t<array/>");
-    expect(collectedSummary(none)).toBe("ストアへの申告: 集める情報なし");
+    expect(collectedSummary(none)).toBe("ストアへの申告: 収集する情報なし");
   });
 
   it("止まったときの記録と遊ばれ方の統計は、人に結び付けず追跡に使わない収集として書く", () => {
@@ -32,7 +32,7 @@ describe("プライバシーマニフェスト", () => {
     expect(xml).toContain("<string>NSPrivacyCollectedDataTypePurposeAnalytics</string>");
     expect(xml).not.toContain("NSPrivacyCollectedDataTypeOtherUserContent");
     expect(xml.match(/<key>NSPrivacyCollectedDataTypeLinked<\/key>\n\t\t\t<false\/>/g)).toHaveLength(2);
-    expect(collectedSummary({ crashReport: true, analytics: true, feedback: false })).toBe("ストアへの申告: 集める情報 build.crashReport、build.analytics");
+    expect(collectedSummary({ crashReport: true, analytics: true, feedback: false })).toBe("ストアへの申告: 収集する情報（クラッシュレポート、利用統計）");
   });
 
   it.runIf(process.platform === "darwin")("plutil が読める plist", () => {

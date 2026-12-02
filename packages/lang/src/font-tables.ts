@@ -89,7 +89,7 @@ export function checkVerticalFont(ui: UiConfig | undefined, sources: Iterable<st
     {
       severity: "warning",
       code: "font-no-vertical-metrics",
-      message: `本文のフォント ${file} は縦書きの字送り幅（vmtx）を持たないため、縦書きで一文字の送りが 1em からずれます（ui.text.lineChars の文字数とルビの位置がずれます）`,
+      message: `本文のフォント ${file} は縦書き用の文字幅情報を持たないため、縦書き時の文字間隔やルビの位置がずれます`,
       file: "liminalia.json",
       line: 1,
       hint: "縦書きに対応したフォント（Noto Serif CJK、源ノ明朝など）を使います",

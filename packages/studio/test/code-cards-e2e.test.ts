@@ -7,7 +7,7 @@ import type { Browser, Page } from "playwright-core";
 import { browsers, e2e } from "../../web/test/e2e/harness.ts";
 
 /**
- * コード表示で命令を畳んだとき、本文の行の右に出す札（editor/cards.ts）を、lim studio を立ててブラウザで確かめる。
+ * コード表示で命令を畳んだとき、本文の行の右に出す札（editor/cards.tsx）を、lim studio を立ててブラウザで確かめる。
  * 札の行の高さを札の数から見積もっていた（一段に札二つ）ので、台本の欄が狭く一段に一つしか並ばないと、札が次の行へはみ出し、
  * 次の行の札の欄の下に隠れて押せなかった。
  * - 札の欄は自分の行の中に収まる
@@ -91,7 +91,9 @@ describe.skipIf(!e2e)("コード表示の札", { timeout: 180_000 }, () => {
     );
 
   for (const [label, viewport, narrow] of [
-    ["台本の欄が狭いとき", { width: 1440, height: 900 }, true],
+    // 右の欄の既定の幅を狭めた（窓の幅の 34% → 29.2%。幅 1440 で 420px）ので、台本の欄は幅 1440 では 789px になり、札の欄が狭くなる境（760px）を超える。
+    // 狭いときは、幅 1280（台本の欄 701px）で確かめる
+    ["台本の欄が狭いとき", { width: 1280, height: 900 }, true],
     ["台本の欄が広いとき", { width: 2200, height: 900 }, false],
   ] as const) {
     it(`${label}も、札の欄は自分の行に収まり、どの札も押せる`, async () => {

@@ -9,9 +9,9 @@ on:
   pull_request:
 
 env:
-  # The engine version to use (a version tag in the engine's repository). lim new --ci writes the version of the lim that created the project.
+  # The engine version to use (the version of @liminalia/cli on npm). lim new --ci writes the version of the lim that created the project.
   # It's fixed so that changes to the engine don't suddenly break this workflow. To use a newer engine, change it here and check that everything passes
-  LIMINALIA_ENGINE_REF: v0.9.2
+  LIMINALIA_ENGINE_VERSION: "0.10.0"
 
 jobs:
   check:
@@ -27,36 +27,27 @@ jobs:
         with:
           # Also fetch assets stored in Git LFS by Studio (otherwise the pointer files go to the check and the export; does nothing for projects without LFS)
           lfs: true
-      # The engine (lim). Until it's on npm, get it from its repository. If the repository is private, pass a token that can read it from secrets
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: skyt-a/liminalia # The engine's repository (if you use a copy of the engine, change this to its name)
-          ref: ${{ env.LIMINALIA_ENGINE_REF }}
-          path: .liminalia-engine
-          # token: ${{ secrets.LIMINALIA_ENGINE_TOKEN }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 22.23.4
-          cache: npm
-          cache-dependency-path: .liminalia-engine/package-lock.json
       - name: Install the engine
-        run: npm ci
-        working-directory: .liminalia-engine
+        run: |
+          npm install --prefix "$RUNNER_TEMP/liminalia" --no-audit --no-fund "@liminalia/cli@$LIMINALIA_ENGINE_VERSION"
+          echo "$RUNNER_TEMP/liminalia/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Check (annotate errors and warnings, and fail on warnings too)
-        run: node .liminalia-engine/packages/cli/bin/lim.mjs check . --github --strict
+        run: lim check . --github --strict
       - name: Formatting of command lines
-        run: node .liminalia-engine/packages/cli/bin/lim.mjs fmt . --check
+        run: lim fmt . --check
       - name: All-routes test (play from the start and list the endings reached)
-        run: node .liminalia-engine/packages/cli/bin/lim.mjs coverage . --runs 4
+        run: lim coverage . --runs 4
       - name: Script tests (the choices and expectations in tests/*.limtest; does nothing without tests)
-        run: node .liminalia-engine/packages/cli/bin/lim.mjs test . --github
+        run: lim test . --github
       # Play the exported browser version to the end (needs Chromium; delete everything below if you don't need it)
       - name: Install Chromium
         timeout-minutes: 10
-        run: npx playwright-core install --with-deps chromium-headless-shell
-        working-directory: .liminalia-engine
+        run: playwright-core install --with-deps chromium-headless-shell
       - name: Export the browser version and play it to the end
-        run: node .liminalia-engine/packages/cli/bin/lim.mjs playtest . --rebuild --runs 2
+        run: lim playtest . --rebuild --runs 2
       - name: Keep the screens where it stopped
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

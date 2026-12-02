@@ -7,7 +7,7 @@ import { COMMAND_META, type Cast } from "@liminalia/lang";
 import { pluginEntry, pluginErrorReason, pluginLoadMessage, STD_PLUGIN, type Project } from "@liminalia/project";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { STUDIO_PLUGIN_HEADER, type StudioEvent } from "../protocol.ts";
-import { StudioServerError, type StudioRequest, type StudioServerContext, type StudioServerPlugin } from "../server-plugin.ts";
+import { StudioServerError, type StudioAgents, type StudioRequest, type StudioServerContext, type StudioServerPlugin } from "../server-plugin.ts";
 import { STUDIO_PLUGIN_API_VERSION } from "../plugin-version.ts";
 import type { DataStore } from "./data-store.ts";
 import { closeSignal, statusOf, streamLines } from "./stream.ts";
@@ -27,6 +27,8 @@ export interface PluginHostDeps {
   send: (event: StudioEvent) => void;
   log: (message: string) => void;
   error: (message: string) => void;
+  /** AI のエージェントに相談する口（ctx.agents。使えなければ無い）。 */
+  agents?: StudioAgents;
 }
 
 interface Loaded {
@@ -192,6 +194,7 @@ export class PluginHost {
       },
       assets: () => workspace().assets(),
       scripts: () => workspace().files(),
+      ...(this.deps.agents ? { agents: this.deps.agents } : {}),
       parse(file, text) {
         const w = workspace();
         if (text !== undefined) return w.parseText(file, text);

@@ -57,6 +57,8 @@ const MAX_STEPS = 500_000;
 export class Sweeper {
   /** ファイル → そのファイルに着いた時点（探して見つからなければ null）。 */
   private readonly entries = new Map<string, Reached | null>();
+  /** ファイル → そのファイルの entry を得るまでに通過したファイル集合（自身のファイルは含まない）。 */
+  private readonly entryDeps = new Map<string, Set<string>>();
   /** 道筋を探し尽くした（時間切れでなく探索が終わった）。控えに無いファイルには着かない。 */
   private exhausted = false;
   /** ファイル:行 → その行を通る道筋でファイルに入った時点と、その行に着いた時点（entryReaching）。 */
@@ -67,8 +69,32 @@ export class Sweeper {
   /** 覚えた道筋を捨てる（どれかの .lim が変わったとき）。 */
   reset(): void {
     this.entries.clear();
+    this.entryDeps.clear();
     this.lineEntries.clear();
     this.exhausted = false;
+  }
+
+  /**
+   * 1 つの .lim ファイルだけが変わったときの選択的破棄。
+   * 変更されたファイルを通過せずに到達した他ファイル（および変更ファイル自身の先頭入口）の entry は維持し、
+   * 保存直後の findRoute 再探索を回避する。
+   */
+  invalidateFile(changedFile: string): void {
+    this.lineEntries.clear();
+    this.exhausted = false;
+    for (const [f, entry] of [...this.entries.entries()]) {
+      if (entry === null) {
+        this.entries.delete(f);
+        this.entryDeps.delete(f);
+        continue;
+      }
+      const deps = this.entryDeps.get(f);
+      // 依存記録が無い、変更ファイルを途中で経由している、または変更ファイル自身に先頭以外の位置（ラベル等）から入っている場合は破棄
+      if (!deps || deps.has(changedFile) || (f === changedFile && entry.save.position.index !== 0)) {
+        this.entries.delete(f);
+        this.entryDeps.delete(f);
+      }
+    }
   }
 
   /**
@@ -81,13 +107,23 @@ export class Sweeper {
     if (this.exhausted) return null;
     const deadline = Date.now() + ROUTE_BUDGET_MS;
     let timedOut = false;
+    let curWalk: Walk | null = null;
+    let visited = new Set<string>();
     await findRoute({
       ...this.base(),
       start: this.source.entry,
       // ファイルに入った時点（そのファイルの最初の命令を実行する直前）を控える。ファイルの頭の命令の行も流せるように。
       // @define の中は除く（ほかのファイルから部品として呼ばれただけで、そのファイルに入ったのではない）
       step: (at, w) => {
-        if (!this.entries.has(at.file) && !w.runtime.state.position.unit.includes("::")) this.entries.set(at.file, capture(w, at));
+        if (w !== curWalk) {
+          curWalk = w;
+          visited = new Set<string>();
+        }
+        if (!this.entries.has(at.file) && !w.runtime.state.position.unit.includes("::")) {
+          this.entries.set(at.file, capture(w, at));
+          this.entryDeps.set(at.file, new Set(visited));
+        }
+        visited.add(at.file);
       },
       reached: () => {
         if (this.entries.has(file)) return true;
@@ -149,6 +185,16 @@ export class Sweeper {
   private async searchLine(file: string, line: number, waypoints: { file: string; line: number }[], map: StoryMap | null, deadline: number, signal?: SweepSignal): Promise<{ entry: Reached | null; at: Reached | null; timedOut: boolean }> {
     const goals = [...waypoints, { file, line }];
     const distances = map ? goals.map((g) => distancesTo(map, nodeAt(map, g.file, g.line)?.id ?? null)) : null;
+    // 選択肢の矢印を from ノード ID ごとに事前索引化（order の O(E) 線形走査を回避）
+    const choiceEdgesByFrom = new Map<string, StoryMap["edges"]>();
+    if (map) {
+      for (const e of map.edges) {
+        if (e.kind !== "choice") continue;
+        let list = choiceEdgesByFrom.get(e.from);
+        if (!list) choiceEdgesByFrom.set(e.from, (list = []));
+        list.push(e);
+      }
+    }
     let current: Walk | null = null;
     let goal = 0;
     let entry: Reached | null = null;
@@ -189,7 +235,7 @@ export class Sweeper {
             order: (at: { file: string; line: number }, options: string[], _w: Walk, targets?: (string | null)[]) => {
               const from = nodeAt(map, at.file, at.line)?.id;
               const dist = distances[Math.min(goal, distances.length - 1)]!;
-              const edges = map.edges.filter((e) => e.from === from && e.kind === "choice");
+              const edges = from ? (choiceEdgesByFrom.get(from) ?? []) : [];
               // 飛び先が分かればその場面、分からなければ地図の選択肢の矢印を文で引く
               return options
                 .map((text, i) => {
@@ -212,10 +258,10 @@ export class Sweeper {
     return { entry: hit, at: hitAt, timedOut: !hit && timedOut };
   }
 
-  /** ファイルの各行の状態（hash は呼ぶ側が足す）。entry を渡せば、その時点からファイルの中を流す（届かない行へ届く道筋）。 */
-  async sweep(file: string, from?: Reached): Promise<Omit<Sweep, "hash">> {
-    const entry = from ?? (await this.entryOf(file));
-    const base: Sweep["base"] = entry ? { game: entry.save.game, assigned: entry.assigned, stage: entry.save.stage } : { game: {}, assigned: {} };
+  /** ファイルの各行の状態（hash は呼ぶ側が足す）。entry を渡せば、その時点からファイルの中を流す（届かない行へ届く道筋）。captureFrom を渡すとそれより前の行の capture を省く。 */
+  async sweep(file: string, from?: Reached | null, untilLine?: number, captureFrom?: number): Promise<Omit<Sweep, "hash">> {
+    const entry = from === undefined ? await this.entryOf(file) : from;
+    const base: Sweep["base"] = entry ? { game: entry.save.game, temp: entry.temp, system: entry.system, assigned: entry.assigned, stage: entry.save.stage } : { game: {}, assigned: {} };
     const lines: Record<number, LineState> = {};
     const after: Record<number, AfterState> = {};
     const stages: StageState[] = [];
@@ -223,38 +269,51 @@ export class Sweeper {
     const runs: RouteStep[][] = [];
     let options = 1;
     let run = 0;
+    const shouldCapture = (line: number) => captureFrom === undefined || line >= captureFrom;
     const visit = (at: { file: string; line: number }, w: Walk): boolean => {
       // ほかのファイルに出たら打ち切る（@call・@define の呼び出しから戻ってくる途中は続ける）
       if (at.file !== file) return !w.runtime.state.callStack.some((f) => unitFile(f.return.unit) === file);
-      if (!(at.line in lines)) lines[at.line] = lineState(capture(w, at), base, run);
-      return false;
+      if (shouldCapture(at.line) && !(at.line in lines)) lines[at.line] = lineState(capture(w, at), base, run);
+      return at.line === untilLine;
     };
     /** 実行し終えるのを待っている、このファイルの行（呼び出しの浅い順）。 */
-    let pending: { line: number; depth: number }[] = [];
-    const settle = (w: Walk, depth: number, keep: { line: number; depth: number } | null) => {
+    let pending: { line: number; depth: number; before: NonNullable<AfterState["before"]> }[] = [];
+    const indexStage = (stage: StageState) => {
+      const key = JSON.stringify(stage);
+      let index = stageIndex.get(key);
+      if (index === undefined) {
+        index = stages.push(stage) - 1;
+        stageIndex.set(key, index);
+      }
+      return index;
+    };
+    const settle = (w: Walk, depth: number, keep: { line: number; depth: number } | null): Reached | null => {
+      let lastSnap: Reached | null = null;
       while (pending.length > 0 && pending.at(-1)!.depth >= depth) {
         const p = pending.at(-1)!;
         if (keep && p.line === keep.line && p.depth === keep.depth) break;
         pending.pop();
         // 本文と選択肢の行は、ページ（選択肢）を出したときの状態を持つ
         if (p.line in lines || p.line in after) continue;
-        after[p.line] = afterState(capture(w, { file, line: p.line }), base, run, (stage) => {
-          const key = JSON.stringify(stage);
-          let i = stageIndex.get(key);
-          if (i === undefined) {
-            i = stages.push(stage) - 1;
-            stageIndex.set(key, i);
-          }
-          return i;
-        });
+        lastSnap ??= capture(w, { file, line: p.line });
+        after[p.line] = { ...afterState(lastSnap, base, run, indexStage), before: p.before };
       }
+      return lastSnap;
     };
     const step = (at: { file: string; line: number }, w: Walk) => {
       const depth = w.runtime.state.callStack.length;
       const here = at.file === file ? { line: at.line, depth } : null;
       // 同じ行の続きの命令（一行が複数の命令になるもの）は、その行の終わりまで待つ
-      settle(w, depth, here);
-      if (here && !(here.line in lines) && !(here.line in after) && pending.at(-1)?.line !== here.line) pending.push(here);
+      const settledSnap = settle(w, depth, here);
+      if (untilLine !== undefined && untilLine in after) {
+        w.runtime.stop();
+        return;
+      }
+      if (here && shouldCapture(here.line) && !(here.line in lines) && !(here.line in after) && pending.at(-1)?.line !== here.line) {
+        const snap = settledSnap ?? capture(w, at);
+        const { save: { stage, ...save }, unset } = lineState(snap, base, run);
+        pending.push({ ...here, before: { save, stage: indexStage(stage), ...(unset ? { unset } : {}) } });
+      }
     };
     for (let k = 0; k < Math.min(MAX_RUNS, options); k++) {
       run = k;
@@ -274,6 +333,7 @@ export class Sweeper {
       settle(done.walk, 0, null);
       // 選んだ選択肢は足していくだけなので、行の状態はこの回の終わりの並びの先頭を指せばよい
       runs.push(done.walk.choices.map(routeStep));
+      if (untilLine !== undefined && (untilLine in lines || untilLine in after)) break;
     }
     return { file, route: entry ? entry.choices.map(routeStep) : [], how: entry ? "entry" : "file-start", base, runs, lines, after, stages };
   }
@@ -297,7 +357,8 @@ function lineState(r: Reached, base: Sweep["base"], run: number): LineState {
 
 function afterState(r: Reached, base: Sweep["base"], run: number, stageIndex: (stage: StageState) => number): AfterState {
   const { save, unset, temp, assigned, choices } = lineState(r, base, run);
-  return { stage: stageIndex(save.stage), game: save.game, ...(unset ? { unset } : {}), temp, assigned, choices };
+  const { stage, game, ...next } = save;
+  return { stage: stageIndex(stage), game, next, ...(unset ? { unset } : {}), temp, assigned, choices };
 }
 
 function sameValue(a: Value | undefined, b: Value): boolean {
@@ -314,14 +375,20 @@ export function sweepRange(sweep: Sweep, range: { from: number; to: number }): S
   const after: Record<number, AfterState> = {};
   const stages: StageState[] = [];
   const renumber = new Map<number, number>();
+  const stageAt = (old: number) => {
+    const found = renumber.get(old);
+    if (found !== undefined) return found;
+    const index = stages.push(sweep.stages[old]!) - 1;
+    renumber.set(old, index);
+    return index;
+  };
   for (const [line, state] of Object.entries(sweep.after)) {
     if (!inRange(line)) continue;
-    let i = renumber.get(state.stage);
-    if (i === undefined) {
-      i = stages.push(sweep.stages[state.stage]!) - 1;
-      renumber.set(state.stage, i);
-    }
-    after[Number(line)] = { ...state, stage: i };
+    after[Number(line)] = {
+      ...state,
+      stage: stageAt(state.stage),
+      ...(state.before ? { before: { ...state.before, stage: stageAt(state.before.stage) } } : {}),
+    };
   }
   return { ...sweep, lines, after, stages };
 }

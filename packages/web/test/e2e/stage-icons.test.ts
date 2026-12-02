@@ -18,7 +18,7 @@ describe.skipIf(!e2e)("舞台の操作アイコン", { timeout: 120_000 }, () =>
     for (const { browser } of list) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "ja-JP" });
       await page.addInitScript(() => localStorage.setItem("liminalia.studio.tourDone", "1"));
-      await page.goto(`${project.url}__liminalia/studio`);
+      await page.goto(`${project.studioUrl}__liminalia/studio`);
       await page.locator(".desk").evaluate((el: HTMLElement) => el.style.setProperty("--right-w", "340px"));
       for (const action of ["pause", "mute", "follow", "fullscreen"]) {
         const button = page.locator(`.stage-btn.stage-${action}`);
@@ -65,7 +65,7 @@ describe.skipIf(!e2e)("舞台の操作アイコン", { timeout: 120_000 }, () =>
         localStorage.setItem("liminalia.studio.tourDone", "1");
         localStorage.setItem("liminalia.studio.blocks", "0");
       });
-      await page.goto(`${project.url}__liminalia/studio?file=start&line=27`);
+      await page.goto(`${project.studioUrl}__liminalia/studio?file=start&line=27`);
       const toggle = page.locator(".facts-vars-toggle");
       await toggle.waitFor({ state: "visible", timeout: 60_000 });
       expect(await toggle.getAttribute("aria-expanded")).toBe("false");

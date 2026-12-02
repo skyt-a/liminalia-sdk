@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadProject } from "@liminalia/project";
+import { STUDIO_SHARED_KEYS } from "../src/protocol.ts";
 import { readStudioState, STUDIO_SHARED_FILE, STUDIO_STATE_FILE, writeStudioState } from "../src/server/studio-state.ts";
 
 /**
@@ -81,5 +82,34 @@ describe("共有する制作画面のデータ", () => {
     expect(state.castNotes).toEqual({ ソウ: "メモ" });
     expect(readJson(join(dir, STUDIO_SHARED_FILE))).toEqual({ sceneMarks: { "start#a": { status: "draft" }, "start#night": { status: "review" } }, castNotes: { ソウ: "メモ" } });
     expect(Object.keys(readJson(join(dir, STUDIO_STATE_FILE))).sort()).toEqual(Object.keys(personalPart).sort());
+  });
+
+  /**
+   * 「AI を使う」（docs/design/ai-mode.md の決まったこと 6）。作者ごとに使うかが違うので手元だけ（studio.json）に置き、共同作者には届けない。
+   * 既定は入なので、切のときだけ書く。知らない鍵を落とす cleanState に通さないと、黙って消える。
+   */
+  it("「AI を使う」を切にした印は studio.json だけに書き、shared.json に入れず、読み直しても残る", () => {
+    expect(STUDIO_SHARED_KEYS as readonly string[]).not.toContain("ai");
+    const project = loadProject(dir);
+    writeStudioState(project, { ...personalPart, ai: { enabled: false } });
+    expect(readJson(join(dir, STUDIO_STATE_FILE)).ai).toEqual({ enabled: false });
+    expect(existsSync(join(dir, STUDIO_SHARED_FILE)) ? readJson(join(dir, STUDIO_SHARED_FILE)).ai : undefined).toBeUndefined();
+    expect(readStudioState(project).ai).toEqual({ enabled: false });
+    // ほかの覚え書きを書き直しても、切のまま
+    writeStudioState(project, { ...readStudioState(project), lastOpen: { file: "start", line: 9 } });
+    expect(readStudioState(project).ai).toEqual({ enabled: false });
+  });
+
+  it("入（無い、true、形の違うもの）は書かない。入に戻すと印を消す", () => {
+    const project = loadProject(dir);
+    for (const ai of [{ enabled: true }, {}, { enabled: "off" }, { enabled: 0 }, "off", false, null, []]) {
+      writeStudioState(project, { ...personalPart, ai });
+      expect("ai" in readJson(join(dir, STUDIO_STATE_FILE)), JSON.stringify(ai)).toBe(false);
+      expect(readStudioState(project).ai, JSON.stringify(ai)).toBeUndefined();
+    }
+    writeStudioState(project, { ...personalPart, ai: { enabled: false } });
+    const { ai: _off, ...rest } = readStudioState(project);
+    writeStudioState(project, rest);
+    expect("ai" in readJson(join(dir, STUDIO_STATE_FILE))).toBe(false);
   });
 });

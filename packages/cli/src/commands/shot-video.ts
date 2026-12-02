@@ -438,7 +438,7 @@ export async function runShotVideo(project: Project, o: { target: string; skip: 
 
   const lang = o.language !== undefined ? `lang=${encodeURIComponent(o.language)}` : "";
   // 録画の出力（mp4 や liminalia-video.json）を作品の中に書いても読み直さないよう、ファイルの見張りを切る
-  const { server, url } = await startPlayerServer(project, 0, true, { server: { watch: null } });
+  const { server, gameUrl: url } = await startPlayerServer(project, 0, true, { server: { watch: null } });
   const { chromium } = await import("playwright-core");
   // 音: 押す操作なしで鳴らし、音の時計を実際の時間で進める（音の出口を持たない仮の出口。手元のスピーカーからは鳴らない）
   // Ctrl+C はこちらで受けて、録れた所まで書き終えてから止める（Playwright にブラウザを閉じさせない）

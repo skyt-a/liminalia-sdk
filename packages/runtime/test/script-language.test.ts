@@ -37,7 +37,7 @@ describe("sparse array equality", () => {
     expect(equals([null], new Array<Value>(1))).toBe(true);
   });
 
-  it("compares arrays created by assigning past the end symmetrically in scripts", async () => {
+  it("fills skipped array elements with JSON null", async () => {
     const src = [
       "@set game.a = []",
       "@set game.a[1] = 1",
@@ -55,7 +55,7 @@ describe("sparse array equality", () => {
     const sparse = runtime.state.game.a;
     expect(Array.isArray(sparse)).toBe(true);
     if (!Array.isArray(sparse)) throw new Error("expected an array");
-    expect(Object.hasOwn(sparse, 0)).toBe(false);
+    expect(sparse[0]).toBeNull();
     expect(pages(host.trace)).toEqual(["true", "true", "true", "false", "false"]);
   });
 });
@@ -201,7 +201,7 @@ describe("本文の出し分け", () => {
     };
     await two.runtime.start("a");
     expect(pages(two.host.trace)).toEqual(["一A", "二A", "終わり"]);
-    expect(Object.values(save!.variants ?? {})).toEqual([[1, 0]]);
+    expect(Object.values(save!.variants ?? {})).toEqual([[2, 1]]);
     const again = setup({ a: src2 });
     await again.runtime.load(save!);
     expect(pages(again.host.trace)).toEqual(["二A", "終わり"]);

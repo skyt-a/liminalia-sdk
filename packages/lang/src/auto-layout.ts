@@ -67,7 +67,7 @@ export function castSideProblems(cast: Readonly<Record<string, unknown>>): { who
     if (!entry || typeof entry !== "object" || !("side" in entry)) continue;
     const side = (entry as { side?: unknown }).side;
     if (side === "left" || side === "right") continue;
-    out.push({ who, message: `キャラクター ${who} の side は left か right で書きます（${JSON.stringify(side)}）`, hint: "定位置が無ければ side を消します（登場順に並べます）" });
+    out.push({ who, message: `キャラクター ${who} の side は left か right で書きます（${JSON.stringify(side)}）`, hint: "定位置が無ければ side を削除します（登場順に並べます）" });
   }
   return out;
 }
@@ -329,7 +329,7 @@ export function checkAutoLayout(raw: unknown, cast: Readonly<Record<string, unkn
       if (percent !== null ? percent > 1 : !names.has(p)) {
         error(
           percent !== null ? `autoLayout の positions の ${count} 人の ${p} は 0% から 100% で書きます` : `autoLayout の positions の ${count} 人の立ち位置 ${p} は、どの立ち絵の枠の positions にもありません`,
-          percent !== null ? undefined : `cast.json の差分の frame.positions に ${p} を足すか、"30%" のように画面の幅の割合で書きます`,
+          percent !== null ? undefined : `cast.json の差分の frame.positions に ${p} を追加するか、"30%" のように画面の幅の割合で書きます`,
         );
       }
     }
@@ -375,9 +375,9 @@ function checkByCount(raw: unknown, names: ReadonlySet<string>, error: (message:
         error(`autoLayout の byCount の ${count} 人の ${from} は、立ち位置の名前から立ち位置の名前へ書きます`, example);
         continue;
       }
-      // 書いた側は台本の at= に書ける名前（どの枠にも無い名前は at= に書けないので、読み替えは一度も効かない）
-      if (!names.has(from)) error(`autoLayout の byCount の ${count} 人の書いた立ち位置 ${from} は、どの立ち絵の枠の positions にもありません（この読み替えは効きません）`, `台本の at= に書く立ち位置の名前（${[...names].join(" / ")}）で書きます`);
-      if (!names.has(to)) error(`autoLayout の byCount の ${count} 人の読み替え先 ${to} は、どの立ち絵の枠の positions にもありません`, `cast.json の差分の frame.positions に ${to} を足します`);
+      // 書いた側はシナリオの at= に書ける名前（どの枠にも無い名前は at= に書けないので、読み替えは一度も効かない）
+      if (!names.has(from)) error(`autoLayout の byCount の ${count} 人の書いた立ち位置 ${from} は、どの立ち絵の枠の positions にもありません（この読み替えは効きません）`, `シナリオの at= に書く立ち位置の名前（${[...names].join(" / ")}）で書きます`);
+      if (!names.has(to)) error(`autoLayout の byCount の ${count} 人の読み替え先 ${to} は、どの立ち絵の枠の positions にもありません`, `cast.json の差分の frame.positions に ${to} を追加します`);
     }
   }
 }

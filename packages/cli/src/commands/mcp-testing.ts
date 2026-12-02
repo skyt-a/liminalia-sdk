@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { loadProject } from "@liminalia/project";
-import { both, need, PROJECT_PARAM as project, str, text, ToolError, type Tool, type ToolResult } from "./mcp-tools.ts";
+import { both, flag, need, needOperand, operand, PROJECT_PARAM as project, str, text, ToolError, type Tool, type ToolResult } from "./mcp-tools.ts";
 
 /**
  * lim mcp の道具のうち、確かめる道具（lim test、lim reach、lim migrate、lim rename、lim playtest とその記録、lim shot --video、lim crash）。
@@ -93,7 +93,7 @@ export function testingTools(host: TestingHost): Tool[] {
         const endings = args.endings === true;
         if (!target && !ending && !endings) throw new ToolError("target、ending、endings のどれかを指定してください");
         const timeout = typeof args.timeout === "number" && args.timeout > 0 ? args.timeout : 30;
-        const flags = [...(endings ? ["--endings"] : ending ? ["--ending", ending] : [target!]), "--timeout", String(timeout), "--json"];
+        const flags = [...(endings ? ["--endings"] : ending ? [flag("ending", ending)] : [operand(target!, "target")]), flag("timeout", timeout), "--json"];
         return run(host, ["reach", dir, ...flags], (timeout + 30) * 1000 * (endings ? 20 : 2));
       },
     },
@@ -116,7 +116,7 @@ export function testingTools(host: TestingHost): Tool[] {
         const dir = host.project(args);
         const write = args.write === true;
         // 確かめるだけなら、移すものがあっても誤りにしない（移すものは JSON に出る）
-        const keep = args.keepBehavior === true ? ["--keep-behavior"] : Array.isArray(args.keepBehavior) && args.keepBehavior.length > 0 ? ["--keep-behavior", args.keepBehavior.map(String).join(",")] : [];
+        const keep = args.keepBehavior === true ? ["--keep-behavior"] : Array.isArray(args.keepBehavior) && args.keepBehavior.length > 0 ? [flag("keep-behavior", args.keepBehavior.map(String).join(","))] : [];
         const r = await host.lim(["migrate", dir, ...(write ? [] : ["--check"]), ...keep, "--json"]);
         if (!write) {
           try {
@@ -145,7 +145,7 @@ export function testingTools(host: TestingHost): Tool[] {
         const dir = host.project(args);
         const kind = need(args, "kind");
         if (!(RENAME_KINDS as readonly string[]).includes(kind)) throw new ToolError(`kind は ${RENAME_KINDS.join("、")} のどれかです`);
-        return run(host, ["rename", dir, kind, need(args, "from"), need(args, "to")]);
+        return run(host, ["rename", dir, kind, needOperand(args, "from"), needOperand(args, "to")]);
       },
     },
     {
@@ -168,7 +168,7 @@ export function testingTools(host: TestingHost): Tool[] {
         const dir = host.project(args);
         const runs = typeof args.runs === "number" && Number.isInteger(args.runs) && args.runs > 0 && args.runs <= 20 ? args.runs : 1;
         const avoid = str(args, "avoidEnding");
-        return run(host, ["playtest", dir, "--json", "--fast", "--log", "--runs", String(runs), ...(args.rebuild === true ? ["--rebuild"] : []), ...(avoid ? ["--avoid-ending", avoid] : [])], 30 * 60_000);
+        return run(host, ["playtest", dir, "--json", "--fast", "--log", flag("runs", runs), ...(args.rebuild === true ? ["--rebuild"] : []), ...(avoid ? [flag("avoid-ending", avoid)] : [])], 30 * 60_000);
       },
     },
     {
@@ -235,6 +235,7 @@ export function testingTools(host: TestingHost): Tool[] {
       },
       run: async (args) => {
         const dir = host.project(args);
+        const start = needOperand(args, "start");
         const split = str(args, "split");
         if (split !== undefined && split !== "file" && split !== "chapter") throw new ToolError("split は file か chapter です");
         const base = loadProject(dir).paths.out;
@@ -247,14 +248,13 @@ export function testingTools(host: TestingHost): Tool[] {
           [
             "shot",
             dir,
-            need(args, "start"),
-            "--video",
-            out,
-            ...(pages ? ["--pages", pages] : []),
-            ...(split ? ["--split", split] : []),
-            ...(str(args, "until") ? ["--until", str(args, "until")!] : []),
+            start,
+            flag("video", out),
+            ...(pages ? [flag("pages", pages)] : []),
+            ...(split ? [flag("split", split)] : []),
+            ...(str(args, "until") ? [flag("until", str(args, "until")!)] : []),
             ...(args.resume === true ? ["--resume"] : []),
-            ...(typeof args.redo === "number" && Number.isInteger(args.redo) && args.redo > 0 ? ["--redo", String(args.redo)] : []),
+            ...(typeof args.redo === "number" && Number.isInteger(args.redo) && args.redo > 0 ? [flag("redo", args.redo)] : []),
           ],
           6 * 60 * 60_000,
         );
@@ -279,7 +279,7 @@ export function testingTools(host: TestingHost): Tool[] {
         const dir = host.project(args);
         const file = within(dir, need(args, "file"), "記録のファイル");
         const maps = str(args, "maps");
-        const r = await host.lim(["crash", dir, file, ...(maps ? ["--maps", within(dir, maps, "ソースマップのフォルダ")] : []), "--json"]);
+        const r = await host.lim(["crash", dir, file, ...(maps ? [flag("maps", within(dir, maps, "ソースマップのフォルダ"))] : []), "--json"]);
         // 位置を戻せなくても、台本の位置は返す（誤りにしない）
         return text(r.out, r.out.trim().startsWith("{") ? false : r.code !== 0);
       },

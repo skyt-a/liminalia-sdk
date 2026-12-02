@@ -79,6 +79,7 @@ export const CORE_COMMANDS_EN: Readonly<Record<string, CommandEnglish>> = {
       "hide-window": "true hides the message window during the transition (while fading) and shows it again with the next text. If omitted, the window stays shown (also when swapping variants of a CG)",
       "keep-text": "true keeps the previous page's name and text until the next text when this line comes right after a page is advanced with a click (so the line stays visible while a CG variant changes). Text already cleared by an earlier line doesn't come back. ui.message.keepText in liminalia.json brings back the old behavior for the whole game",
       alt: "Description of the picture (not shown on screen; passed to screen readers and text-to-speech with the next text)",
+      grade: "Color grading for the background image: morning, dusk, night, none, or a name from ui.backgroundGrades",
       tone: "Tone applied to sprites while this background is shown (the same names as @tone; none applies no tone). If omitted, the tone from ui.backgroundTones in liminalia.json. Sprites given a tone with @tone keep that one",
     },
     keywords: ["background", "location", "scene change", "transition", "wipe"],
@@ -224,11 +225,16 @@ export const CORE_COMMANDS_EN: Readonly<Record<string, CommandEnglish>> = {
     params: { time: `${FADE_OUT}. Can also be written without a name (@stop-bgm 600ms)` },
     keywords: ["stop BGM", "stop music", "fade out"],
   },
+  "audio-mix": {
+    summary: "Apply a mix preset for the scene",
+    params: { name: "Name under ui.sound.mixes, or none to clear", time: "Time to fade the mix volume" },
+  },
   se: {
     summary: "Play a sound effect",
     params: {
       file: "Audio file",
       channel: "Playback channel. A sound on the same channel replaces the previous one",
+      bus: "Volume group: se for sound effects, ambience for ambient sound",
       volume: VOLUME,
       time: FADE_IN,
       loop: "Loop",

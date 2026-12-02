@@ -1,9 +1,10 @@
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Browser, Page } from "playwright-core";
 import { encodePng } from "../../pwa-icons.ts";
 import { browsers, e2e, startProject, type TestProject } from "./harness.ts";
+import { MODEL_THUMBNAIL_PAGE, STUDIO_PAGE } from "@liminalia/studio/protocol";
 
 /**
  * 公式のプラグインの Live2D と Spine の立ち絵（plugins/live2d、plugins/spine）を、実際のブラウザで確かめる。
@@ -12,8 +13,9 @@ import { browsers, e2e, startProject, type TestProject } from "./harness.ts";
  */
 
 const ROOT = resolve(import.meta.dirname, "../../../..");
-const LIVE2D = join(ROOT, "plugins/live2d");
-const SPINE = join(ROOT, "plugins/spine");
+const OFFICIAL_PLUGINS = resolve(ROOT, process.env.LIMINALIA_TEST_OFFICIAL_PLUGINS ?? "../liminalia-plugin", "plugins");
+const LIVE2D = join(OFFICIAL_PLUGINS, "live2d");
+const SPINE = join(OFFICIAL_PLUGINS, "spine");
 
 /** 左上が赤、右上が緑、左下が青、右下が白の 64×64 の絵。 */
 function quadrants(): Buffer {
@@ -174,6 +176,40 @@ describe.skipIf(!e2e)("Live2D と Spine の立ち絵（公式のプラグイン�
   afterAll(async () => {
     for (const b of list ?? []) await b.browser.close();
     await project?.close();
+  });
+
+  it("Studio の差分と立ち絵にモデルの画像を出し、作り直さずに開き直せる", async () => {
+    const folder = join(project.dir, ".liminalia/model-thumbnails");
+    for (const { browser } of list) {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      await page.addInitScript(() => localStorage.setItem("liminalia.studio.tourDone", "1"));
+      const openCast = async () => {
+        await page.goto(new URL(STUDIO_PAGE, project.studioUrl).href);
+        await page.locator(".cm-content").waitFor({ state: "attached" });
+        await page.keyboard.press("Control+4");
+      };
+      const generated = () => page.locator('.chars-variant-image[data-image*="data:image/png"]');
+      const checkCast = async (name: string, count: number) => {
+        await page.locator(".chars-list button", { hasText: name }).first().click();
+        await expect.poll(() => generated().count(), { timeout: 25000 }).toBe(count);
+        expect(await page.locator(".chars-stand img").getAttribute("src")).toMatch(/^data:image\/png;base64,/);
+        const urls = await generated().evaluateAll((elements) => elements.map((el) => el.getAttribute("data-image")));
+        expect(new Set(urls).size).toBeGreaterThan(1);
+      };
+      await openCast();
+      await checkCast("アカリ", 3);
+      await checkCast("ソウ", 3);
+      await expect.poll(() => existsSync(folder) ? readdirSync(folder).filter((file) => file.endsWith(".json")).length : 0).toBe(6);
+      const loads: string[] = [];
+      page.on("request", (request) => {
+        if (new URL(request.url()).pathname === MODEL_THUMBNAIL_PAGE) loads.push(request.url());
+      });
+      await openCast();
+      await checkCast("アカリ", 3);
+      await checkCast("ソウ", 3);
+      expect(loads).toEqual([]);
+      await page.close();
+    }
   });
 
   it("差分の名前で表情と動きを替え、口パク、マスク、セーブとロード、スキップに合わせて描く", async () => {

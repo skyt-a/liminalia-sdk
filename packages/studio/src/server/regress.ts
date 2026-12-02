@@ -1,8 +1,10 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { projectFlow, type Project } from "@liminalia/project";
 import type { RegressEvent, RegressResult } from "../protocol.ts";
 import type { BrowserPage, BrowserProvider } from "./browser.ts";
+import { inspectScreenLayout } from "@liminalia/editor/screen-layout";
+import { removeStoreEntry, requireStoreDir, storeDir } from "./store-dir.ts";
 import { StudioError } from "./workspace.ts";
 
 /**
@@ -10,6 +12,8 @@ import { StudioError } from "./workspace.ts";
  * そのシーンの頭から始めて一ページ目を出し切ったところで撮り（演出を弱め、動きを止める）、基準（.liminalia/regress/baseline）と比べる。
  * 違う画素が threshold % を超えたものを知らせ、違うところを赤くした画像を .liminalia/regress/diff に置く。
  * 基準の無いシーンは基準にし、update なら今のものを基準にする。ページは開発サーバーのプレイヤーを browser.ts の開き方で開く。
+ * 置き場（.liminalia/regress とその下の三つ）がリンクなら使わない（リンク先を消したり、そこへ書いたりしない。./store-dir.ts）。
+ * 置き場の中の画像のリンクは読まず、基準の画像のリンクはリンクそのものを外してから書く。
  */
 
 export const REGRESS_DIR = ".liminalia/regress";
@@ -21,8 +25,10 @@ export const regressFileOf = (id: string) => `${id.replace(/[#/\\:*?"<>|]/g, "_"
 /** 置き場の画像（kind は baseline・current・diff）。無い・置き場の外は 404。 */
 export function readRegressImage(project: Project, kind: string, name: string): Buffer {
   if (!(KINDS as readonly string[]).includes(kind) || !/^[^/\\]+\.png$/.test(name)) throw new StudioError(404, "画像がありません");
-  const path = join(project.root, REGRESS_DIR, kind, name);
-  if (!existsSync(path)) throw new StudioError(404, "画像がありません");
+  const dir = storeDir(project.root, REGRESS_DIR, kind);
+  if (dir === null) throw new StudioError(404, "画像がありません");
+  const path = join(dir, name);
+  if (lstatSync(path, { throwIfNoEntry: false })?.isFile() !== true) throw new StudioError(404, "画像がありません");
   return readFileSync(path);
 }
 
@@ -64,22 +70,25 @@ async function run(o: { provider: BrowserProvider; base: string; project: Projec
   const { project } = o;
   const flow = await projectFlow(project);
   const scenes = flow.scenes.filter((s) => s.anchor);
-  const root = resolve(project.root, REGRESS_DIR);
-  const [baseline, current, diff] = [join(root, "baseline"), join(root, "current"), join(root, "diff")];
-  rmSync(current, { recursive: true, force: true });
-  rmSync(diff, { recursive: true, force: true });
+  const [baseline, current, diff] = KINDS.map((kind) => requireStoreDir(project.root, REGRESS_DIR, kind)) as [string, string, string];
+  removeStoreEntry(current);
+  removeStoreEntry(diff);
   for (const d of [current, baseline, diff]) mkdirSync(d, { recursive: true });
-  const result: RegressResult = { scenes: scenes.length, changed: [], added: [], failed: [], updated: o.update };
+  const result: RegressResult = { scenes: scenes.length, changed: [], added: [], failed: [], layout: [], updated: o.update };
   const names = new Set<string>();
   for (const [i, scene] of scenes.entries()) {
     if (o.signal.aborted) return;
     push({ type: "progress", done: i, total: scenes.length, scene: scene.id });
     const name = regressFileOf(scene.id);
     const base = join(baseline, name);
+    // 基準の画像がリンクなら、リンクそのものを外す（リンク先を読んだり、そこへ写したりしない）
+    if (lstatSync(base, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(base);
     let page: BrowserPage | null = null;
     try {
       page = await o.provider.open(`${o.base.replace(/\/$/, "")}/?start=${encodeURIComponent(scene.id)}&autostart=1`, project.screen);
       const shot = await shoot(page);
+      const issues = await page.evaluate(inspectScreenLayout, null);
+      if (issues.length) result.layout!.push({ scene: scene.id, issues });
       names.add(name);
       writeFileSync(join(current, name), shot);
       if (o.update || !existsSync(base)) {
@@ -94,13 +103,20 @@ async function run(o: { provider: BrowserProvider; base: string; project: Projec
         writeFileSync(join(diff, name), r.diff);
       }
     } catch (e) {
-      result.failed.push({ scene: scene.id, error: e instanceof Error ? e.message.split("\n")[0]! : String(e) });
+      console.error(`Studio: regress (${scene.id})`, e);
+      const first = e instanceof Error ? e.message.split("\n")[0]! : String(e);
+      result.failed.push({ scene: scene.id, error: /[\u3040-\u30ff\u4e00-\u9fff]/.test(first) ? first : "ページを時間内に表示できませんでした" });
     } finally {
       await page?.close().catch(() => undefined);
     }
   }
   // 今のシナリオに無いシーンの基準は消す
-  if (result.failed.length === 0) for (const f of readdirSync(baseline)) if (!names.has(f)) rmSync(join(baseline, f));
+  if (result.failed.length === 0) {
+    for (const f of readdirSync(baseline)) {
+      // フォルダは消さない（前と同じ）。リンクはリンクそのものだけを外す
+      if (!names.has(f) && lstatSync(join(baseline, f)).isDirectory() === false) unlinkSync(join(baseline, f));
+    }
+  }
   result.changed.sort((a, b) => b.ratio - a.ratio);
   push({ type: "done", result });
 }

@@ -177,8 +177,9 @@ const pluginRows = await ja.locator(".check-problems .msg").allTextContents();
 expect("投げたプラグインもそのプラグインの診断として出る", pluginRows.some((t) => t.includes("わざと失敗") && t.includes("broken")), pluginRows);
 await ja.screenshot({ path: join(shots, "05-check-plugin-ja.png") });
 await ja.locator('.check-pill[data-category="plugin"]').click();
-await ja.locator(".check-card button.primary", { hasText: "全ルートテスト" }).click();
-await ja.waitForFunction(() => /\d+%/.test(document.querySelector(".check-big b")?.textContent ?? ""), undefined, { timeout: 60000 });
+// 全ルートテストのカードの「全ルートテストを実行」。終わると、カードに到達した行の数が出る（割合は title に入る）
+await ja.locator(".check-run-card .check-coverage-run").click();
+await ja.waitForFunction(() => /\d+%/.test(document.querySelector(".check-run-card .check-card-value")?.getAttribute("title") ?? ""), undefined, { timeout: 60000 });
 await ja.locator(".check-endings button").click();
 await ja.waitForSelector(".map-endings-row");
 await ja.waitForTimeout(500);

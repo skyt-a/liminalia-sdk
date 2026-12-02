@@ -17,9 +17,9 @@ export function markRestrictedFlag(): void {
  * 制限付きで読んだ作品を書き出さないときの断り。制限した理由で直し方を分ける（--restricted と LIMINALIA_RESTRICTED=1）。
  */
 export function restrictedBuildMessage(env: Readonly<Record<string, string | undefined>> = process.env, byFlag = restrictedFlag): string {
-  if (byFlag) return "--restricted を付けたので書き出しません（作品のプラグインを読まずに書き出すと、別のゲームになります）。--restricted を外すと書き出せます";
-  if (env.LIMINALIA_RESTRICTED === "1") return "環境変数 LIMINALIA_RESTRICTED=1 で制限付きにしているので書き出しません。LIMINALIA_RESTRICTED を外すと書き出せます";
-  return "制限付きで開いているので書き出しません（作品のプラグインを読まずに書き出すと、別のゲームになります）";
+  if (byFlag) return "--restricted が指定されているため書き出せません（プロジェクトのプラグインを読み込まずに書き出すと、別のゲームになります）。--restricted を外してから書き出してください";
+  if (env.LIMINALIA_RESTRICTED === "1") return "環境変数 LIMINALIA_RESTRICTED=1 で制限付きになっているため書き出せません。LIMINALIA_RESTRICTED を外してから書き出してください";
+  return "制限付きで開いているため書き出せません（プロジェクトのプラグインを読み込まずに書き出すと、別のゲームになります）";
 }
 
 /** CLI のどのコマンドも使う、プロジェクトとプラグインを読み込んだもの。 */

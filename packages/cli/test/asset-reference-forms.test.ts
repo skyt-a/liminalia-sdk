@@ -131,7 +131,6 @@ const NAMES_AS_TEXT: Record<string, string> = {
   "staff-roll.file": "data フォルダの JSON。中の {img …} は上の表の data として文字で探す",
 };
 
-const ROOT = resolve(import.meta.dirname, "../../..");
 const TEMPLATE = resolve(import.meta.dirname, "../../../templates/default");
 let base: string;
 let dir: string;
@@ -360,9 +359,7 @@ describe("素材を指す書き方の表", () => {
     expect(Object.keys(TEXT_SOURCES).sort()).toEqual([...ASSET_TEXT_SOURCES].sort());
   });
 
-  it("素材やファイルの名前を文字の型で受ける引数は、扱い方を表に書いてある（標準の命令と公式のプラグイン）", async () => {
-    const config = JSON.parse(readFileSync(join(dir, "liminalia.json"), "utf8")) as Record<string, unknown>;
-    writeFileSync(join(dir, "liminalia.json"), JSON.stringify({ ...config, plugins: [join(ROOT, "plugins/live2d"), join(ROOT, "plugins/spine")] }));
+  it("素材やファイルの名前を文字の型で受ける引数は、扱い方を表に書いてある（標準の命令）", async () => {
     const { registry } = await loadContext(dir);
     const listed = Object.keys(NAMES_AS_TEXT);
     const found: string[] = [];

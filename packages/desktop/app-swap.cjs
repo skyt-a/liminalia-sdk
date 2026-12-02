@@ -150,7 +150,7 @@ pid=$1; target=$2; incoming=$3; backup=$4; result=$5; started=$6; waitfor=$7; ex
 shift 8
 carried="$result.carried"
 report() { printf '{"ok":%s,"code":"%s"}\\n' "$1" "$2" > "$result.tmp" && mv -f "$result.tmp" "$result"; }
-launch() { dir=$1; shift; (cd "$dir" && nohup "./$exe" "$@" >/dev/null 2>&1 &); }
+launch() { dir=$1; shift; (cd "$dir" && nohup "$dir/$exe" "$@" >/dev/null 2>&1 &); }
 carry_back() {
   if [ -f "$carried" ]; then
     while IFS= read -r name; do
@@ -159,9 +159,7 @@ carry_back() {
   fi
 }
 stop_new() {
-  ps -eo pid=,args= | while read -r p c; do
-    case "$c" in "$target"/*) kill "-$1" "$p" 2>/dev/null ;; esac
-  done
+  kill -s "$1" -- "-$new_group" 2>/dev/null || :
 }
 : > "$carried"
 i=0
@@ -170,6 +168,9 @@ while kill -0 "$pid" 2>/dev/null; do
   if [ "$i" -gt 240 ]; then report false timeout; exit 1; fi
   sleep 0.25
 done
+if ! command -v setsid >/dev/null 2>&1; then
+  report false launch; launch "$target" "$@"; exit 1
+fi
 if ! mv "$target" "$backup"; then report false backup; launch "$target" "$@"; exit 1; fi
 if ! mv "$incoming" "$target"; then
   rm -rf "$target"
@@ -184,7 +185,10 @@ done
 if [ -d "$backup/resources/packs" ] && [ ! -e "$target/resources/packs" ]; then
   mv "$backup/resources/packs" "$target/resources/packs" && printf '%s\\n' "resources/packs" >> "$carried"
 fi
-launch "$target" "$@"
+# ジョブ制御を切り、setsid がそのまま新しいプロセスグループの先頭になるようにする。
+set +m
+(cd "$target" && exec setsid nohup "$target/$exe" "$@") </dev/null >/dev/null 2>&1 &
+new_group=$!
 i=0
 while [ ! -e "$started" ]; do
   i=$((i + 1))
@@ -249,6 +253,14 @@ async function teamOf(app) {
 }
 
 /**
+ * @param {string} msg
+ * @param {"corrupted" | "verify" | "unknown"} code
+ */
+function swapError(msg, code) {
+  return Object.assign(new Error(msg), { updateCode: code });
+}
+
+/**
  * 取り寄せたものを展開し、同じアプリの同じ版であることを確かめて、新しいもの（incoming）の場所を plan に入れる。違えば投げる。
  * check.version は更新の情報の版、check.bundleId（Mac）は今のアプリの ID、check.name（Linux）は今のゲームの package.json の name。
  * 展開は別のプロセスで行う（大きなゲームでも、ゲームの画面を止めない）。
@@ -264,40 +276,53 @@ async function prepare(archive, plan, platform, check) {
   const update = require("./update.cjs");
   if (platform === "darwin") {
     const bad = update.listZip(archive).filter((e) => update.safeEntryPath(e.name) === null);
-    if (bad[0]) throw new Error(`zip に展開先の外を指す名前があります: ${bad[0].name}`);
-    await run("/usr/bin/ditto", ["-x", "-k", "--sequesterRsrc", archive, plan.staging]);
+    if (bad[0]) throw swapError(`zip に展開先の外を指す名前があります: ${bad[0].name}`, "verify");
+    try {
+      await run("/usr/bin/ditto", ["-x", "-k", "--sequesterRsrc", archive, plan.staging]);
+    } catch (e) {
+      throw swapError(field(e, "stderr") || (e instanceof Error ? e.message : String(e)), "corrupted");
+    }
     const apps = fs.readdirSync(plan.staging).filter((n) => n.endsWith(".app"));
-    if (apps.length !== 1 || !apps[0]) throw new Error("zip の中にアプリ（.app）がありません");
+    if (apps.length !== 1 || !apps[0]) throw swapError("zip の中にアプリ（.app）がありません", "corrupted");
     const incoming = path.join(plan.staging, apps[0]);
     const id = await plistValue(incoming, "CFBundleIdentifier");
-    if (id !== check.bundleId) throw new Error(`zip の中のアプリが違います（${id}）`);
+    if (id !== check.bundleId) throw swapError(`zip の中のアプリが違います（${id}）`, "verify");
     const version = await plistValue(incoming, "CFBundleShortVersionString");
-    if (version !== check.version) throw new Error(`zip の中のアプリのバージョン（${version}）が更新情報（${check.version}）と一致しません`);
+    if (version !== check.version) throw swapError(`zip の中のアプリのバージョン（${version}）が更新情報（${check.version}）と一致しません`, "verify");
     try {
       await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", incoming]);
     } catch (e) {
-      throw new Error(`新しいアプリの署名を確かめられません\n${field(e, "stderr") || String(e)}`);
+      throw swapError(`新しいアプリの署名を確かめられません\n${field(e, "stderr") || String(e)}`, "verify");
     }
     const now = await teamOf(plan.target);
     const next = await teamOf(incoming);
-    if (now && now !== next) throw new Error(`新しいアプリの署名（${next || "署名者なし"}）が今のアプリ（${now}）と違います`);
+    if (now && now !== next) throw swapError(`新しいアプリの署名（${next || "署名者なし"}）が今のアプリ（${now}）と違います`, "verify");
     plan.incoming = incoming;
     return plan;
   }
   if (platform === "linux") {
     // 先に名前を確かめてから展開する（外を指す名前は受けない）
-    const names = (await run("tar", ["-tzf", archive], { maxBuffer: 64 * 1024 * 1024 })).stdout.split("\n").filter(Boolean);
+    let names;
+    try {
+      names = (await run("tar", ["-tzf", archive], { maxBuffer: 64 * 1024 * 1024 })).stdout.split("\n").filter(Boolean);
+    } catch (e) {
+      throw swapError(field(e, "stderr") || (e instanceof Error ? e.message : String(e)), "corrupted");
+    }
     const bad = names.filter((n) => update.safeEntryPath(n) === null);
-    if (bad.length > 0) throw new Error(`tar.gz に展開先の外を指す名前があります: ${bad[0]}`);
-    await run("tar", ["-xzf", archive, "-C", plan.staging, "--no-same-owner"]);
+    if (bad.length > 0) throw swapError(`tar.gz に展開先の外を指す名前があります: ${bad[0]}`, "verify");
+    try {
+      await run("tar", ["-xzf", archive, "-C", plan.staging, "--no-same-owner"]);
+    } catch (e) {
+      throw swapError(field(e, "stderr") || (e instanceof Error ? e.message : String(e)), "corrupted");
+    }
     const top = fs.readdirSync(plan.staging).filter((n) => !n.startsWith("."));
     const only = top.length === 1 ? top[0] : undefined;
     const nested = only !== undefined && fs.statSync(path.join(plan.staging, only)).isDirectory();
     const incoming = nested && only !== undefined ? path.join(plan.staging, only) : plan.staging;
-    if (!fs.existsSync(path.join(incoming, plan.exe))) throw new Error(`tar.gz の中に ${plan.exe} がありません`);
+    if (!fs.existsSync(path.join(incoming, plan.exe))) throw swapError(`tar.gz の中に ${plan.exe} がありません`, "corrupted");
     const pkg = readAppPackage(incoming);
-    if (check.name && pkg.name !== check.name) throw new Error(`tar.gz の中のゲームが違います（${pkg.name}）`);
-    if (pkg.version !== check.version) throw new Error(`tar.gz の中のゲームのバージョン（${pkg.version}）が更新情報（${check.version}）と一致しません`);
+    if (check.name && pkg.name !== check.name) throw swapError(`tar.gz の中のゲームが違います（${pkg.name}）`, "verify");
+    if (pkg.version !== check.version) throw swapError(`tar.gz の中のゲームのバージョン（${pkg.version}）が更新情報（${check.version}）と一致しません`, "verify");
     if (!nested) {
       // 直下に展開されたもの: 隣の名前へ移して、それを入れ替える
       fs.renameSync(plan.staging, `${plan.staging}.dir`);
@@ -305,7 +330,7 @@ async function prepare(archive, plan, platform, check) {
     } else plan.incoming = incoming;
     return plan;
   }
-  throw new Error(`${platform} では本体を入れ替えられません`);
+  throw swapError(`${platform} では本体を入れ替えられません`, "unknown");
 }
 
 /**
@@ -321,7 +346,7 @@ function readAppPackage(folder) {
       // 次へ
     }
   }
-  throw new Error("新しいゲームの package.json を読めません");
+  throw swapError("新しいゲームの package.json を読めません", "corrupted");
 }
 
 /**

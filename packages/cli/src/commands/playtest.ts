@@ -1,4 +1,6 @@
-import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { readPlayRecording, type PlayRecording } from "@liminalia/editor/play-recording";
+import { replayPlay, type ReplayResult } from "../play-replay.ts";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { loadProject } from "@liminalia/project";
 import { findChromium } from "../chromium.ts";
@@ -24,6 +26,8 @@ export { DRIVE_SOURCE } from "../playtest-drive.ts";
  */
 export interface PlaytestOptions {
   target?: string;
+  recording?: string;
+  frames?: { path: string; fps: number };
   build?: boolean;
   runs: number;
   choose: number[];
@@ -76,6 +80,9 @@ interface DriveResult {
 export async function runPlaytest(dir: string, o: PlaytestOptions): Promise<boolean> {
   const project = loadProject(dir);
   const en = o.language === "en";
+  const recording = o.recording ? readPlayRecording(JSON.parse(readFileSync(o.recording, "utf8"))) : null;
+  if (o.frames && !o.recording) throw new Error("--frames は --recording と一緒に使ってください");
+  if (o.recording && (!recording || recording.project !== project.config.id)) throw new Error(en ? "Use a valid recording for this project" : "このプロジェクトの操作記録を指定してください");
   if (o.build) {
     if (!(await runBuild(dir, { targets: ["browser"], import: true, verify: false }))) return false;
   }
@@ -85,6 +92,7 @@ export async function runPlaytest(dir: string, o: PlaytestOptions): Promise<bool
     throw new Error(o.target ? `${o.target} に index.html がありません（書き出したブラウザ版のフォルダを指定します）` : "書き出したブラウザ版がありません（lim build browser か、--rebuild を付けて）");
   }
   const shots = join(project.paths.out, "playtest");
+  if (recording) return runRecording(target, shots, recording, o);
   const watch = await playtestWatch(project, o.watch);
   if (watch && !o.json) for (const line of watch.notes) console.log(line);
   const { chromium } = await import("playwright-core");
@@ -144,6 +152,46 @@ export async function runPlaytest(dir: string, o: PlaytestOptions): Promise<bool
   else if (en) console.log(ok ? `\n${results.length === 1 ? "The run" : `All ${results.length} runs`} played to the end` : `\nSome runs didn't reach the end or had errors${existsSync(shots) ? ` (screenshots in ${shown(shots)})` : ""}`);
   else console.log(ok ? `\n${results.length} 通り、どれも最後まで流せました` : existsSync(shots) ? `\n最後まで流せなかったか、エラーの出たものがあります（画面は ${shown(shots)}）` : "\n最後まで流せなかったか、エラーの出たものがあります");
   return ok;
+}
+
+async function runRecording(target: string, shots: string, recording: PlayRecording, o: PlaytestOptions): Promise<boolean> {
+  const { chromium } = await import("playwright-core");
+  const { server, url } = await serveFolder(target);
+  let browser: import("playwright-core").Browser | undefined;
+  try {
+    browser = await chromium.launch({ executablePath: findChromium(), args: ["--mute-audio"] });
+    const page = await browser.newPage({ viewport: recording.viewport });
+    if (o.frames) {
+      const { renderPlayFrames } = await import("../play-frames.ts");
+      const result = await renderPlayFrames(page, url, recording, { ...o.frames, timeout: o.timeoutSeconds * 1000, stuck: o.stuckSeconds * 1000 });
+      console.log(o.json ? JSON.stringify({ ok: true, ...result }) : o.language === "en" ? `Exported ${result.frames} frames and audio to ${result.out}` : `${result.frames} コマと音声を書き出しました。${result.out}`);
+      return true;
+    }
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const result: ReplayResult & { shot?: string; errors?: string[] } = await replayPlay(page, url, recording, { timeout: o.timeoutSeconds * 1000, stuck: o.stuckSeconds * 1000 });
+    if (errors.length) {
+      result.errors = errors;
+      result.ok = false;
+    }
+    if (!result.ok) {
+      mkdirSync(shots, { recursive: true });
+      const shot = join(shots, "replay.png");
+      await page.screenshot({ path: shot }).then(() => { result.shot = shot; }).catch(() => {
+        // 描画が終わっていることもある。結果には再生の失敗を残す。
+      });
+    }
+    if (o.json) console.log(JSON.stringify(result, null, 2));
+    else if (result.ok) console.log(o.language === "en" ? `Replayed ${result.steps} steps` : `操作記録を ${result.steps} ステップ再生しました`);
+    else {
+      console.log(o.language === "en" ? `Replay stopped after ${result.steps} steps` : `操作記録の再生は ${result.steps} ステップで停止しました`);
+      console.log(JSON.stringify(result, null, 2));
+    }
+    return result.ok;
+  } finally {
+    await browser?.close();
+    server.close();
+  }
 }
 
 /** 今のフォルダからのパス（外なら絶対パス）。 */

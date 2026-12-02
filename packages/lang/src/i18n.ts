@@ -643,7 +643,7 @@ export function checkTranslation(file: unknown, path: string, scripts: ReadonlyM
     // 訳のあとで原文が変わった（固定の行 ID の行。訳は使われ続ける）
     else if (typeof entry?.translatedFrom === "string" || (t.id && typeof entry?.source === "string" && entry.source !== t.source)) outdated++;
   }
-  if (untranslated > 0) at("info", "untranslated", `訳のない項目が ${untranslated} 件あります（原文を表示します）`, "lim i18n で一覧に足し、訳を書きます（--count で文字数を数えます）");
+  if (untranslated > 0) at("info", "untranslated", `訳のない項目が ${untranslated} 件あります（原文を表示します）`, "lim i18n で一覧に追加し、訳を書きます（--count で文字数を数えます）");
   if (outdated > 0) at("info", "outdated-translation", `訳のあとで原文が変わった項目が ${outdated} 件あります（前の原文の訳を表示します）`, "lim i18n --export xliff --changed で訳し直す分を書き出します");
   if (unused > 0) at("warning", "unused-translation", `使われていない訳が ${unused} 件あります（原文が変わったか削除された行）`, "lim i18n で今のシナリオに合わせます（訳は破棄せず、引き継ぐか stale に残します）");
   const stale = Object.keys(f.stale ?? {}).length;

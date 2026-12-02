@@ -12,9 +12,9 @@ export function detectPlatform(): Platform {
   // iPadOS の Safari は Mac を名乗るので、タッチの点の数で見分ける
   const ipad = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
   const mobile = data?.mobile === true || /Android|iPhone|iPad|iPod|Mobile/.test(ua) || ipad;
-  const w = typeof window === "undefined" ? undefined : (window as Window & { liminaliaDesktop?: unknown; webkit?: { messageHandlers?: unknown } });
+  const w = typeof window === "undefined" ? undefined : (window as Window & { liminaliaDesktop?: unknown; liminaliaPortablePlayer?: boolean; webkit?: { messageHandlers?: unknown } });
   // スマホ版のアプリ: iOS は Safari を名乗らない WebView、Android は WebView の印（; wv)）
   const iosApp = /iPhone|iPad|iPod/.test(ua) || ipad ? !/Safari\//.test(ua) && !!w?.webkit?.messageHandlers : false;
   const androidApp = /Android/.test(ua) && /; wv\)/.test(ua);
-  return { device: mobile ? "mobile" : "pc", app: !!w?.liminaliaDesktop || iosApp || androidApp };
+  return { device: mobile ? "mobile" : "pc", app: !!w?.liminaliaDesktop || w?.liminaliaPortablePlayer === true || iosApp || androidApp };
 }

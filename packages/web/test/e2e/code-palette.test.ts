@@ -22,7 +22,7 @@ describe.skipIf(!e2e)("コード表示の部品欄", { timeout: 120_000 }, () =>
         localStorage.setItem("liminalia.studio.blocks", "0");
         localStorage.setItem("liminalia.studio.closedPanels", '["flow"]');
       });
-      await page.goto(`${project.url}__liminalia/studio`);
+      await page.goto(`${project.studioUrl}__liminalia/studio`);
       await page.waitForSelector(".blk", { timeout: 30_000 });
       if (!(await page.locator(".blk-palette").isVisible())) {
         throw new Error(`palette hidden: ${await page.locator(".blk").getAttribute("class")}`);

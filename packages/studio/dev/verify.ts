@@ -434,6 +434,8 @@ try {
       await slow.waitForTimeout(1500);
       await app(slow, "ed.gotoLine(21)");
       await slow.waitForTimeout(800);
+      // 制作画面が先に読んだ同じ画像を覗き窓が使い回さないよう、ここからはキャッシュを使わない（読める前の枠を確かめる）
+      await (await slow.context().newCDPSession(slow)).send("Network.setCacheDisabled", { cacheDisabled: true });
       const sb = (await slow.locator(".lim-chip-bg", { hasText: "hill_dusk" }).first().boundingBox())!;
       await slow.mouse.move(sb.x + 5, sb.y + 5);
       await slow.mouse.move(sb.x + 8, sb.y + 6);
@@ -653,7 +655,8 @@ try {
     });
     ok(
       "全画面: 舞台（帯ごと）だけが全画面で、16:9 のまま画面に収まる",
-      fs.element === "stage" && Math.abs(fs.ratio - 16 / 9) < 0.01 && fs.bottom <= fs.vh + 0.5 && (fs.w >= fs.vw - 1 || fs.h >= fs.vh - 60),
+      // 全画面にするのはプレビューの欄（.stage。幅の広いときの印 is-wide などが付く）
+      (fs.element ?? "").split(" ").includes("stage") && Math.abs(fs.ratio - 16 / 9) < 0.01 && fs.bottom <= fs.vh + 0.5 && (fs.w >= fs.vw - 1 || fs.h >= fs.vh - 60),
       JSON.stringify(fs),
     );
     await page.screenshot({ path: join(shots, "stage-fullscreen-light.png") });
@@ -778,7 +781,7 @@ try {
     ok("追従: 台本からカーソルを動かすと、事実の欄は現在地の状態（道筋どおり）に戻る", (await page.locator(".facts.played").count()) === 0 && !/ルート（プレビュー）/.test((await page.locator(".route").textContent()) ?? ""));
   }
 
-  // ---- 打鍵と同じ行の中のカーソル移動では、舞台を作り直さない（手が止まって、保存した中身が届いてから映す） ----
+  // ---- 同じ行のカーソル移動は描き直さず、打鍵は保存を待たずに舞台へ映す ----
   {
     const stage = page.frameLocator(".stage-frame");
     const requests = () => stage.locator("body").evaluate(() => (window as unknown as { __verifyTyped?: number }).__verifyTyped ?? 0);
@@ -800,14 +803,14 @@ try {
     ok("打鍵: 同じ行の中でカーソルを動かしても舞台を作り直さない", (await requests()) === 0, `頼み ${await requests()} 回`);
     await page.keyboard.type("あいうえお", { delay: 150 });
     await page.waitForTimeout(300);
-    ok("打鍵: 打っている途中は舞台を作り直さない", (await requests()) === 0, `頼み ${await requests()} 回`);
-    // 保存するとプレイヤーが読み直し、最後に頼んだ画面を出し直す
+    ok("打鍵: 保存前にプレビューを更新する", (await requests()) > 0, `頼み ${await requests()} 回`);
+    // プレイヤーを開いたまま、最後の入力まで表示する
     let shown = "";
     for (let i = 0; i < 50 && !shown.includes("あいうえお"); i++) {
       await page.waitForTimeout(200);
       shown = (await stage.locator("body").textContent().catch(() => "")) ?? "";
     }
-    ok("打鍵: 手が止まって保存したら、打った文字が舞台に出る", shown.includes("あいうえお"));
+    ok("打鍵: 打った文字がすべて舞台に出る", shown.includes("あいうえお"));
     for (let i = 0; i < 5; i++) await page.keyboard.press("Backspace");
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.waitForTimeout(2500);
@@ -901,7 +904,8 @@ try {
   // ---- タブ: 標準のキャラクター（⌘3）〜作品（⌘8）と作品のプラグインの画面（⌘9）、欄の幅 ----
   {
     const tabs = (await page.locator(".topbar .tab").allTextContents()).map((t) => t.replace(/\d+$/, ""));
-    ok("タブ: 主な画面（編集・地図・点検）、そのほかの画面（キャラクター・素材・変数・ゲームの設定・ゲームの画面・プラグインの画面）の順", tabs.join(" ") === "シナリオ フローチャート チェック キャラクター 素材 変数 ゲームの設定 ゲームの画面 プラグイン", tabs.join(" "));
+    // 主な画面の並びの最後は「AI」のタブ（AI を使うとき）。画面パーツとCSS などは「ほかの画面」のメニューにある
+    ok("タブ: 主な画面（シナリオ、フローチャート、チェック、AI）、そのほかの画面（キャラクター、素材、変数、ゲーム設定、プラグイン）の順", tabs.join(" ") === "シナリオ フローチャート チェック AI キャラクター 素材 変数 ゲーム設定 プラグイン", tabs.join(" "));
     await goto(page, 113);
     await page.keyboard.press("Control+4");
     await page.waitForSelector(".chars-item", { timeout: 10000 });
@@ -932,9 +936,10 @@ try {
       nodes: document.querySelectorAll(".map-card").length,
       current: document.querySelector(".map-card.is-current")?.getAttribute("data-id") ?? null,
       choices: document.querySelectorAll(".map-choice").length,
-      pictures: [...document.querySelectorAll<HTMLElement>(".map-pic")].filter((p) => p.style.backgroundImage !== "").length,
+      // カードは、シーンの名前と最初の一行（絵は載せない）
+      named: [...document.querySelectorAll<HTMLElement>(".map-card .map-card-name")].filter((p) => (p.textContent ?? "").trim() !== "").length,
     }));
-    ok("地図: ⌘5 で開き、場面のカード（絵つき）と選択肢の札を並べ、カーソルの場面を照らす", mapInfo.nodes > 5 && mapInfo.choices > 0 && mapInfo.current !== null && mapInfo.pictures > 0, JSON.stringify(mapInfo));
+    ok("フローチャート: ⌃2 で開き、シーンのカード（名前つき）と選択肢を並べ、カーソルのシーンを照らす", mapInfo.nodes > 5 && mapInfo.choices > 0 && mapInfo.current !== null && mapInfo.named > 5, JSON.stringify(mapInfo));
     await page.screenshot({ path: join(shots, "map-light.png") });
     await page.keyboard.press("Control+6");
     await page.waitForSelector(".vars-row:not(.vars-head)", { timeout: 10000 });
@@ -1153,7 +1158,7 @@ try {
   await chip.click();
   await page.waitForTimeout(300);
   ok("札を押すとフォーム", await page.locator(".inspector").isVisible());
-  // 差分は顔の一覧から選ぶ（face-picker.ts）
+  // 差分は顔の一覧から選ぶ（face-picker.tsx）
   await page.locator('.inspector .face-choice[data-variant="surprised"]').click();
   await page.waitForTimeout(200);
   ok("フォームで差分を書き換え", (await lineText(page, 112)) === "@chara ソウ surprised at=right time=400ms", await lineText(page, 112));

@@ -126,20 +126,56 @@ export function safeCss(css: string): string {
     .replace(/expression\s*\(|-moz-binding/gi, "");
 }
 
+/**
+ * 要素の読み口（Element.prototype と Node.prototype のもの）。<form> は、中の欄（と form="id" で紐づく欄）の name で
+ * attributes、getAttribute、removeAttribute、remove などのプロパティが上書きされる（DOM clobbering。<input name="attributes"> が二つあれば
+ * form.attributes は欄の一覧になり、form の on* が外れずに残る）。安全にする所と値を書く所は、要素のプロパティを直に読まずにこれを使う。
+ * DOM の無い所（Node のテスト）でもこのファイルを読めるよう、初めて使うときに取る。
+ */
+interface ElementApi {
+  names(el: Element): string[];
+  get(el: Element, name: string): string | null;
+  set(el: Element, name: string, value: string): void;
+  unset(el: Element, name: string): void;
+  remove(el: Element): void;
+  localName(el: Element): string;
+  setText(el: Element, text: string): void;
+}
+let elementApi: ElementApi | undefined;
+function dom(): ElementApi {
+  if (elementApi) return elementApi;
+  const p = Element.prototype;
+  const localName = Object.getOwnPropertyDescriptor(p, "localName")!.get!;
+  const textContent = Object.getOwnPropertyDescriptor(Node.prototype, "textContent")!.set!;
+  const { getAttributeNames, getAttribute, setAttribute, removeAttribute, remove } = p;
+  elementApi = {
+    names: (el) => Reflect.apply(getAttributeNames, el, []) as string[],
+    get: (el, name) => Reflect.apply(getAttribute, el, [name]) as string | null,
+    set: (el, name, value) => Reflect.apply(setAttribute, el, [name, value]),
+    unset: (el, name) => Reflect.apply(removeAttribute, el, [name]),
+    remove: (el) => Reflect.apply(remove, el, []),
+    localName: (el) => Reflect.apply(localName, el, []) as string,
+    setText: (el, text) => Reflect.apply(textContent, el, [text]),
+  };
+  return elementApi;
+}
+
 function sanitize(root: DocumentFragment | Element): void {
-  for (const bad of root.querySelectorAll(BLOCKED)) bad.remove();
+  const d = dom();
+  for (const bad of root.querySelectorAll(BLOCKED)) d.remove(bad);
   for (const el of root.querySelectorAll("*")) {
-    for (const attr of [...el.attributes]) {
-      const name = attr.name.toLowerCase();
+    for (const attr of d.names(el)) {
+      const value = d.get(el, attr) ?? "";
+      const name = attr.toLowerCase();
       // ページを移るもの（フォームの送り先、別のページへのリンク）も外す。リンクはページの中の # だけ
-      if (name.startsWith("on") || name === "srcdoc" || name === "formtarget" || name === "target" || name === "action" || name === "formaction") el.removeAttribute(attr.name);
+      if (name.startsWith("on") || name === "srcdoc" || name === "formtarget" || name === "target" || name === "action" || name === "formaction") d.unset(el, attr);
       else if (LINK_ATTRS.has(name)) {
-        if (!pageLink(attr.value)) el.removeAttribute(attr.name);
-      } else if (URL_ATTRS.has(name) && !(name === "srcset" ? attr.value.split(",").every((s) => safeUrl(s.trim())) : safeUrl(attr.value))) el.removeAttribute(attr.name);
-      else if (name === "style") el.setAttribute("style", safeCss(attr.value));
+        if (!pageLink(value)) d.unset(el, attr);
+      } else if (URL_ATTRS.has(name) && !(name === "srcset" ? value.split(",").every((s) => safeUrl(s.trim())) : safeUrl(value))) d.unset(el, attr);
+      else if (name === "style") d.set(el, "style", safeCss(value));
     }
     // SVG の animate と set で href を書き換えるもの
-    if (/^(animate|set)$/i.test(el.localName) && /href/i.test(el.getAttribute("attributeName") ?? "")) el.remove();
+    if (/^(animate|set)$/i.test(d.localName(el)) && /href/i.test(d.get(el, "attributeName") ?? "")) d.remove(el);
   }
   for (const style of root.querySelectorAll("style")) style.textContent = safeCss(style.textContent ?? "");
   for (const t of root.querySelectorAll("template")) sanitize(t.content);
@@ -306,21 +342,23 @@ export function renderPart(t: ScreenTemplate, part: string, data: TemplateData =
 
 /** 値を書く（data-field の文字と data-attr-* の属性）。 */
 function values(el: HTMLElement, fields: TemplateData["fields"]): void {
+  // 要素のプロパティは直に読まない（form の欄の name で上書きされる。上の dom()）
+  const d = dom();
   for (const e of own(el, "[data-field]")) {
-    const v = fields?.[e.dataset.field!];
-    e.textContent = v === undefined ? "" : String(v);
+    const v = fields?.[d.get(e, "data-field")!];
+    d.setText(e, v === undefined ? "" : String(v));
   }
   for (const e of own(el, "*")) {
-    for (const attr of [...e.attributes]) {
-      if (!attr.name.startsWith("data-attr-")) continue;
-      const name = attr.name.slice("data-attr-".length);
-      const v = fields?.[attr.value];
+    for (const attr of d.names(e)) {
+      if (!attr.startsWith("data-attr-")) continue;
+      const name = attr.slice("data-attr-".length);
+      const v = fields?.[d.get(e, attr) ?? ""];
       if (!name || UNSAFE_ATTR.test(name)) continue;
       const lower = name.toLowerCase();
       // リンクは型と同じくページの中の # だけ。ほかの URL は動くもの（javascript: など）だけを断る（素材の URL はエンジンが作る）
       const bad = LINK_ATTRS.has(lower) ? !pageLink(String(v)) : URL_ATTRS.has(lower) && unsafeUrl(String(v));
-      if (v === undefined || v === "" || bad) e.removeAttribute(name);
-      else e.setAttribute(name, String(v));
+      if (v === undefined || v === "" || bad) d.unset(e, name);
+      else d.set(e, name, String(v));
     }
   }
 }

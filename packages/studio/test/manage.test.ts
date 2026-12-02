@@ -418,15 +418,15 @@ describe("作品（おまけ・翻訳・プラグイン）", () => {
         return (e as Error).message;
       }
     };
-    expect(problem({ ...base, title: "" })).toContain("title");
-    expect(problem({ ...base, entry: "nope" })).toContain("entry のファイル nope");
+    expect(problem({ ...base, title: "" })).toContain("タイトル");
+    expect(problem({ ...base, entry: "nope" })).toContain("開始シナリオ のファイル nope");
     expect(problem({ ...base, entry: "start#nope" })).toContain("#nope");
-    expect(problem({ ...base, screen: { width: 0, height: 720 } })).toContain("screen");
-    expect(problem({ ...base, saves: { location: "cloud" } })).toContain("saves");
+    expect(problem({ ...base, screen: { width: 0, height: 720 } })).toContain("画面の幅と高さ");
+    expect(problem({ ...base, saves: { location: "cloud" } })).toContain("セーブデータ");
     expect(problem({ ...base, build: { android: { keystore: "k.jks" } } })).toContain("Android");
     expect(problem({ ...base, build: { steam: { achievements: { a: "A" } } } })).toContain("Steam");
     // 実行ファイル名は、どの OS でも使える名前だけ
-    expect(problem({ ...base, build: { executableName: "星: 丘" } })).toContain("build.executableName");
+    expect(problem({ ...base, build: { executableName: "星: 丘" } })).toContain("実行ファイル名");
     expect(problem({ ...base, build: { executableName: "CON" } })).toContain("予約");
     expect(problem({ ...base, build: { executableName: "星を待つ丘" } })).toBe("");
     expect(config().title).toBe("星を待つ丘");
@@ -442,8 +442,8 @@ describe("作品（おまけ・翻訳・プラグイン）", () => {
         return (e as Error).message;
       }
     };
-    for (const id of ["../../../../Documents", "a/b", "..", "My Game", "_x", "a".repeat(41)]) expect(problem({ ...base, id }), id).toContain("id は英数字");
-    expect(problem({ ...base, version: "../1.0" })).toContain("version");
+    for (const id of ["../../../../Documents", "a/b", "..", "My Game", "_x", "a".repeat(41)]) expect(problem({ ...base, id }), id).toContain("プロジェクト ID は英数字");
+    expect(problem({ ...base, version: "../1.0" })).toContain("バージョン");
     expect(config().id).toBe("hoshi_wo_matsu_oka");
     expect(problem({ ...base, id: "hoshi-2" })).toBe("");
     expect(config().id).toBe("hoshi-2");
@@ -669,7 +669,7 @@ describe("設定のファイルそのもの（元に戻すと変更履歴の欄�
     expect(writePartFile(ws, "@config", resized, now.hash)).toMatchObject({ ok: true, restart: true });
     const next = readPartFile(ws, "@config");
     expect(writePartFile(ws, "@config", now.text, next.hash)).toMatchObject({ ok: true, restart: false });
-    expect(() => writePartFile(ws, "@config", "[1]", now.hash)).toThrow(/オブジェクト/);
+    expect(() => writePartFile(ws, "@config", "[1]", now.hash)).toThrow(/\{ \.\.\. \}/);
     expect(() => writePartFile(ws, "@config", "{", now.hash)).toThrow(/読めません/);
     expect(() => readPartFile(ws, "../x" as never)).toThrow(/扱えません/);
   });

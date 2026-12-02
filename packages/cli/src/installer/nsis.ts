@@ -54,9 +54,9 @@ export function findMakensis(env: Env = process.env, platform: NodeJS.Platform =
 
 /** makensis が無いときの入れ方。 */
 export function makensisHowTo(platform: NodeJS.Platform = process.platform): string {
-  if (platform === "darwin") return "brew install makensis で入れてください";
-  if (platform === "linux") return "apt install nsis（Debian、Ubuntu）や dnf install mingw32-nsis（Fedora）などで入れてください";
-  return "https://nsis.sourceforge.io/Download から NSIS を入れてください";
+  if (platform === "darwin") return "NSIS（makensis）をインストールしてからもう一度お試しください";
+  if (platform === "linux") return "NSIS（nsis）をインストールしてからもう一度お試しください";
+  return "NSIS の公式サイト（https://nsis.sourceforge.io/Download）からインストールしてください";
 }
 
 /** NSIS の文字列の中身。$ と " と改行を逃がす。 */

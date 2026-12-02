@@ -86,6 +86,12 @@ describe("状態（セーブに残るもの）", () => {
   it("@layer-text は前景の項目になり、overwrite=true は同じ名前を書き換え、@free-image で消える", async () => {
     const a = await run('@layer-text "一" name=t x=10 layer=fg2\n@layer-text "二" name=t overwrite=true y=50\n本文');
     expect(S.readExtra(a.stage.extra, "images")!.fg2).toMatchObject([{ kind: "text", name: "t", text: "二", x: 10, y: 50 }]);
+    // 既定値と同じ値を明示しても書き換わる（x=0・size=26・color=#ffffff）
+    const z = await run('@layer-text "一" name=t x=10 y=20 size=40 color=#ff0000 layer=fg2\n@layer-text "二" name=t overwrite=true x=0 y=0 size=26 color=#ffffff\n本文');
+    expect(S.readExtra(z.stage.extra, "images")!.fg2).toMatchObject([{ kind: "text", name: "t", text: "二", x: 0, y: 0, size: 26, color: "#ffffff" }]);
+    // 仕様は、overwrite と一緒に書いた位置・色・大きさが意味を持つ印（significantIf）を持つ（既定値と同じ値を外す診断・書き戻しの比較が対象にしないため）
+    const spec = implementations.find((c) => c.spec.name === "layer-text")!.spec;
+    for (const p of ["x", "y", "size", "color"]) expect(spec.params[p]!.significantIf).toBe("overwrite");
     const b = await run('@layer-text "一" layer=fg2\n@free-image fg2\n本文');
     expect(S.readExtra(b.stage.extra, "images")).toBeUndefined();
   });

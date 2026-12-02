@@ -2,18 +2,20 @@
 @layer liminalia {
 /*
  * テストプレイの開発用の道具（play-dev.ts。開発サーバーだけ）。システム画面を差し替えた作品でも出すので、作品の色に頼らない。
- * 右上の入口は開発時の位置表示（.status）と立ち絵の位置調整の入口（.dev-link）と同じ控えめな字で、システム画面（z-index 10）の下に置く。
+ * 右上の道具（入口、メニュー、コメントを付けるカード）は、画面案「テストプレイのウィンドウ」の形（暗い地、0.5px の線、字は 14px と 12px）で、
+ * システム画面（z-index 10）の下に置く。
  */
 .lm-play-dev {
   position: absolute;
-  top: 8px;
-  right: 12px;
+  top: 16px;
+  right: 16px;
   z-index: 9;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  font: 12px ui-monospace, monospace;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: calc(100% - 32px);
+  font: 400 14px/1.6 system-ui, "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", sans-serif;
+  color: #eeeef0;
 }
 
 /* 位置表示と立ち絵の位置調整の入口の下 */
@@ -22,78 +24,123 @@
 }
 
 .lm-play-dev button {
+  margin: 0;
   font: inherit;
   color: inherit;
   cursor: pointer;
 }
 
+/* 入口とメニューの列（カードの右） */
+.lm-play-dev-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  flex: none;
+}
+
+/* 入口、メニュー、カードの地（画面案の .dk） */
+.lm-play-dev-entry,
+.lm-play-dev-menu,
+.lm-play-dev-card {
+  color: #eeeef0;
+  background: rgb(18 17 19 / 0.86);
+  border: 0.5px solid rgb(255 255 255 / 0.28);
+  border-radius: 10px;
+}
+
 .lm-play-dev-entry {
-  padding: 2px 8px;
-  color: rgba(255, 255, 255, 0.45);
-  background: transparent;
-  border: 0.5px solid transparent;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .lm-play-dev-entry:hover,
 .lm-play-dev-entry:focus-visible,
 .lm-play-dev-entry[aria-expanded="true"] {
-  color: rgba(255, 255, 255, 0.9);
-  border-color: rgba(255, 255, 255, 0.3);
+  border-color: rgb(255 255 255 / 0.5);
+  outline: none;
 }
 
-.lm-play-dev-entry.is-warning {
+.lm-play-dev-entry svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.lm-play-dev-count.is-warning {
   color: #f0c674;
-  background: rgba(10, 12, 18, 0.75);
-  border-color: rgba(240, 198, 116, 0.6);
 }
 
-.lm-play-dev-entry.is-error {
+.lm-play-dev-count.is-error {
   color: #f28b82;
-  background: rgba(10, 12, 18, 0.75);
-  border-color: rgba(242, 139, 130, 0.6);
 }
 
 .lm-play-dev-menu {
   display: flex;
   flex-direction: column;
-  min-width: 280px;
-  max-width: 520px;
+  width: 260px;
   max-height: 60vh;
   overflow: auto;
   padding: 4px;
-  color: #ecebe6;
-  background: rgba(10, 12, 18, 0.94);
-  border: 0.5px solid rgba(255, 255, 255, 0.24);
 }
 
 .lm-play-dev-menu > button,
 .lm-play-dev-problems button {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
   width: 100%;
-  padding: 6px 10px;
+  min-height: 34px;
+  padding: 0 10px;
   text-align: left;
   line-height: 1.5;
+  white-space: nowrap;
   background: transparent;
   border: 0;
+  border-radius: 8px;
 }
 
 .lm-play-dev-menu button:hover,
-.lm-play-dev-menu button:focus-visible {
-  background: rgba(255, 255, 255, 0.1);
+.lm-play-dev-menu button:focus-visible,
+.lm-play-dev-menu > button[aria-current="true"] {
+  color: #fff;
+  background: rgb(255 255 255 / 0.12);
   outline: none;
+}
+
+/* メニューの右のショートカット */
+.lm-play-dev-keys {
+  margin-left: auto;
+  font-size: 12px;
+  color: #b5b2bc;
 }
 
 .lm-play-dev-problems {
   margin: 4px 0 0;
   padding: 4px 0 0;
   list-style: none;
-  border-top: 0.5px solid rgba(255, 255, 255, 0.24);
+  border-top: 0.5px solid rgb(255 255 255 / 0.28);
+}
+
+.lm-play-dev-problems button {
+  align-items: baseline;
+  padding: 6px 10px;
+  font-size: 12px;
+  white-space: normal;
 }
 
 .lm-play-dev-where {
   flex: none;
-  color: rgba(255, 255, 255, 0.58);
+  color: #b5b2bc;
 }
 
 .lm-play-dev-problems .is-error .lm-play-dev-where {
@@ -102,6 +149,159 @@
 
 .lm-play-dev-problems .is-warning .lm-play-dev-where {
   color: #f0c674;
+}
+
+/* コメントを付けるカード（画面案「テストプレイのウィンドウ」） */
+.lm-play-dev-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 360px;
+  min-width: 0;
+  padding: 12px;
+}
+
+.lm-play-dev-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lm-play-dev-pin {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  font: 700 12px/1 system-ui, sans-serif;
+  color: #fff;
+  background: #6e56cf;
+  border: 1.5px solid #fff;
+  border-radius: 50% 50% 50% 2px;
+  box-sizing: border-box;
+}
+
+.lm-play-dev-card-names {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.lm-play-dev-sub {
+  font-size: 12px;
+  color: #b5b2bc;
+}
+
+/* 「スクリーンショットを添付」（押して切り替える。外すと、取り消し線） */
+.lm-play-dev .lm-play-dev-shot {
+  padding: 0;
+  font-size: 12px;
+  color: #b5b2bc;
+  background: transparent;
+  border: 0;
+}
+
+.lm-play-dev-shot[aria-checked="false"] {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.lm-play-dev-shot:hover,
+.lm-play-dev-shot:focus-visible {
+  color: #fff;
+  outline: none;
+}
+
+.lm-play-dev-input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 10px;
+  font: inherit;
+  line-height: 1.7;
+  color: #eeeef0;
+  background: rgb(255 255 255 / 0.06);
+  border: 0.5px solid rgb(255 255 255 / 0.28);
+  border-radius: 8px;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.lm-play-dev-input:focus-visible {
+  border-color: rgb(255 255 255 / 0.6);
+  outline: none;
+}
+
+.lm-play-dev-input::placeholder {
+  color: #b5b2bc;
+}
+
+.lm-play-dev-note {
+  margin: 0;
+  font-size: 12px;
+  color: #f28b82;
+}
+
+.lm-play-dev-card-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lm-play-dev-card-acts button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  background: transparent;
+  border: 0.5px solid rgb(255 255 255 / 0.36);
+  border-radius: 8px;
+}
+
+.lm-play-dev-card-acts button.is-primary {
+  font-weight: 700;
+  color: #fff;
+  background: #6e56cf;
+  border-color: #6e56cf;
+}
+
+.lm-play-dev-card-acts button.is-ghost {
+  color: #b5b2bc;
+  border-color: transparent;
+}
+
+.lm-play-dev-card-acts button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.lm-play-dev-card-acts button:focus-visible {
+  outline: 1.5px solid #aa99ec;
+  outline-offset: 1px;
+}
+
+.lm-play-dev-card-acts kbd {
+  padding: 1px 6px;
+  font: 400 12px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  color: #fff;
+  border: 0.5px solid rgb(255 255 255 / 0.5);
+  border-radius: 4px;
+}
+
+.lm-play-dev-spacer {
+  flex: 1;
+}
+
+.lm-play-dev [hidden] {
+  display: none;
 }
 
 /* シナリオが変わった・制作画面が開いていない（舞台の上の真ん中。新しいバージョンの知らせ .lm-update と同じ置き方） */

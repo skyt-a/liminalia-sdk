@@ -217,8 +217,8 @@ export function playGamesValuesXml(appId: string): string {
 export function playGamesProblems(c: PlayGamesConfig | undefined): string[] {
   if (!c) return [];
   const out: string[] = [];
-  if (typeof c.appId !== "string" || !/^\d+$/.test(c.appId)) out.push("build.playGames.appId は Play Console の Play Games サービスのプロジェクトの ID（数字の文字列）で書きます");
-  if (!c.achievements || typeof c.achievements !== "object") out.push("build.playGames.achievements にゲームの実績の名前 → Play Console の実績の ID を書きます");
-  if (!Array.isArray(c.libraries) || c.libraries.length === 0) out.push("build.playGames.libraries に play-services-games-v2 の AAR と、その依存の AAR・JAR を書きます");
+  if (typeof c.appId !== "string" || !/^\d+$/.test(c.appId)) out.push("Google Play Games のアプリ ID（プロジェクト ID）を数字の文字列で指定してください");
+  if (!c.achievements || typeof c.achievements !== "object") out.push("Google Play Games の実績 ID の対応表を指定してください");
+  if (!Array.isArray(c.libraries) || c.libraries.length === 0) out.push("Google Play Games のライブラリファイル（AAR または JAR）を指定してください");
   return out;
 }

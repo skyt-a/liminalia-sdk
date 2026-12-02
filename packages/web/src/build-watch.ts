@@ -74,7 +74,15 @@ export function watchBuild(o: BuildWatchOptions): BuildWatch {
   /** 待っている Service Worker に替えてから読み直す（替わるのを長くは待たない）。 */
   const restart = async () => {
     const reg = await registration();
-    // 入れている途中（WebKit は確かめ直すと入れ直すことがある）なら、入れ終えるのを待つ
+    // 版の印が先に届き、まだ次の Worker が見つかっていないことがある。
+    if (reg && !reg.waiting && !reg.installing) {
+      await Promise.race([
+        reg.update().catch(() => {
+          // 確かめられなくても、すでに入れている Worker があれば後続の処理で使える。
+        }),
+        new Promise<void>((resolve) => setTimeout(resolve, 10_000)),
+      ]);
+    }
     const next = reg?.waiting ?? reg?.installing ?? null;
     if (next) {
       const reached = (states: readonly string[], ms: number) =>

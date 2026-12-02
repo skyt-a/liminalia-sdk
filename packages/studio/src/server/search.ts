@@ -70,9 +70,10 @@ export function searchProject(ws: StudioWorkspace, req: SearchRequest): SearchRe
   for (const file of ws.files()) {
     if (!inScope(file, req.scope)) continue;
     const open = req.open?.file === file ? req.open.text : null;
-    const text = open ?? ws.script(file).text;
-    const hash = open === null ? ws.script(file).hash : hashText(open);
-    if (!searchFile(file, text, hash, () => (open === null ? ws.script(file).script : parse(open, file, { speakers: ws.castFile.speakers })))) return out;
+    const loaded = open === null ? ws.script(file) : null;
+    const text = open ?? loaded!.text;
+    const hash = loaded ? loaded.hash : hashText(open!);
+    if (!searchFile(file, text, hash, () => (loaded ? loaded.script : parse(open!, file, { speakers: ws.castFile.speakers })))) return out;
   }
   if (!req.packs) return out;
   for (const f of listPackScenarioFiles(ws.project.root)) {

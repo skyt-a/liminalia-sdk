@@ -87,7 +87,7 @@ describe("Windows のインストーラー（NSIS）", () => {
     writeFileSync(join(dir, "makensis"), "");
     expect(findMakensis({ PATH: dir }, "linux")).toBe(join(dir, "makensis"));
     expect(findMakensis({ LIMINALIA_MAKENSIS: join(dir, "nope") }, "darwin")).toBeNull();
-    expect(makensisHowTo("darwin")).toContain("brew install makensis");
+    expect(makensisHowTo("darwin")).toContain("NSIS（makensis）をインストール");
     expect(makensisHowTo("win32")).toContain("nsis.sourceforge.io");
   });
 });

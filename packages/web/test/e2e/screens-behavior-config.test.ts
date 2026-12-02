@@ -132,7 +132,7 @@ describe.skipIf(!e2e)("標準の画面の今の動き: コンフィグ（ブラ�
       expect(await row(p, "行間").locator(".lm-toggle").allTextContents(), name).toEqual(["標準", "広め", "より広め"]);
       expect(await row(p, "色覚の補正").locator(".lm-toggle").allTextContents(), name).toEqual(["しない", "1 型（P）", "2 型（D）", "3 型（T）"]);
       await p.locator(".lm-config .lm-tab", { hasText: "サウンド" }).click();
-      expect(await labels(p), name).toEqual(["全体の音量", "ミュート", "BGM の音量", "効果音の音量", "ボイスの音量", "次へ進んだとき", "ボイス再生中の BGM"]);
+      expect(await labels(p), name).toEqual(["全体の音量", "ミュート", "BGM の音量", "効果音の音量", "環境音の音量", "ボイスの音量", "次へ進んだとき", "ボイス再生中の BGM"]);
       expect(await p.locator(".lm-preview").isVisible(), name).toBe(false);
       expect(await row(p, "次へ進んだとき").locator(".lm-toggle").allTextContents(), name).toEqual(["ボイスを止める", "再生を続ける"]);
       await p.locator(".lm-config .lm-tab", { hasText: "操作" }).click();

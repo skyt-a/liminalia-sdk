@@ -246,6 +246,18 @@ export function buildInput(
         return null;
       }
     },
+    // SVG 内の外部 <image> 参照（svg-external-image）も lim check と同じに見る
+    assetSvgText: (folder, path) => {
+      if (!/\.svg$/i.test(path)) return null;
+      const file = join(info.paths.assets, folder, path);
+      try {
+        const st = statSync(file);
+        return st.isFile() && st.size < 2 * 1024 * 1024 ? readFileSync(file, "utf8") : null;
+      } catch {
+        // 保存中の削除などで読めなければ、次の検査で読み直す。
+        return null;
+      }
+    },
     pluginFailures: loaded.commands.failures,
     work,
   };

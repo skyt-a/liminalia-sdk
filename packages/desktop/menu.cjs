@@ -26,11 +26,11 @@ const JA = {
   zoom: "拡大/縮小",
   close: "閉じる",
   crashTitle: "ゲームの画面が止まりました",
-  crashMessage: "ゲームの画面が続けて止まったため、読み込み直すのをやめました。次の起動からは GPU を使わずに表示します。",
+  crashMessage: "ゲームの画面が続けて止まったため、読み込み直すのをやめました。次の起動からは互換モードで表示します。",
   crashMessageNoGpu: "ゲームの画面が続けて止まったため、読み込み直すのをやめました。",
   restart: "再起動",
   quitButton: "終了",
-  startFailed: "ゲームを起動できませんでした。",
+  startFailed: "ゲームを起動できませんでした。もう一度起動してお試しください。",
 };
 
 /** @type {typeof JA} */
@@ -54,11 +54,11 @@ const EN = {
   zoom: "Zoom",
   close: "Close",
   crashTitle: "The game screen stopped",
-  crashMessage: "The game screen kept stopping, so it won't be reloaded again. From the next launch, the game will be drawn without the GPU.",
+  crashMessage: "The game screen kept stopping, so it won't be reloaded again. From the next launch, the game will run in compatibility mode.",
   crashMessageNoGpu: "The game screen kept stopping, so it won't be reloaded again.",
   restart: "Restart",
   quitButton: "Quit",
-  startFailed: "Couldn't start the game.",
+  startFailed: "Couldn't start the game. Please try launching it again.",
 };
 
 /**

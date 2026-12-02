@@ -44,7 +44,7 @@ describe("話者でない名前の {name …}", () => {
     const d = all("カイ{name ？？？}「……」");
     expect(d.map((x) => `${x.line} ${x.severity} ${x.code}`)).toEqual(["1 warning unknown-speaker"]);
     expect(d[0]!.message).toBe("カイ は話者に登録されていないため、この行は台詞ではなく地の文になります（{name …} は話者の台詞にだけ書けます）");
-    expect(d[0]!.hint).toBe("カイ を話者（cast.json の speakers）に追加すると、名前の欄を ？？？ にした台詞になります");
+    expect(d[0]!.hint).toBe("カイ を話者（cast.json の speakers）に追加すると、名前欄を ？？？ にした台詞になります");
     expect(englishDiagnostic(d[0]!).hint).toBe("Add カイ to the speakers (speakers in cast.json) to make this dialogue with ？？？ in the name box");
     expect(d[0]!.fixes).toEqual([{ kind: "add-speaker", name: "カイ" }]);
     expect(englishDiagnostic(d[0]!).message).toBe("カイ isn't a registered speaker, so this line becomes narration instead of dialogue ({name …} works only on a speaker's line)");
@@ -80,7 +80,7 @@ describe("@let の += と @for の値", () => {
   it("前に値を入れていないローカル変数に += で足すと警告し、先に @let x = 0 と書く案を出す", () => {
     const d = all(["@define counter()", "@let x += 1", "@end"].join("\n"));
     expect(d.map((x) => `${x.line} ${x.severity} ${x.code}`)).toEqual(["2 warning uninitialized-variable"]);
-    expect(d[0]!.message).toBe("ローカル変数 x に値を入れる前に、前の値から計算しています（実行すると、値の無いまま計算する誤りになります）");
+    expect(d[0]!.message).toBe("ローカル変数 x に値を入れる前に、前の値から計算しています（実行すると、値の無いまま計算するエラーになります）");
     expect(d[0]!.hint).toBe("前の行に @let x = 0 を書きます");
     expect(englishDiagnostic(d[0]!).message).toBe("The local variable x is calculated from its previous value before it has one (running it is an error with no value to calculate from)");
     expect(englishDiagnostic(d[0]!).hint).toBe("Write @let x = 0 on the line before");

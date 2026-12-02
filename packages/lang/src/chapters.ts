@@ -141,10 +141,10 @@ export function checkChapterUse(input: ChapterUseInput): Diagnostic[] {
             out.push({
               severity: "warning",
               code: "chapter-card-empty",
-              message: `@${name} に番号も題も無く、${file} はどの章（liminalia.json の chapters）にも入っていないため、何も書かれていない扉が出ます`,
+              message: `@${name} に番号も題も無く、${file} はどの章（liminalia.json の chapters）にも入っていないため、何も書かれていない章タイトル画面が出ます`,
               file,
               line: s.line,
-              hint: `number= か title= を書くか、liminalia.json の chapters のどれかの files に ${file} を足します`,
+              hint: `number= か title= を書くか、liminalia.json の chapters のどれかの files に ${file} を追加します`,
             });
           }
         }
@@ -227,7 +227,7 @@ export function checkChapterUse(input: ChapterUseInput): Diagnostic[] {
       file,
       // 最初の文の行（ファイルの頭のコメントの後。「この行では出さない」の // lim-ignore がこの行に効く）
       line: script.body[0]?.line ?? 1,
-      hint: `liminalia.json の chapters のどれかの files に ${file} を足します。章に入れないなら、このファイルの先頭に // lim-ignore-file not-in-chapter を書きます`,
+      hint: `liminalia.json の chapters のどれかの files に ${file} を追加します。章に入れないなら、このファイルの先頭に // lim-ignore-file not-in-chapter を書きます`,
     });
   }
   return out;

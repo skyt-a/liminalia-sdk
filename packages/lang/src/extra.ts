@@ -276,7 +276,7 @@ export function checkExtra(extra: unknown, scripts: ReadonlyMap<string, Script>,
   const music = list<ExtraMusic>("music");
   for (const m of music) if (typeof m?.file !== "string" || m.file === "") error("extra.music に file のないものがあります");
   const characters = list<ExtraCharacter>("characters");
-  for (const c of characters) if (typeof c?.who !== "string" || c.who === "") error("extra.characters に who（キャスト名）のないものがあります");
+  for (const c of characters) if (typeof c?.who !== "string" || c.who === "") error("extra.characters に who（キャラクター ID）のないものがあります");
   const movies = list<ExtraMovie>("movies");
   for (const m of movies) if (typeof m?.file !== "string" || m.file === "") error("extra.movies に file のないものがあります");
   const achievements = list<ExtraAchievement>("achievements");
@@ -312,16 +312,19 @@ export function checkExtra(extra: unknown, scripts: ReadonlyMap<string, Script>,
   return out;
 }
 
-/** ロードの直後に呼び出す位置（liminalia.json の afterLoad）が、あるファイル・ラベルを指しているか。 */
-export function checkAfterLoad(target: unknown, scripts: ReadonlyMap<string, Script>): Diagnostic[] {
+/** 旧作品のロード後フックの移行箇所を知らせる。 */
+export function checkAfterLoad(target: unknown): Diagnostic[] {
   if (target === undefined) return [];
-  const error = (message: string) => [{ severity: "error" as const, code: "bad-after-load", message, file: FILE, line: 1, hint: "\"afterLoad\": \"common#after_load\"" }];
-  if (typeof target !== "string" || target === "") return error("afterLoad は `ファイル#ラベル` の文字列で書きます");
-  const [file = "", label] = target.split("#");
-  const script = scripts.get(file);
-  if (!script) return error(`afterLoad のファイル ${file} がありません`);
-  if (label !== undefined && !labelsOf(script.body).has(label)) return error(`afterLoad のラベル #${label} が ${file} にありません`);
-  return [];
+  return [{
+    severity: "error",
+    code: "bad-after-load",
+    message: "afterLoad は廃止されました",
+    messageEn: "afterLoad has been removed",
+    file: FILE,
+    line: 1,
+    hint: "変数の移行と画面の復元をそれぞれ実装してから、この設定を削除します",
+    hintEn: "Migrate saved variables and restore the screen from state, then remove this setting",
+  }];
 }
 
 function labelsOf(body: Statement[], out = new Set<string>()): Set<string> {

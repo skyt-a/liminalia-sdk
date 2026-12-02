@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, existsSync, lstatSync, realpathSync, renameSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createRequire } from "node:module";
@@ -7,8 +7,9 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { applyUiTheme, COMMAND_META, MEDIA_EXTENSIONS, themeFitsScreen, UI_THEMES, type UiConfig } from "@liminalia/lang";
 import { copyUiThemeAssets, listUiThemes, loadProject } from "@liminalia/project";
+import { TASK_ATTACHMENTS_DIR } from "@liminalia/editor/agent-types";
 import { containedPath } from "@liminalia/project/contained-path";
-import { catalogDir, copyPluginFolder, readCatalog } from "@liminalia/studio/catalog";
+import { readCatalog } from "@liminalia/studio/catalog";
 import { planLineEdits, type LineEdit } from "@liminalia/studio/line-edits";
 import { STUDIO_API } from "@liminalia/studio/protocol";
 import { studioPageUrl } from "@liminalia/studio/running";
@@ -17,13 +18,12 @@ import { screenTemplateRules } from "@liminalia/web/screen-rules";
 import type { Diagnostic } from "@liminalia/lang";
 import { collectReference } from "./reference.ts";
 import { scenarioGuide } from "./scenario-guide.ts";
-import { both, clip, need, PROJECT_DESCRIPTION, PROJECT_PARAM, queryTool, str, text, ToolError, type Tool, type ToolResult } from "./mcp-tools.ts";
+import { both, clip, flag, need, needOperand, PROJECT_DESCRIPTION, PROJECT_PARAM, queryTool, str, text, ToolError, type Tool, type ToolResult } from "./mcp-tools.ts";
 import { studioTools } from "./mcp-studio.ts";
 import { authoringTools } from "./mcp-authoring.ts";
 import { testingTools } from "./mcp-testing.ts";
 import { screenTools } from "./mcp-screens.ts";
 import { engineVersion } from "../version.ts";
-import { bundledCatalogDir } from "../engine-paths.ts";
 
 /**
  * lim mcp — AI のアシスタント（Claude Desktop・Claude Code・Codex など）から作品を作り、検査し、流し、撮り、書き出すための
@@ -132,6 +132,15 @@ const inside = (root: string, path: string) => {
 const ASSET_KINDS = ["bgimage", "fgimage", "image", "bgm", "sound", "voice", "video", "others"] as const;
 /** import_asset で写せるファイルの拡張子（書き出しがゲームに入れる素材の表と同じ）。 */
 const ASSET_FILE_EXTENSIONS = new Set(Object.values(MEDIA_EXTENSIONS).flat());
+
+/** Studio が作業コピーに渡した添付。リンク経由でほかの場所を読むことは許さない。 */
+function isTaskAttachment(dir: string, file: string): boolean {
+  const root = realpathSync.native(dir);
+  const lexicalRoot = inside(dir, file) ? dir : root;
+  const rel = relative(join(lexicalRoot, TASK_ATTACHMENTS_DIR), file);
+  if (!/^turn-[a-zA-Z0-9]+[/\\]\d+(?:\.[a-zA-Z0-9]{1,16})?$/.test(rel)) return false;
+  return realpathSync.native(file) === join(root, TASK_ATTACHMENTS_DIR, rel);
+}
 
 export class McpServer {
   private readonly tools: Tool[];
@@ -250,6 +259,7 @@ export class McpServer {
 
   private defineTools(): Tool[] {
     const project = PROJECT_PARAM;
+    const workcopy = process.env.LIMINALIA_AGENT_WORKCOPY;
     return [
       queryTool((args) => this.project(args), (args) => this.limResult(args)),
       {
@@ -282,13 +292,19 @@ export class McpServer {
           required: ["name"],
         },
         run: async (args) => {
-          const name = need(args, "name");
+          const name = needOperand(args, "name");
           if (/[\\/]|^\.\.?$/.test(name)) throw new ToolError("name はフォルダ名だけにしてください（/ を含めない）");
           const root = this.roots[0]!;
           mkdirSync(root, { recursive: true });
           const dir = join(root, name);
           if (existsSync(dir)) throw new ToolError(`同じ名前のフォルダがすでにあります: ${dir}`);
-          const flags = [...(str(args, "title") ? ["--title", str(args, "title")!] : []), ...(str(args, "size") ? ["--size", str(args, "size")!] : []), ...(args.novel === true ? ["--novel"] : []), ...(args.blank === true ? ["--blank"] : []), ...(args.ci === true ? ["--ci"] : []), ...((str(args, "language") ?? str(args, "lang")) ? ["--lang", (str(args, "language") ?? str(args, "lang"))!] : [])];
+          // 値は --旗=値 の一語で渡す（title に "--template=…" や "--from=…" を入れても、題名として読まれる。N-H4）
+          const title = str(args, "title");
+          const size = str(args, "size");
+          const language = str(args, "language") ?? str(args, "lang");
+          const flags = [...(title ? [flag("title", title)] : []), ...(size ? [flag("size", size)] : []), ...(args.novel === true ? ["--novel"] : []), ...(args.blank === true ? ["--blank"] : []), ...(args.ci === true ? ["--ci"] : []), ...(language ? [flag("lang", language)] : [])];
+          // 外から取り込む旗（--from、--template、--from-tyrano など）は MCP から子へ通さない（念のための守り）
+          if (flags.some((a) => /^--(?:from|template)(?:[-=]|$)/.test(a))) throw new ToolError("create_project からはひな形や他の作品を取り込めません");
           const r = await this.lim(["new", dir, ...flags]);
           return text(`${r.out}\n\nプロジェクトのフォルダ: ${dir}`, r.code !== 0);
         },
@@ -454,7 +470,16 @@ export class McpServer {
           required: ["project", "start"],
         },
         run: async (args) =>
-          this.limResult(["trace", this.project(args), need(args, "start"), ...(str(args, "choose") ? ["--choose", str(args, "choose")!] : []), ...(typeof args.max_pages === "number" ? ["--max-pages", String(args.max_pages)] : [])]),
+          this.limResult(["trace", this.project(args), needOperand(args, "start"), ...(str(args, "choose") ? [flag("choose", str(args, "choose")!)] : []), ...(typeof args.max_pages === "number" ? [flag("max-pages", args.max_pages)] : [])]),
+      },
+      {
+        name: "scene_context",
+        description: both(
+          "台本の一か所を直す前の前提を返す: その行のシーン（前後のラベルまで）、その行へ届く代表の道筋（選ぶ選択肢）と届いた時点の変数の値、話す人と登場する人。lim context と同じ。キャラクターが何を知っているかは返さない（台本の実行だけでは決められない）。",
+          "Returns what to know before editing one place in the script: the scene around the line (up to the surrounding labels), a representative route to it (choices to pick) with the variable values at that point, and who speaks and appears. Same as lim context. What a character knows isn't returned (running the script alone can't determine it).",
+        ),
+        inputSchema: { type: "object", properties: { project, place: { type: "string", description: both("ファイル:行 か ファイル#ラベル", "file:line or file#label") } }, required: ["project", "place"] },
+        run: async (args) => this.limResult(["context", this.project(args), needOperand(args, "place")]),
       },
       {
         name: "screenshot",
@@ -479,7 +504,7 @@ export class McpServer {
           const dir = this.project(args);
           const lang = str(args, "lang");
           const where: { title?: boolean; start?: string; skip?: number; lang?: string } = {
-            ...(args.title === true ? { title: true } : { start: need(args, "start"), ...(typeof args.skip === "number" ? { skip: args.skip } : {}) }),
+            ...(args.title === true ? { title: true } : { start: needOperand(args, "start"), ...(typeof args.skip === "number" ? { skip: args.skip } : {}) }),
             ...(lang ? { lang } : {}),
           };
           // 開いている制作画面があれば、その開発サーバーに撮ってもらう（制作アプリはアプリの見えないウィンドウで撮る）
@@ -504,8 +529,8 @@ export class McpServer {
           const tmp = mkdtempSync(join(tmpdir(), "liminalia-mcp-"));
           const out = join(tmp, "shot.png");
           try {
-            const flags = [...(where.title ? ["--title"] : [where.start!, ...(where.skip !== undefined ? ["--skip", String(where.skip)] : [])]), ...(where.lang ? ["--lang", where.lang] : [])];
-            const r = await this.lim(["shot", dir, ...flags, "--settle", "--out", out], 180_000);
+            const flags = [...(where.title ? ["--title"] : [where.start!, ...(where.skip !== undefined ? [flag("skip", where.skip)] : [])]), ...(where.lang ? [flag("lang", where.lang)] : [])];
+            const r = await this.lim(["shot", dir, ...flags, "--settle", flag("out", out)], 180_000);
             if (r.code !== 0 || !existsSync(out)) return text(r.out || "撮れませんでした", true);
             return { content: [{ type: "image", data: readFileSync(out).toString("base64"), mimeType: "image/png" }, { type: "text", text: clip(r.out) }] };
           } finally {
@@ -561,10 +586,17 @@ export class McpServer {
               await new Promise((r) => setTimeout(r, 700));
             }
           }
+          const { studioHtmlPath } = await studio();
+          if (!studioHtmlPath()) {
+            return text(
+              `この lim には制作画面（Liminalia Studio）が入っていません。Liminalia Studio アプリをインストールして、このプロジェクトのフォルダを開いてください（${dir}、https://liminalia.skyta.dev/download/）。ゲームをブラウザで遊ぶだけなら lim dev が使えます。`,
+              true,
+            );
+          }
           const running = this.servers.get(dir);
           if (running && running.child.exitCode === null) return text(`Studio: ${running.url}`);
           const port = typeof args.port === "number" ? args.port : 5180 + this.servers.size;
-          const child = spawn(process.execPath, [LIM_BIN, "studio", dir, "--port", String(port)], { stdio: ["ignore", "pipe", "pipe"] });
+          const child = spawn(process.execPath, [LIM_BIN, "studio", dir, flag("port", port)], { stdio: ["ignore", "pipe", "pipe"] });
           const url = await new Promise<string | null>((done) => {
             let out = "";
             const timer = setTimeout(() => done(null), 30_000);
@@ -611,23 +643,19 @@ export class McpServer {
       },
       {
         name: "install_plugin",
-        description: both("公式のプラグインをプロジェクトに入れる（プロジェクトの plugins/ にコピーし、liminalia.json に追加する）。id を省くと入れられるものの一覧を返す。", "Installs an official plugin into a project (copies it to plugins/ and adds it to liminalia.json). Without id, lists the plugins that can be installed."),
+        description: both("公式のプラグインをプロジェクトに入れる（ダウンロードしてプロジェクトの plugins/ に置き、liminalia.json に追加する）。id を省くと入れられるものの一覧を返す。", "Installs an official plugin into a project (downloads it into plugins/ and adds it to liminalia.json). Without id, lists the plugins that can be installed."),
         inputSchema: { type: "object", properties: { project, id: { type: "string" } }, required: ["project"] },
         run: async (args) => {
           const dir = this.project(args);
-          // 一覧は LIMINALIA_PLUGIN_CATALOG かこのリポジトリの catalog/、npm で入れた lim は cli の中の plugins/
-          const items = readCatalog(catalogDir() ?? bundledCatalogDir());
           const id = str(args, "id");
-          if (!id) return text(items.length ? items.map((i) => `${i.entry.id}: ${i.entry.name} — ${i.entry.description}${i.dir ? "" : "（このコンピューターにはありません）"}`).join("\n") : "公式のプラグインの一覧が見つかりません");
-          const item = items.find((i) => i.entry.id === id);
-          if (!item?.dir) throw new ToolError(`公式のプラグイン ${id} は入れられません（一覧にないか、フォルダが見つかりません）`);
-          const to = join(dir, "plugins", id);
-          copyPluginFolder(item.dir, to);
-          const file = join(dir, "liminalia.json");
-          const config = JSON.parse(readFileSync(file, "utf8")) as { plugins?: string[] };
-          const spec = `./plugins/${id}`;
-          if (!(config.plugins ?? []).includes(spec)) writeFileSync(file, `${JSON.stringify({ ...config, plugins: [...(config.plugins ?? []), spec] }, null, 2)}\n`);
-          return text(`${item.entry.name} を入れました（${spec}）。Studio を開き直すと使えます。`);
+          if (!id) {
+            const items = await readCatalog();
+            return text(items.length ? items.map((i) => `${i.entry.id}: ${i.entry.name} — ${i.entry.description}${i.dir || i.download ? "" : "（フォルダが見つかりません）"}`).join("\n") : "公式のプラグインの一覧が見つかりません");
+          }
+          if (!this.roots.some((root) => containedPath(root, dir))) throw new ToolError("プラグインはプロジェクトの保存先の中にだけインストールできます");
+          const { installPlugin } = await studio();
+          const result = await installPlugin(dir, id);
+          return text(`${id} を入れました（${result.spec}）。Studio を開き直すと使えます。`);
         },
       },
       {
@@ -635,7 +663,12 @@ export class McpServer {
         description: both("このコンピューターの画像、音、動画のファイルを、プロジェクトの素材にコピーする。kind は bgimage（背景）、fgimage（立ち絵）、image（画像）、bgm、sound（効果音）、voice、video、others。立ち絵をキャラクターに紐づけるのは register_character（コピーも一緒にできる）。", "Copies an image, audio or video file on this computer into the project's assets. kind is bgimage (background), fgimage (character sprite), image, bgm, sound (sound effect), voice, video or others. To link sprites to a character, use register_character (it can copy them too)."),
         inputSchema: {
           type: "object",
-          properties: { project, file: { type: "string", description: both("コピーするファイルの絶対パス", "Absolute path of the file to copy") }, kind: { type: "string", enum: [...ASSET_KINDS] }, name: { type: "string", description: both("素材のフォルダの中の名前（省くと元の名前。sub/name.png のように下のフォルダも書ける）", "Name inside the asset folder (omit to keep the original name; subfolders like sub/name.png are allowed)") } },
+          properties: {
+            project, file: { type: "string", description: both("コピーするファイルの絶対パス", "Absolute path of the file to copy") },
+            kind: { type: "string", enum: [...ASSET_KINDS] },
+            name: { type: "string", description: both("素材のフォルダの中の名前（省くと元の名前。sub/name.png のように下のフォルダも書ける）", "Name inside the asset folder (omit to keep the original name; subfolders are allowed)") },
+            ...(workcopy ? { replace: { type: "boolean", description: both("Studio の依頼に添付されたファイルで、作業コピー内にある name の素材を差し替える", "Replace the existing named asset in the working copy with a file attached to this Studio task") } } : {}),
+          },
           required: ["project", "file", "kind"],
         },
         run: async (args) => {
@@ -646,14 +679,32 @@ export class McpServer {
           // inputSchema の enum は呼ぶ側が守るとは限らないので、ここでも照らす（kind に .. を入れて置き場の外へ書かせない）
           if (!(ASSET_KINDS as readonly string[]).includes(kind)) throw new ToolError(`kind は ${ASSET_KINDS.join("、")} のどれかです`);
           // 写す元は素材に使う種類のファイルだけ（隠しフォルダの中の鍵や設定を、作品へ写して外へ出させない）
-          if (!ASSET_FILE_EXTENSIONS.has(extname(from).toLowerCase()) || from.split(/[\\/]/).some((part) => part.startsWith("."))) throw new ToolError(`素材としてコピーできるのは、隠しフォルダの外の画像、音、動画、字幕、フォント、モデルのファイルだけです: ${from}`);
+          const managed = !!workcopy && resolve(workcopy) === dir;
+          const attached = managed && isTaskAttachment(dir, from);
+          const replace = args.replace === true;
+          if (replace && (!attached || !str(args, "name"))) throw new ToolError("差し替えには作業コピーの添付ファイルと既存の素材名が必要です");
+          if (!ASSET_FILE_EXTENSIONS.has(extname(from).toLowerCase()) || (!attached && from.split(/[\\/]/).some((part) => part.startsWith(".")))) throw new ToolError(`素材としてコピーできるのは、隠しフォルダの外の画像、音、動画、字幕、フォント、モデルのファイルだけです: ${from}`);
           const name = (str(args, "name") ?? basename(from)).replace(/\\/g, "/");
           const base = join(loadProject(dir).paths.assets, kind);
           const to = resolve(base, name);
           if (!inside(base, to) || !containedPath(base, to) || extname(to).toLowerCase() !== extname(from).toLowerCase()) throw new ToolError("name は素材のフォルダの中で、元と同じ拡張子にしてください");
+          if (managed && !containedPath(dir, to)) throw new ToolError("作業コピーの外の素材は変更できません");
+          if (replace) {
+            if (!lstatSync(to, { throwIfNoEntry: false })?.isFile()) throw new ToolError(`差し替える素材がありません: ${kind}/${name}`);
+            // コピーが途中で失敗しても元の案を保ち、リンクを通じた上書きも避ける。
+            const temp = mkdtempSync(join(dirname(to), ".lim-asset-"));
+            try {
+              const next = join(temp, "asset");
+              copyFileSync(from, next, constants.COPYFILE_EXCL);
+              renameSync(next, to);
+            } finally {
+              rmSync(temp, { recursive: true, force: true });
+            }
+            return text(`作業コピーの ${kind}/${name} を差し替えました。Studio の素材の変更から確認できます。`);
+          }
           if (existsSync(to)) throw new ToolError(`同じ名前の素材があります: ${kind}/${name}`);
           mkdirSync(dirname(to), { recursive: true });
-          copyFileSync(from, to);
+          copyFileSync(from, to, constants.COPYFILE_EXCL);
           return text(`${kind}/${name} にコピーしました。シナリオからは ${kind === "bgimage" ? `@bg ${name}` : kind === "bgm" ? `@bgm ${name}` : kind === "sound" ? `@se ${name}` : name} のように指定できます。`);
         },
       },

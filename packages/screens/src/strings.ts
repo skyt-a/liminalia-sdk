@@ -289,6 +289,7 @@ export const TEXT = {
     master: "全体の音量",
     mute: "ミュート",
     bgm: "BGM の音量",
+    ambience: "環境音の音量",
     se: "効果音の音量",
     voice: "ボイスの音量",
     voiceStop: "次へ進んだとき",
@@ -338,11 +339,14 @@ export const TEXT = {
     list: (heading: string, options: readonly string[]) => `${heading}: ${options.join("、")}`,
     /** 選択肢の一覧（テキスト読み上げ）。 */
     speakList: (heading: string, options: readonly string[]) => `${heading}。${options.join("。")}`,
+    /** 通知の種類（スクリーンリーダー）。 */
+    noticeKinds: { success: "完了", warning: "警告", error: "エラー" } as Record<string, string>,
+    notice: (label: string, text: string) => `${label}：${text}`,
   },
 
   /** 遊ばれ方の統計（作品が build.analytics を書いたときだけ。analytics.ts）。 */
   analytics: {
-    ask: "プレイ統計（選んだ選択肢と、プレイをやめたシーン。名前や文章、セーブは含みません）を開発者に送信しますか？ コンフィグであとから変更できます。",
+    ask: "プレイ統計（選んだ選択肢と、プレイをやめたシーン。名前や文章、セーブデータは含みません）を開発者に送信しますか？ コンフィグであとから変更できます。",
     setting: "プレイ統計を送信",
   },
 
@@ -355,11 +359,14 @@ export const TEXT = {
   /** テスト版の指摘（lim build --feedback で書き出したものだけ。feedback.ts）。 */
   feedback: {
     button: "指摘",
-    buttonTitle: "この場面に指摘を残す（F8）",
-    title: "この場面に指摘",
+    buttonTitle: "このシーンに指摘を残す（F8）",
+    title: "このシーンに指摘",
     where: (file: string, line: number) => `${file} の ${line} 行目`,
-    nowhere: "場面の位置は分かりません",
-    shot: "指摘する場面のスクリーンショット",
+    nowhere: "シーンの位置は分かりません",
+    shot: "指摘するシーンのスクリーンショット",
+    mark: "範囲をドラッグで指定。矢印キーで移動、Shift と矢印キーでサイズを変更",
+    clearMark: "範囲指定を解除",
+    attachRecording: "操作記録を添付",
     placeholder: "気になったこと、直してほしいこと",
     name: "名前",
     namePlaceholder: "指摘に付ける名前",

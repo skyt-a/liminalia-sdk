@@ -7,14 +7,16 @@ import type * as Plugin from "@liminalia/studio/plugin";
  */
 
 /** 制作画面のプラグインの口の版。 */
-export const STUDIO_PLUGIN_API_VERSION = 4;
+export const STUDIO_PLUGIN_API_VERSION = 6;
 
 /** 制作画面のプラグインを定義する（型を付けるだけ）。 */
 export function defineStudioPlugin(plugin: Plugin.StudioPlugin): Plugin.StudioPlugin {
   return plugin;
 }
 
-/** 欄の境目をドラッグして幅を変えるつまみ（制作画面の目次・右の欄と同じもの）。 */
+/** 欄の境目をドラッグして幅を変えるつまみ（制作画面の目次・右の欄と同じもの）。口の版 5 から。mount の外で作るなら ctx も渡す。 */
+export const splitter = forwardFunction<typeof Plugin.splitter>("studio", "splitter");
+/** 口の版 4 までの `new Splitter(options)` の書き方。 */
 export const Splitter = forwardClass<typeof Plugin.Splitter>("studio", "Splitter");
 /** 作品のデータを一つの文書として編集する部品（自動で保存・ほかの変更と重ねる・⌘Z）。 */
 export const dataDocument = forwardFunction<typeof Plugin.dataDocument>("studio", "dataDocument");
@@ -37,6 +39,7 @@ export type {
   ScriptApplyResult,
   ScriptEdit,
   ScriptPosition,
+  SplitterHandle,
   SplitterOptions,
   StudioCommand,
   StudioContext,

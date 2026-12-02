@@ -8,7 +8,7 @@ import { findChromium } from "../../cli/src/chromium.ts";
 import type { ScreenInfo } from "../src/protocol.ts";
 
 /**
- * 制作画面の「ゲームの画面」（client/screens-view.ts）と、その見本のプレイヤー（@liminalia/web の screen-preview/）を、lim studio を立てて Chromium で確かめる。
+ * 制作画面の「ゲームの画面」（client/screens-view.tsx）と、その見本のプレイヤー（@liminalia/web の screen-preview/）を、lim studio を立てて Chromium で確かめる。
  * - 開ける画面はどれも、用意した状態ごとに作り物の中身で開き、エラーを出さない（下の CONTENT に画面ごとの中身の確かめ方を書く。書き忘れたら落ちる）
  * - 見本は遊ぶ人のセーブ、既読、設定（IndexedDB と localStorage）を読まず、書かない
  * - タブ: 一覧、開けない画面の理由、プラグインが差し替えた画面の札、状態、向き、英語、テーマの切り替え
@@ -166,12 +166,14 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("ゲームの画面（lim st
   let context: BrowserContext;
   let page: Page;
   let base: string;
+  /** ゲームのページのオリジン（見本とテストプレイ。制作画面とは別の番号）。 */
+  let game: string;
   let screens: ScreenInfo[];
   const errors: string[] = [];
   const watch = (p: Page) => {
     p.on("pageerror", (e) => errors.push(`${p.url()} ${e.message}`));
     p.on("console", (m) => {
-      if (m.type() === "error") errors.push(`${p.url()} ${m.text()}`);
+      if (m.type() === "error") errors.push(`${m.location().url || p.url()} ${m.text()}`);
     });
   };
   const view = (): Locator => page.locator('.view-surface[data-view="screens"]');
@@ -201,7 +203,11 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("ゲームの画面（lim st
       server.stdout!.on("data", (c: Buffer) => {
         out += c.toString();
         const m = /Studio: (\S+)/.exec(out);
-        if (m) resolve(m[1]!);
+        const g = /プレイヤー: (\S+)/.exec(out);
+        if (m && g) {
+          game = new URL(g[1]!).origin;
+          resolve(m[1]!);
+        }
       });
       server.on("exit", (code) => reject(new Error(`lim studio が終わりました（${code}）\n${out}`)));
     });
@@ -212,9 +218,17 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("ゲームの画面（lim st
     await context.addInitScript('localStorage.setItem("liminalia.studio.tourDone", "1")');
     page = await context.newPage();
     watch(page);
+    let lastReload = "";
+    page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => {
+      if (typeof payload === "string" && payload.includes('"type":"full-reload"')) lastReload = payload;
+    }));
     await page.goto(url);
     await page.waitForSelector(".cm-content", { state: "attached" });
     await page.waitForTimeout(1000);
+    // 見本の iframe は開き直せるが、編集中の Studio 本体は同じページを保つ。
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) errors.push(`Studio reloaded at ${frame.url()} ${lastReload}`);
+    });
   }, 120_000);
 
   afterAll(async () => {
@@ -299,8 +313,8 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("ゲームの画面（lim st
     const id = (JSON.parse(readFileSync(join(dir, "liminalia.json"), "utf8")) as { id: string }).id;
     const p = await context.newPage();
     watch(p);
-    // 同じオリジンのページで、遊ぶ人のセーブ（IndexedDB）と前の版の置き場所（localStorage）を置く
-    await p.goto(`${base}/manifest.webmanifest`);
+    // 見本と同じオリジン（ゲームのオリジン）のページで、遊ぶ人のセーブ（IndexedDB）と前の版の置き場所（localStorage）を置く
+    await p.goto(`${game}/manifest.webmanifest`);
     const seed = await p.evaluate(async (prefix) => {
       const record = JSON.stringify({ version: 1, save: { version: 1, position: { unit: "start", index: 0 }, locals: {}, callStack: [], game: {}, stage: {}, seed: 1 }, date: "2026-01-01T00:00:00.000Z", title: "遊ぶ人のセーブ" });
       const db = await new Promise<IDBDatabase>((ok, ng) => {
@@ -345,38 +359,38 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("ゲームの画面（lim st
     const before = await dump();
     expect(before).toContain("遊ぶ人のセーブ");
     // 空のセーブの画面に、遊ぶ人のセーブは出ない（読まない）
-    await p.goto(`${base}/?ui-preview=screen&screen=saveload&state=empty&still=1`);
+    await p.goto(`${game}/?ui-preview=screen&screen=saveload&state=empty&still=1`);
     await p.waitForFunction(() => document.documentElement.dataset.lmScreenPreview === "ready");
     expect(await count(p.mainFrame(), ".lm-slot:not(.lm-empty)")).toBe(0);
     expect(await text(p.mainFrame(), ".lm-saveload")).not.toContain("遊ぶ人のセーブ");
     // 見本の中で書く操作（セーブスロットを保護する、コンフィグを変える、クイックセーブ）をしても、遊ぶ人の置き場所は変わらない
-    await p.goto(`${base}/?ui-preview=screen&screen=saveload&still=1`);
+    await p.goto(`${game}/?ui-preview=screen&screen=saveload&still=1`);
     await p.waitForFunction(() => document.documentElement.dataset.lmScreenPreview === "ready");
     await p.locator(".lm-slot-tools button", { hasText: "保護" }).first().click();
-    await p.goto(`${base}/?ui-preview=screen&screen=message&still=1`);
+    await p.goto(`${game}/?ui-preview=screen&screen=message&still=1`);
     await p.waitForFunction(() => document.documentElement.dataset.lmScreenPreview === "ready");
     await p.keyboard.press("s");
     await p.waitForTimeout(500);
-    await p.goto(`${base}/?ui-preview=screen&screen=config&still=1`);
+    await p.goto(`${game}/?ui-preview=screen&screen=config&still=1`);
     await p.waitForFunction(() => document.documentElement.dataset.lmScreenPreview === "ready");
     await p.locator(".lm-config button", { hasText: "すべて" }).first().click();
     await p.waitForTimeout(500);
     // ゲームの設定の見本（?ui-preview=save など）も、遊ぶ人のセーブを読まず、本文を読んで既読を付けたりクイックセーブしたりしても書かない
-    await p.goto(`${base}/?ui-preview=save`);
+    await p.goto(`${game}/?ui-preview=save`);
     await p.waitForSelector(".lm-saveload", { timeout: 30_000 });
     await p.waitForTimeout(500);
     expect(await text(p.mainFrame(), ".lm-saveload")).not.toContain("遊ぶ人のセーブ");
     for (const preview of ["config", "log"]) {
-      await p.goto(`${base}/?ui-preview=${preview}`);
+      await p.goto(`${game}/?ui-preview=${preview}`);
       await p.waitForSelector(".lm-screen", { timeout: 30_000 });
     }
-    await p.goto(`${base}/?ui-preview=page`);
+    await p.goto(`${game}/?ui-preview=page`);
     await p.waitForSelector(".message .text", { timeout: 30_000 });
     await p.waitForTimeout(800);
     await p.keyboard.press("s");
     await p.mouse.click(640, 400);
     await p.waitForTimeout(800);
-    await p.goto(`${base}/manifest.webmanifest`);
+    await p.goto(`${game}/manifest.webmanifest`);
     expect(await dump()).toBe(before);
     expect(seed.record).toContain("遊ぶ人のセーブ");
     await p.close();
@@ -416,7 +430,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("ゲームの画面（lim st
       expect(await view().locator(".screens-bar .seg", { hasText: "空" }).isDisabled()).toBe(true);
       expect((await frameUrl()).get("state")).toBeNull();
       await settled(() => view().locator('.screens-item[data-screen="saveload"]').click());
-      await settled(() => view().locator(".screens-bar .seg", { hasText: "中身あり" }).click());
+      await settled(() => view().locator(".screens-bar .seg", { hasText: "データあり" }).click());
       // 縦長: プレビューの縦横比も変わる
       await settled(() => view().locator(".screens-turn").click());
       expect((await frameUrl()).get("orientation")).toBe("portrait");
@@ -472,7 +486,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("ゲームの画面（lim st
 
     it("見本の部品を押すと、その部品を枠で示し、効くテーマの値の欄と、同じ値が効くほかの部品と画面を出す", async () => {
       await settled(() => view().locator('.screens-item[data-screen="title"]').click());
-      expect(await panel().locator(".screens-empty").textContent()).toContain("部品を押してください");
+      expect(await panel().locator(".screens-empty").textContent()).toContain("パーツをクリックして選択してください");
       await pickAt(".lm-title-button");
       await expect.poll(() => view().locator(".screens-pick").getAttribute("data-picked")).toBe(".lm-title-button");
       expect(await panel().locator(".screens-part-select").inputValue()).toBe(".lm-title-button");
@@ -554,8 +568,10 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("ゲームの画面（lim st
       expect(read()).toBeNull();
       // 決めると ui/screens.css を作って一行を書き、ui.css に足す
       await padding.evaluate((e) => (e as HTMLElement).blur());
-      await expect.poll(read, { timeout: 10_000 }).toBe(".lm-menu { padding: 17px; }\n");
-      expect(listed()).toEqual(["ui/screens.css"]);
+      await expect.poll(() => ({ text: read(), listed: listed() }), { timeout: 10_000 }).toEqual({
+        text: ".lm-menu { padding: 17px; }\n",
+        listed: ["ui/screens.css"],
+      });
       // 同じセレクタと性質の行は書き換える
       await panel().locator('[data-field="css:padding"] input.game-number').fill("21");
       await panel().locator('[data-field="css:padding"] input.game-number').evaluate((e) => (e as HTMLElement).blur());
@@ -574,8 +590,10 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("ゲームの画面（lim st
       await page.keyboard.press(undoKey);
       await expect.poll(read, { timeout: 10_000 }).toBe(".lm-menu { padding: 17px; }\n");
       await page.keyboard.press(undoKey);
-      await expect.poll(read, { timeout: 10_000 }).toBeNull();
-      expect(listed()).toBeUndefined();
+      await expect.poll(() => ({ text: read(), listed: listed() }), { timeout: 10_000 }).toEqual({
+        text: null,
+        listed: undefined,
+      });
       // 欄も見本も戻る
       await expect.poll(() => panel().locator('[data-field="css:padding"] input.game-number').inputValue(), { timeout: 10_000 }).toBe("");
       await expect.poll(() => menu.evaluate((e) => getComputedStyle(e).paddingTop), { timeout: 10_000 }).toBe(before);
@@ -643,8 +661,10 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("ゲームの画面（lim st
         w.__release!();
         window.fetch = w.__fetch!;
       });
-      await expect.poll(read, { timeout: 10_000 }).toBe(".lm-menu { padding: 23px; }\n");
-      expect(listed()).toEqual(["ui/screens.css"]);
+      await expect.poll(() => ({ text: read(), listed: listed() }), { timeout: 10_000 }).toEqual({
+        text: ".lm-menu { padding: 23px; }\n",
+        listed: ["ui/screens.css"],
+      });
       // 欄の中の ⌘Z は書いた文字を戻し（CodeMirror の履歴）、戻したものも保存する
       for (let i = 0; i < 5 && (await doc()) !== ""; i++) await page.keyboard.press(undoKey);
       expect(await doc()).toBe("");
@@ -657,8 +677,10 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("ゲームの画面（lim st
       await expect.poll(doc, { timeout: 10_000 }).toBe(".lm-menu { padding: 23px; }\n");
       await expect.poll(() => menu.evaluate((e) => getComputedStyle(e).paddingTop), { timeout: 10_000 }).toBe("23px");
       await page.keyboard.press(undoKey);
-      await expect.poll(read, { timeout: 10_000 }).toBeNull();
-      expect(listed()).toBeUndefined();
+      await expect.poll(() => ({ text: read(), listed: listed() }), { timeout: 10_000 }).toEqual({
+        text: null,
+        listed: undefined,
+      });
       await expect.poll(doc, { timeout: 10_000 }).toBe("");
       await expect.poll(() => menu.evaluate((e) => getComputedStyle(e).paddingTop), { timeout: 10_000 }).toBe(before);
     });

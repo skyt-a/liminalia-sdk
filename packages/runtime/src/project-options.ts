@@ -21,8 +21,8 @@ export const RUNTIME_OPTION_OWNERS = {
   commands: "project",
   commandDefaults: "project",
   variables: "project",
-  afterLoad: "project",
   gameVersion: "project",
+  saveMigrations: "project",
   chapters: "project",
   achievementGoals: "project",
   endingAchievements: "project",
@@ -46,6 +46,7 @@ export const RUNTIME_OPTION_OWNERS = {
   onStep: { caller: "命令の前の知らせ。網羅と台本のテストが通った行を数えるためのもので、流し方が使う" },
   beforeStep: { caller: "命令の前で待つ。遊ぶ側の作品の画面とブレークポイントだけが使う" },
   programCache: { caller: "読んだ台本の控え。遊ぶ側が一回のプレイを作り直しても読み解き直さないためのもので、流し方が持つ" },
+  fastHeadless: { caller: "画面なしの軽量流し。walk などの探索経路だけが有効にする" },
   platform: { caller: "遊んでいる機種。遊ぶ側は調べて入れ、画面なしの流しは省いてパソコンのブラウザとする" },
 } as const satisfies { readonly [K in keyof Required<RuntimeOptions>]: "project" | { readonly caller: string } };
 
@@ -58,7 +59,7 @@ export type ProjectRuntimeOptions = Pick<RuntimeOptions, ProjectKey>;
 export interface ProjectRuntimeConfig {
   version?: unknown;
   variables?: unknown;
-  afterLoad?: unknown;
+  saves?: { migrations?: unknown };
   commandDefaults?: unknown;
   chapters?: unknown;
   extra?: unknown;
@@ -105,8 +106,8 @@ export function projectRuntimeOptions(src: ProjectRuntimeSource): ProjectRuntime
     commands: [...src.commands],
     cast: src.cast as Readonly<Record<string, CastEntry>>,
     ...(isRecord(c.variables) ? { variables: c.variables as Record<string, Value> } : {}),
-    ...(typeof c.afterLoad === "string" && c.afterLoad !== "" ? { afterLoad: c.afterLoad } : {}),
     // 作品の版（セーブに入り、式の save.version で読める。書き出したゲームは project/build.json の版）
+    ...(c.saves?.migrations === undefined ? {} : { saveMigrations: c.saves.migrations }),
     ...(typeof c.version === "string" && c.version !== "" ? { gameVersion: c.version } : {}),
     ...(isRecord(c.commandDefaults) ? { commandDefaults: c.commandDefaults as CommandDefaults } : {}),
     ...(Array.isArray(c.chapters) ? { chapters: c.chapters as ChapterInfo[] } : {}),

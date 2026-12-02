@@ -116,6 +116,9 @@ try {
       // 見た目の確かめ: 一回目は基準を作り、二回目は比べて変わらない
       await page.keyboard.press("Control+3");
       const regress = page.locator(".check-card.regress");
+      // 見た目の確かめは、「プロジェクトの情報と追加チェック」の、たたんである欄の中。開いてから押す
+      const fold = page.locator("details.check-tool-details", { has: regress });
+      if (!(await fold.evaluate((d) => (d as HTMLDetailsElement).open))) await fold.locator("summary").click();
       await regress.scrollIntoViewIfNeeded();
       for (const round of [1, 2]) {
         await regress.locator("button.primary, .check-actions button:not(.ghost)").first().click();

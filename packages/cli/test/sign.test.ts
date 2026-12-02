@@ -102,9 +102,9 @@ describe("Windows 版の署名（build.windows.sign）", () => {
     const noTool = windowsSigning({ pfx: "cert.pfx", ifMissing: "skip" }, dir, { env: { LIMINALIA_WIN_PFX_PASSWORD: "pw" }, platform: "darwin", findTool: none });
     expect(noTool?.signer).toBeNull();
     expect(noTool?.ifMissing).toBe("skip");
-    expect(noTool?.problem).toMatch(/osslsigncode が見つかりません.*brew install osslsigncode/);
+    expect(noTool?.problem).toMatch(/osslsigncode.*見つかりません.*インストール/);
     expect(windowsSigning({ pfx: "cert.pfx" }, dir, { env: {}, platform: "darwin", findTool: found })?.problem).toMatch(/LIMINALIA_WIN_PFX_PASSWORD/);
-    expect(windowsSigning({ pfx: "missing.pfx" }, dir, { env: { LIMINALIA_WIN_PFX_PASSWORD: "pw" }, platform: "darwin", findTool: found })?.problem).toMatch(/missing\.pfx がありません/);
+    expect(windowsSigning({ pfx: "missing.pfx" }, dir, { env: { LIMINALIA_WIN_PFX_PASSWORD: "pw" }, platform: "darwin", findTool: found })?.problem).toMatch(/missing\.pfx が見つかりません/);
   });
 
   it("外部の署名コマンドは {file} を置き換えて実行する（環境変数が優先。JSON の配列か空白区切り）", () => {

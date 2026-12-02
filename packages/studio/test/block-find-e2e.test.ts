@@ -27,7 +27,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("ブロック検索の置換
       });
       server.on("exit", (code) => reject(new Error(`lim studio: ${code}\n${out}`)));
     });
-    browser = await chromium.launch({ executablePath: findChromium() });
+    browser = await chromium.launch({ executablePath: findChromium(), args: ["--mute-audio"] });
     const context = await browser.newContext({ locale: "ja-JP", viewport: { width: 1440, height: 900 } });
     await context.addInitScript('localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "1")');
     page = await context.newPage();

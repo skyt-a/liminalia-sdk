@@ -67,7 +67,7 @@ describe.skipIf(!e2e)("システム画面の効果音と音量の試聴（ブラ
         }
       });
       await p.waitForTimeout(100);
-      expect(await take(p), name).toEqual(["sample:se:sample/se.ogg", "sample:se:sample/se.ogg", "sample:voice:sample/voice.ogg"]);
+      expect(await take(p), name).toEqual(["sample:se:sample/se.ogg", "sample:se:sample/se.ogg", "sample:se:sample/se.ogg", "sample:voice:sample/voice.ogg"]);
       await p.locator(".lm-config .lm-close").click();
       await p.waitForTimeout(200);
       expect((await take(p)).filter((k) => k !== "hover"), name).toEqual(["cancel"]);

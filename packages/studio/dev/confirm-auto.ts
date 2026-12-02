@@ -1,7 +1,7 @@
 import type { BrowserContext, Page } from "playwright-core";
 
 /**
- * 確かめの道具が、制作画面の確認のダイアログ（client/confirm-dialog.ts の askConfirm）に答える。
+ * 確かめの道具が、制作画面の確認のダイアログ（client/confirm-dialog.tsx の askConfirm）に答える。
  * ブラウザ標準の confirm() と違って Playwright の "dialog" の知らせが来ないので、ダイアログが出たら decide に文を渡し、
  * true なら「はい」、false なら「キャンセル」を押す。page か context に一度呼ぶ（読み込み直しても効く）。
  */

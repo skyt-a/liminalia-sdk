@@ -63,8 +63,8 @@ export function privacyManifest(d: CollectedData): string {
 `;
 }
 
-/** 書き出しの経過に出す一行（ストアに申告するもの。設定の名前で並べる）。 */
+/** 書き出しの経過に出す一行（ストアに申告するもの）。 */
 export function collectedSummary(d: CollectedData): string {
-  const keys = [d.crashReport ? "build.crashReport" : "", d.analytics ? "build.analytics" : "", d.feedback ? "build.feedback" : ""].filter(Boolean);
-  return keys.length === 0 ? "ストアへの申告: 集める情報なし" : `ストアへの申告: 集める情報 ${keys.join("、")}`;
+  const items = [d.crashReport ? "クラッシュレポート" : "", d.analytics ? "利用統計" : "", d.feedback ? "フィードバック" : ""].filter(Boolean);
+  return items.length === 0 ? "ストアへの申告: 収集する情報なし" : `ストアへの申告: 収集する情報（${items.join("、")}）`;
 }

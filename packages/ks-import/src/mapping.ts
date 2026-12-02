@@ -96,7 +96,14 @@ export function mechanicalConversion(spec: CommandSpec, pm: Params, mapping: Pic
     used.add(key);
     const raw = pm[key];
     if (raw === undefined || raw === "") continue;
-    named.push([name, ksValue(p.type, raw), p.default ?? null]);
+    let defaultValue = p.default ?? null;
+    if (p.significantIf !== undefined) {
+      const controlKey = ksName(p.significantIf);
+      const control = controlKey === null ? undefined : pm[controlKey];
+      const enabled = control ? bool(control) !== "false" : spec.params[p.significantIf]?.default === "true";
+      if (enabled) defaultValue = null;
+    }
+    named.push([name, ksValue(p.type, raw), defaultValue]);
   }
   for (const key of Object.keys(pm)) {
     if (!used.has(key) && !(mapping.ignore ?? []).includes(key) && !key.startsWith("_")) notes.push(`${key}=${pm[key]} は変換していません`);

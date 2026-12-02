@@ -14,6 +14,7 @@ export const WRITE_ROUTES: Readonly<Record<string, UndoKind>> = {
   // ---- ⌘Z で素材も設定も戻す ----
   "POST /asset": "journal",
   "POST /assets/rename": "journal",
+  "POST /assets/replace": "journal",
   "POST /assets/trash": "journal",
   "POST /assets/trash-many": "journal",
   "POST /ui/theme": "journal",
@@ -46,9 +47,11 @@ export const WRITE_ROUTES: Readonly<Record<string, UndoKind>> = {
   "POST /profile": "output",
   "POST /search": "output",
   "POST /check": "output",
+  "POST /sweep/draft": "output",
   "POST /coverage/stream": "output",
   "POST /coverage": "output",
   "POST /assets/requests": "output",
+  "POST /assets/compress-audio": "output",
   "POST /assets/reveal": "output",
   "POST /assets/reveal-file": "output",
   "POST /files/reveal": "output",
@@ -85,5 +88,28 @@ export const WRITE_ROUTES: Readonly<Record<string, UndoKind>> = {
   "POST /variables/rename": "none", // 変数の名前は、同じ操作で戻せる（参照も書き換える）
   "PUT /studio-state": "none", // 制作画面だけの覚え書き（顔の切り出し、メモ）
   "POST /reviews": "none", // レビューのコメントは、その画面で消す
+  "POST /agents/attachments": "none", // プロジェクト外の添付一時置き場へ保存（作品は書かない）
+  "POST /agents/tasks": "none", // AI に頼むのは作業コピー（作品は書かない）。取り込みは台本の変更履歴に前の版が残る
+  "POST /agents/consult": "none", // 相談は読み取りだけ（作品は書かない）。案を入れるのは画面が台本を書く（ScriptWriter。変更履歴に残り、お知らせの「元に戻す」で戻す）
+  "POST /agents/task": "editor", // 取り込みは台本を制作画面の書き込みで書く（変更履歴に前の版が残る）。反映のお知らせの「元に戻す」は、POST /agents/adopt/undo（反映の直前の中身を .liminalia/adopt-undo に控えている）
+  "POST /agents/adopt/undo": "none", // 反映を元に戻す操作そのもの（反映が書いたファイルを、反映の直前の中身へ戻す。⌘Z の並びには入れない。戻したあとは、同じ案をもう一度反映できる）
+  "POST /agents/phone/answer": "none", // つないだスマホの承認への答えは、作業コピーのエージェントへ返すだけ（作品は書かない）
+  "POST /agents/phone/cancel": "none", // つないだスマホから止めるのは、作業コピーのエージェント（作品は書かない）
+  "POST /agents/phone/adopt": "none", // つないだスマホの反映は、シナリオを制作画面の書き込みで書く。変えた台本の前の版は変更履歴に残り、PC の変更履歴から戻す（追加した台本は、シーンの一覧でごみ箱へ入れる）。開いている画面は外の変更として取り込み、取り消しの履歴に入れないので、⌘Z では戻らない
+  "POST /agents/phone/discard": "none", // つないだスマホの案の破棄は、作業コピーを消すだけ（作品は書かない。反映した台本は残る）
+  "POST /agents/local": "none", // 足したエージェントは作品の外の設定
+  "POST /agents/local/remove": "none", // 外したエージェントは作品の外の設定
+  "POST /agents/routines/run": "output", // 定期実行は読み取りだけ（作品は書かない。結果は .liminalia の記録）
+  "POST /agents/routines/ignore": "output", // 無視した指摘は .liminalia の記録
+  "POST /agents/assets/adopt": "none", // 案の素材を作者の素材へ書く。上書きの元の素材はごみ箱に入れ、案の画面の「元に戻す」で戻す。反映のお知らせの「元に戻す」は、POST /agents/adopt/undo（足した素材はごみ箱へ、上書きした素材は元へ）
+  "POST /agents/assets/restore": "none", // 上書きした素材を元に戻す操作そのもの（新しい素材も、ごみ箱から戻せる）
+  "POST /agents/reveal": "output", // 作業コピーのフォルダを開くだけ（作品は書かない）
+  "POST /agents/play": "output", // 案の作業コピーでテストプレイ用のセーブを作るだけ（作品は書かない）
+  "POST /agents/plan": "none", // 親が子の仕事に分けるのは読み取りだけ（作品は書かない。記録は作品の外）
+  "POST /agents/plan/update": "none", // 計画の記録を直す（作品は書かない）
+  "POST /agents/plan/start": "none", // 子が作業コピーで動く（作品は書かない。取り込みは「反映」の口で、台本の変更履歴に前の版が残る）
+  "POST /agents/plan/stop": "none", // 動いている子を止める（作品は書かない）
+  "POST /reviews/replay": "none", // 独立したプレイヤーで記録を再生する
+  "POST /reviews/shot": "none", // コメントに付けたスクリーンショットは、コメントと一緒に、その画面で消す
   "POST /reviews/import": "none", // 取り込んだ指摘は、レビューの画面で消す
 };

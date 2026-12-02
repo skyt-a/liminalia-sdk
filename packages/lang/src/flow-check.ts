@@ -134,7 +134,7 @@ export function checkFlow(input: FlowCheckInput): Diagnostic[] {
       for (const [index, s] of body.entries()) {
         if (s.kind === "label") {
           if (dead && !targeted.has(`${file}#${s.name}`)) {
-            out.push({ severity: "info", code: "unused-label", message: `ラベル #${s.name} へはどこからも飛ばず、前の行からも続かないため、この場面には届きません`, file, line: s.line, hint: `どこかから @jump #${s.name} で飛ぶか、要らなければラベルと場面を消します` });
+            out.push({ severity: "info", code: "unused-label", message: `ラベル #${s.name} へはどこからも飛ばず、前の行からも続かないため、このシーンには到達しません`, file, line: s.line, hint: `どこかから @jump #${s.name} で飛ぶか、不要であればラベルとシーンを削除します` });
           }
           dead = false;
           reported = false;
@@ -149,9 +149,14 @@ export function checkFlow(input: FlowCheckInput): Diagnostic[] {
         if (dead) {
           if (!reported) {
             // 届かない本文（台詞・地の文・選択肢）があれば警告。命令だけ（取り込んだ台本の末尾の @return など）なら情報
-            const next = body.findIndex((x, i) => i > index && x.kind === "label");
-            const run = body.slice(index, next < 0 ? body.length : next);
-            out.push({ severity: run.some(showsText) ? "warning" : "info", code: "unreachable-line", message: "この行には届きません（前の行で別の場所へ移り、間にラベルがありません）", file, line: s.line, hint: "前の行の @jump などの前に移すか、この行の前にラベルを置いてそこへ飛びます" });
+            let hasText = false;
+            for (let i = index; i < body.length && body[i]!.kind !== "label"; i++) {
+              if (showsText(body[i]!)) {
+                hasText = true;
+                break;
+              }
+            }
+            out.push({ severity: hasText ? "warning" : "info", code: "unreachable-line", message: "この行には到達しません（前の行で別の場所へ移り、間にラベルがありません）", file, line: s.line, hint: "前の行の @jump などの前に移すか、この行の前にラベルを置いてそこへ飛びます" });
           }
           reported = true;
           continue;
@@ -170,7 +175,7 @@ export function checkFlow(input: FlowCheckInput): Diagnostic[] {
         }
         if (dead) {
           const run = body.slice(body.indexOf(s));
-          out.push({ severity: run.some(showsText) ? "warning" : "info", code: "unreachable-line", message: "この行には届きません（前の行で別の場所へ移り、間にラベルがありません）", file, line: s.line, hint: "前の行の @jump などの前に移すか、この行の前にラベルを置いてそこへ飛びます" });
+          out.push({ severity: run.some(showsText) ? "warning" : "info", code: "unreachable-line", message: "この行には到達しません（前の行で別の場所へ移り、間にラベルがありません）", file, line: s.line, hint: "前の行の @jump などの前に移すか、この行の前にラベルを置いてそこへ飛びます" });
           return;
         }
         if (s.kind === "if") for (const b of s.branches) walkBlock(b.body);
@@ -181,6 +186,7 @@ export function checkFlow(input: FlowCheckInput): Diagnostic[] {
   }
 
   // ---- @call の先から @return まで届くか ----
+  const returns = new Map<Script, Map<string | null, boolean>>();
   const seen = new Set<string>();
   for (const c of calls) {
     const key = `${c.file}:${c.line}:${c.to}#${c.label ?? ""}`;
@@ -188,16 +194,26 @@ export function checkFlow(input: FlowCheckInput): Diagnostic[] {
     seen.add(key);
     const script = scripts.get(c.to);
     if (!script) continue;
-    const start = c.label === null ? 0 : script.body.findIndex((s) => s.kind === "label" && s.name === c.label);
-    if (start < 0) continue;
-    if (reachesReturn(script.body.slice(c.label === null ? 0 : start + 1), leaves) === "no") {
+    let targets = returns.get(script);
+    if (!targets) {
+      targets = new Map();
+      let reaches = false;
+      for (let i = script.body.length - 1; i >= 0; i--) {
+        const s = script.body[i]!;
+        if (s.kind === "label") targets.set(s.name, reaches);
+        else if (!reaches && mayReturnOrLeave(s, leaves)) reaches = true;
+      }
+      targets.set(null, reaches);
+      returns.set(script, targets);
+    }
+    if (targets.get(c.label) === false) {
       out.push({
         severity: "warning",
         code: "call-without-return",
-        message: `@call の先 ${c.target} から @return まで届きません（ファイルの終わりで止まり、呼んだ所へ戻りません）`,
+        message: `@call の先 ${c.target} から @return まで到達しません（ファイルの終わりで止まり、呼んだ所へ戻りません）`,
         file: c.file,
         line: c.line,
-        hint: `${c.target} の場面の終わりに @return を書くか、戻らないなら @jump にします`,
+        hint: `${c.target} のシーンの終わりに @return を書くか、戻らないなら @jump にします`,
       });
     }
   }
@@ -206,37 +222,22 @@ export function checkFlow(input: FlowCheckInput): Diagnostic[] {
   for (const [file, script] of scripts) {
     for (const s of script.body) {
       if (s.kind === "define" && s.name !== "" && !usedMacros.has(s.name)) {
-        out.push({ severity: "info", code: "unused-define", message: `マクロ @${s.name} はどこからも呼ばれていません`, file, line: s.line, hint: "要らなければ @define から @end までを消します" });
+        out.push({ severity: "info", code: "unused-define", message: `マクロ @${s.name} はどこからも呼ばれていません`, file, line: s.line, hint: "不要であれば @define から @end までを削除します" });
       }
     }
   }
   const quiet = new Set(input.unusedSpeakers ?? []);
   for (const speaker of input.speakers ?? []) {
     // 行は placeConfigLines が cast.json の speakers のその話者の行へ移す
-    if (!usedSpeakers.has(speaker) && !quiet.has(speaker)) out.push({ severity: "info", code: "unused-speaker", message: `話者 ${speaker} はどの台詞にも使われていません`, file: "cast.json", line: 1, hint: "要らなければ cast.json の speakers から消します。先の話で使うなら、liminalia.json の check.unusedSpeakers にこの話者を足します" });
+    if (!usedSpeakers.has(speaker) && !quiet.has(speaker)) out.push({ severity: "info", code: "unused-speaker", message: `話者 ${speaker} はどの台詞にも使われていません`, file: "cast.json", line: 1, hint: "不要であれば cast.json の speakers から削除します。先の話で使うなら、liminalia.json の check.unusedSpeakers にこの話者を追加します" });
   }
   return out;
 }
 
-/**
- * 呼ばれた場面（body はラベルの次の行から）から @return まで届くか。"yes" は届く @return がある、"no" はファイルの終わりまで @return が無い、
- * "unknown" は途中で別の場所へ移る（@jump・選択肢・プレイを終える命令。その先で戻るかもしれない）。ラベルは越えて続ける（前の行から続くため）。
- */
-function reachesReturn(body: readonly Statement[], leaves: (s: Statement) => boolean): "yes" | "no" | "unknown" {
-  for (const s of body) {
-    if (s.kind === "define" || s.kind === "use" || s.kind === "label") continue;
-    if (s.kind === "return") return "yes";
-    if (s.kind === "if") {
-      // 枝の中の @return か、枝の中で別の場所へ移るもの（その先で戻るかもしれない）
-      const inner = s.branches.map((b) => reachesReturn(b.body, leaves));
-      if (inner.includes("yes")) return "yes";
-      if (inner.includes("unknown")) return "unknown";
-      continue;
-    }
-    if (s.kind === "choice" && s.options.length > 0) return "unknown";
-    if (leaves(s)) return "unknown";
-  }
-  return "no";
+/** @return に届くか、別の場所へ移ってから戻る可能性がある文。宣言の中は呼び出すまで実行しない。 */
+function mayReturnOrLeave(s: Statement, leaves: (s: Statement) => boolean): boolean {
+  if (s.kind === "if") return s.branches.some((b) => b.body.some((x) => mayReturnOrLeave(x, leaves)));
+  return leaves(s) || (s.kind === "choice" && s.options.length > 0);
 }
 
 /** 遊ぶ人に見せる本文（台詞・地の文・選択肢）を含むか。 */
@@ -326,7 +327,7 @@ export function checkDraftStarts(config: { entry?: unknown; afterLoad?: unknown;
     const file = target.split("#")[0]!;
     return scripts.get(file)?.draft ? file : null;
   };
-  const hint = (file: string) => `仕上がったら ${file} の先頭の // lim: draft を消します`;
+  const hint = (file: string) => `仕上がったら ${file} の先頭の // lim: draft を削除します`;
   const push = (file: string, message: string) => out.push({ severity: "error", code: "draft-entry", message, file: "liminalia.json", line: 1, hint: hint(file) });
   const entry = draftOf(config.entry);
   if (entry !== null) push(entry, `「はじめから」の位置（entry）のファイル ${entry} が下書きです（下書きは書き出しに入らないので、書き出したゲームは「はじめから」で止まります）`);
@@ -444,8 +445,8 @@ export function checkSceneStarts(scripts: ReadonlyMap<string, Script>, registry:
       code: "scene-start-no-bg",
       message:
         t.label === null
-          ? `ファイル ${t.file} の初めに背景を決める命令がありません（ほかのファイル ${files} から飛んできます）。前のファイルの画面のまま始まり、途中から再生したときと画面が変わります`
-          : `シーン ${t.label} の初めに背景を決める命令がありません（ほかのファイル ${files} から飛んできます）。前のファイルの画面のまま始まり、途中から再生したときと画面が変わります`,
+          ? `ファイル ${t.file} の初めに背景を決めるコマンドがありません（ほかのファイル ${files} から飛んできます）。前のファイルの画面のまま始まり、途中から再生したときと画面が変わります`
+          : `シーン ${t.label} の初めに背景を決めるコマンドがありません（ほかのファイル ${files} から飛んできます）。前のファイルの画面のまま始まり、途中から再生したときと画面が変わります`,
       file: t.file!,
       line: head?.line ?? script.body[0]?.line ?? 1,
       hint: "最初の本文の前で背景を決めます（@scene-change 背景の画像、または @bg）",

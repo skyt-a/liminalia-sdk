@@ -33,6 +33,8 @@ export interface Sweep {
    */
   base: {
     game: Record<string, Value>;
+    temp?: Record<string, Value>;
+    system?: Record<string, Value>;
     assigned: Record<string, Origin>;
     /** ファイルに入った時点の舞台の様子（「ここから遊ぶ」でファイルの頭から始めるときに使う）。空の状態から流したときは無い。 */
     stage?: StageState;
@@ -95,6 +97,9 @@ export interface LineState {
 export interface AfterState {
   /** Sweep.stages の番号。 */
   stage: number;
+  /** 命令の前後の実行位置。舞台とゲーム変数は既存の表から復元する。 */
+  before?: { save: Omit<SaveData, "stage">; stage: number; unset?: string[] };
+  next?: Omit<SaveData, "stage" | "game">;
   /** Sweep.base.game から値の変わった変数。 */
   game: Record<string, Value>;
   unset?: string[];
@@ -108,6 +113,12 @@ export function afterGame(sweep: Pick<Sweep, "base">, state: AfterState): Record
   const game: Record<string, Value> = { ...sweep.base.game, ...state.game };
   for (const name of state.unset ?? []) delete game[name];
   return game;
+}
+
+/** 命令を実行した直後の状態から再開する。 */
+export function afterSave(sweep: Pick<Sweep, "base" | "stages">, state: AfterState): SaveData | undefined {
+  const stage = sweep.stages[state.stage];
+  return stage && state.next ? { ...state.next, stage, game: afterGame(sweep, state) } : undefined;
 }
 
 /** 行の状態のセーブを、プレイヤーに渡せる全体に戻す。 */

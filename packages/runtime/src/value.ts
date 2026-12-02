@@ -10,6 +10,7 @@ export interface EvalEnv {
   /** game / system / temp と局所変数。 */
   lookup(name: string): Value;
   random(): number;
+  clock?(): { ms: number; offsetMinutes: number };
   /**
    * 実行器が答える関数（@liminalia/lang の STORY_FUNCTIONS: visits・read・chosen・lang・platform・app・replaying・chapter・endings）。
    * 引数の数と型は確かめてから渡す。無ければ、まだ何も無いときの値（0・false・""・"pc"）。
@@ -96,9 +97,22 @@ export function equals(a: Value, b: Value): boolean {
   }
   if (a && b && typeof a === "object" && typeof b === "object" && !Array.isArray(a) && !Array.isArray(b)) {
     const ka = Object.keys(a);
-    return ka.length === Object.keys(b).length && ka.every((k) => k in b && equals(a[k]!, b[k]!));
+    return ka.length === Object.keys(b).length && ka.every((k) => Object.hasOwn(b, k) && equals(a[k]!, b[k]!));
   }
   return false;
+}
+
+/** unique の候補を絞る鍵。深い値は先頭の階層だけを使い、同じ鍵の値は必ず equals で比較する。 */
+function collectionKey(value: Value, depth = 0): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    if (depth === 3) return `array:${value.length}`;
+    return `[${Array.from(value, (item) => collectionKey(item ?? null, depth + 1)).join(",")}]`;
+  }
+  // equals は辞書の挿入順を区別しない。キーや文字列に区切り文字が入っても引用して扱う。
+  const keys = Object.keys(value);
+  if (depth === 3) return `object:${keys.length}`;
+  return `{${keys.sort().map((key) => `${JSON.stringify(key)}:${collectionKey(value[key]!, depth + 1)}`).join(",")}}`;
 }
 
 export function display(v: Value): string {
@@ -232,7 +246,11 @@ function call(name: string, args: Value[], env: EvalEnv): Value {
     if (!v || typeof v !== "object" || Array.isArray(v)) throw new EvalError(`${name}() の ${i + 1} 番目にはオブジェクトが必要です（${describe(v ?? null)}）`);
     return v;
   };
-  const date = new Date();
+  const clock = () => env.clock?.() ?? { ms: 0, offsetMinutes: 0 };
+  const localDate = () => {
+    const { ms, offsetMinutes } = clock();
+    return new Date(ms - offsetMinutes * 60_000);
+  };
   switch (name) {
     case "random":
       // random() は 0 以上 1 未満、random(n) は 0 以上 n 未満の整数。
@@ -330,8 +348,27 @@ function call(name: string, args: Value[], env: EvalEnv): Value {
       return [...list(0)].sort((a, b) => (typeof a === "number" && typeof b === "number" ? a - b : display(a) < display(b) ? -1 : display(a) > display(b) ? 1 : 0));
     case "reverse":
       return [...list(0)].reverse();
-    case "unique":
-      return list(0).filter((e, i, xs) => xs.findIndex((x) => equals(x, e)) === i);
+    case "unique": {
+      // 短い配列は鍵を作るよりそのまま比べる方が軽い。
+      const items = list(0);
+      if (items.length < 8) return items.filter((v, i) => items.findIndex((other) => equals(other, v)) === i);
+      const primitives = new Set<Value>();
+      const objects = new Map<string, Value[]>();
+      return items.filter((v) => {
+        if (v !== null && typeof v === "object") {
+          const key = collectionKey(v);
+          const bucket = objects.get(key);
+          if (bucket) {
+            if (bucket.some((x) => equals(x, v))) return false;
+            bucket.push(v);
+          } else objects.set(key, [v]);
+        } else {
+          if (Number.isNaN(v) || primitives.has(v)) return false;
+          primitives.add(v);
+        }
+        return true;
+      });
+    }
     case "keys":
       return Object.keys(object(0));
     case "has":
@@ -339,19 +376,19 @@ function call(name: string, args: Value[], env: EvalEnv): Value {
     case "version_before":
       return compareVersions(versionText(args[0]), versionText(args[1])) < 0;
     case "year":
-      return date.getFullYear();
+      return localDate().getUTCFullYear();
     case "month":
-      return date.getMonth() + 1;
+      return localDate().getUTCMonth() + 1;
     case "day":
-      return date.getDate();
+      return localDate().getUTCDate();
     case "hour":
-      return date.getHours();
+      return localDate().getUTCHours();
     case "minute":
-      return date.getMinutes();
+      return localDate().getUTCMinutes();
     case "weekday":
-      return date.getDay();
+      return localDate().getUTCDay();
     case "now":
-      return date.getTime();
+      return clock().ms;
     case "visits":
     case "read":
     case "chosen":
@@ -386,7 +423,7 @@ function call(name: string, args: Value[], env: EvalEnv): Value {
 function callUser(name: string, f: { file: string; params: readonly string[]; body: Expr }, args: Value[], env: EvalEnv): Value {
   if (args.length !== f.params.length) throw new EvalError(`${name}() の引数は ${f.params.length} つです（${args.length} つ）`);
   const depth = (env.depth ?? 0) + 1;
-  if (depth > MAX_FUNCTION_DEPTH) throw new EvalError(`${name}() の呼び出しが ${MAX_FUNCTION_DEPTH} 段を超えました（自分を呼び続けていないか確かめます）`);
+  if (depth > MAX_FUNCTION_DEPTH) throw new EvalError(`${name}() の呼び出しが ${MAX_FUNCTION_DEPTH} 段を超えました（自分を呼び続けていないか確認します）`);
   const local = new Map(f.params.map((p, i) => [p, args[i] ?? null] as const));
   const inner: EvalEnv = {
     ...env,

@@ -1,6 +1,6 @@
-import type { StageState, Value } from "@liminalia/runtime";
+import type { Value } from "@liminalia/runtime";
 import { dataText, systemText, type RenderContext, type Renderer, type ScreenHandle } from "@liminalia/web";
-import { hitRect, INVESTIGATION_FILE, investigationOutcomes, readInvestigation, type Investigation, type InvestigationAnswer, type InvestigationSpot } from "../commands/investigate.ts";
+import { hitRect, INVESTIGATION_FILE, type Investigation, type InvestigationAnswer } from "../commands/investigate.ts";
 import "./investigate.css";
 
 /**
@@ -44,7 +44,7 @@ export function buildInvestigation(
     entered?: readonly string[];
     /** 扉の題（初めて入ったときだけ。無ければ出さない）。 */
     opening?: string;
-    onView(view: string): void;
+    reveal: boolean;
     answer(a: InvestigationAnswer): void;
     /** 調べていない場所が残ったまま「調べ終える」を押したときに尋ねる（はいなら true。無ければ尋ねない）。 */
     confirmFinish?(): Promise<boolean>;
@@ -89,13 +89,11 @@ export function buildInvestigation(
   // 調べられる場所をすべて光らせる（押すたびに切り替える）
   const reveal = el("button", "lm-button lm-investigate-reveal", t("reveal"));
   reveal.type = "button";
-  reveal.setAttribute("aria-pressed", "false");
+  if (o.reveal) root.dataset.reveal = "true";
+  reveal.setAttribute("aria-pressed", String(o.reveal));
   reveal.addEventListener("click", (e) => {
     e.stopPropagation();
-    const on = root.dataset.reveal !== "true";
-    if (on) root.dataset.reveal = "true";
-    else delete root.dataset.reveal;
-    reveal.setAttribute("aria-pressed", String(on));
+    o.answer({ action: "reveal" });
   });
   head.append(reveal);
   // 「調べ終える」は、終わり方が button のときと、調べ足りないまま終える道があるときに出す
@@ -104,7 +102,7 @@ export function buildInvestigation(
   const tip = el("div", "lm-investigate-tip");
   tip.hidden = true;
   root.append(tip);
-  let current = o.view;
+  const current = o.view;
   /** 直前の押しが指か（pointerdown の種類。制作画面のプレビューがスマホの見え方を真似ているときも指とみなす）。 */
   let touch = false;
   root.addEventListener(
@@ -128,7 +126,6 @@ export function buildInvestigation(
   });
   const pct = (v: number, of: number) => `${(v / of) * 100}%`;
   const show = (viewId: string) => {
-    current = viewId;
     disarm();
     tip.hidden = true;
     const view = place.views.find((v) => v.id === viewId) ?? place.views[0]!;
@@ -211,8 +208,7 @@ export function buildInvestigation(
         o.answer({ action: "enter", view: v.id });
         return;
       }
-      show(v.id);
-      o.onView(v.id);
+      o.answer({ action: "view", view: v.id });
     });
     tabs.append(b);
   }
@@ -223,7 +219,9 @@ export function buildInvestigation(
     card.append(el("p", "lm-investigate-opening-title", o.opening));
     card.setAttribute("role", "status");
     root.append(card);
-    const gone = () => card.remove();
+    const gone = () => {
+      if (card.isConnected) o.answer({ action: "dismiss" });
+    };
     card.addEventListener("click", (e) => {
       e.stopPropagation();
       gone();
@@ -241,19 +239,19 @@ const POINT_MS = 700;
  * 録画で選べるもの（命令が画面なしで選ぶときと同じ一覧と並び。調べていない必須の場所が先）。
  * 今の視点の場所を選んだら、その場所の説明を出してから押す。ほかは答えをそのまま返す。
  */
-export function investigationOffer(ctx: Pick<RenderContext, "delay">, place: Investigation, args: Record<string, Value>, root: () => HTMLElement | null, answer: (a: InvestigationAnswer) => void): { options: string[]; targets: (string | null)[]; choose(i: number): Promise<void> } {
-  const ids = (v: Value | undefined) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-  const scope = (list: string[]) => Object.fromEntries(list.map((k) => [k, true as Value]));
-  const shown = (args.visible ?? {}) as Record<string, Value>;
-  const visible = new Map<string, InvestigationSpot[]>(place.views.map((v) => [v.id, (v.spots ?? []).filter((s) => ids(shown[v.id]).includes(s.id))]));
-  const view = place.views.some((v) => v.id === args.view) ? String(args.view) : place.views[0]!.id;
-  const outcomes = investigationOutcomes(place, view, visible, scope(ids(args.examined)), args.complete === true, scope(ids(args.entered)));
+function investigationOffer(
+  ctx: Pick<RenderContext, "delay">,
+  outcomes: readonly { event: string; label: string; target: string | null }[],
+  root: () => HTMLElement | null,
+  answer: (event: string) => void,
+) {
   return {
     options: outcomes.map((o) => o.label),
     targets: outcomes.map((o) => o.target),
-    async choose(i) {
-      const a = outcomes[i]?.value;
-      if (!a) return;
+    async choose(i: number) {
+      const event = outcomes[i]?.event;
+      if (!event) return;
+      const a = JSON.parse(event) as InvestigationAnswer;
       const spot = a.action === "spot" ? root()?.querySelector<HTMLButtonElement>(`.lm-investigate-spot[data-spot="${CSS.escape(a.spot)}"]`) : null;
       if (spot) {
         // 押す前に、その場所の説明を出して見せる
@@ -262,18 +260,16 @@ export function investigationOffer(ctx: Pick<RenderContext, "delay">, place: Inv
         if (spot.isConnected) spot.click();
         return;
       }
-      answer(a);
+      answer(event);
     },
   };
 }
 
 export const renderers: Record<string, Renderer> = {
-  investigate: async (ctx: RenderContext, args: Record<string, Value>, _wait: boolean, stage: StageState) => {
-    const place = readInvestigation(await ctx.loadData(INVESTIGATION_FILE).catch(() => undefined), String(args.id ?? ""));
-    // 画面を開けない（作品の画面を持たないシステム画面）なら、画面なしと同じく命令に選ばせる
+  investigate: async (ctx: RenderContext, args: Record<string, Value>) => {
+    const place = args.place as unknown as Investigation;
     if (!place || !ctx.system) return null;
-    const saved = stage.extra["std.investigation"];
-    const handle: ScreenHandle<InvestigationAnswer> = ctx.system.openScreen<InvestigationAnswer>(
+    const handle: ScreenHandle<string> = ctx.system.openScreen<string>(
       (h) =>
         buildInvestigation(ctx, place, {
           view: String(args.view ?? ""),
@@ -282,22 +278,18 @@ export const renderers: Record<string, Renderer> = {
           visible: (args.visible ?? {}) as Record<string, string[]>,
           entered: Array.isArray(args.entered) ? (args.entered as string[]) : [],
           ...(typeof args.openingTitle === "string" && args.openingTitle !== "" ? { opening: pick(args.openingTitle, place.openingEn) } : {}),
-          onView: (view) => {
-            // セーブに残す視点（命令がロードで読む）
-            if (saved && typeof saved === "object" && !Array.isArray(saved)) (saved as Record<string, Value>).view = view;
-          },
-          answer: (a) => h.close(a),
-          // 調べていない場所が残ったまま終えるときは確かめる（コンフィグで確認を省いていれば尋ねない）
+          reveal: args.reveal === true,
+          answer: (a) => h.close(JSON.stringify(a)),
           confirmFinish: () => ctx.system?.ask(t("unfinished"), "investigate-finish") ?? Promise.resolve(true),
         }),
-      // 出している間も、メニュー・セーブ・履歴・コンフィグを開ける（セーブはこの命令の所に残り、ロードすると同じ視点で戻る）
       { name: "investigate", allowMenu: true },
     );
     // 出している間も常駐の文字を見せる（web の style.css の data-lm-hud）
     if (place.hud) handle.el.dataset.lmHud = "true";
     // 録画（lim shot --video）は、画面を出したまま、ふつうの選択肢と同じ選び方で選ぶ
-    const withdraw = ctx.offer?.(investigationOffer(ctx, place, args, () => handle.el, (a) => handle.close(a)));
+    const routes = args.routes as unknown as { event: string; label: string; target: string | null }[];
+    const withdraw = ctx.offer?.(investigationOffer(ctx, routes, () => handle.el, (event) => handle.close(event)));
     const answer = await handle.result.finally(() => withdraw?.());
-    return answer ? (answer as unknown as Value) : null;
+    return answer ?? null;
   },
 };

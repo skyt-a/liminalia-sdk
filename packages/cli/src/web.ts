@@ -1,9 +1,10 @@
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import { join } from "node:path";
 import { createServer, mergeConfig, type InlineConfig, type Plugin, type ViteDevServer } from "vite";
 import type { Project } from "@liminalia/project";
-import { bundledCatalogDir, CLI_ROOT, webDir } from "./engine-paths.ts";
+import { CLI_ROOT, webDir } from "./engine-paths.ts";
+import { originSplit } from "./origin-split.ts";
 
 /**
  * Windows の短い名前（8.3 形式。C:\Users\RUNNER~1\… など）を長い名前にする。それ以外の OS と、~ を含まないパスはそのまま。
@@ -29,11 +30,22 @@ export const WEB_ROOT = longPath(webDir());
  * 設定は packages/web/vite.config.ts をそのまま読む小さなファイルを控えのフォルダに置いて指す。Vite は設定を束ねた一時ファイルを
  * 設定ファイルのそばに書くので、エンジンの設定を直接指すとエンジンのフォルダに書き込みが起きる。
  */
+function realRoot(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    // 本当の道筋が分からなければ、そのまま
+    return path;
+  }
+}
+
 export function viteCache(project: Project): { configFile: string; cacheDir: string } {
   const dir = join(project.root, ".liminalia", "vite");
   mkdirSync(dir, { recursive: true });
   const configFile = join(dir, "vite.config.mjs");
-  writeFileSync(configFile, `// Liminalia が自動で生成します。削除してもかまいません\nexport { default } from ${JSON.stringify(join(WEB_ROOT, "vite.config.ts"))};\n`);
+  const text = `// Liminalia が自動で生成します。削除してもかまいません\nexport { default } from ${JSON.stringify(join(WEB_ROOT, "vite.config.ts"))};\n`;
+  // 中身が同じなら書かない（書くと、開発サーバーが設定の変更と見て立ち上げ直す）
+  if (!existsSync(configFile) || readFileSync(configFile, "utf8") !== text) writeFileSync(configFile, text);
   return { configFile, cacheDir: join(dir, "cache") };
 }
 
@@ -79,33 +91,52 @@ export function freePort(): Promise<number> {
  * プロジェクトを指定してプレイヤーの開発サーバーを立てる（port 0 なら空いている番号）。lim dev と lim studio が使う。
  * overrides は Vite の設定に重ねるもの（制作アプリが、待つアドレスや控えの置き場所を変えるのに使う）。
  */
-export async function startPlayerServer(project: Project, port: number, quiet = false, overrides: InlineConfig = {}, times: StartupTimes = new StartupTimes()): Promise<{ server: ViteDevServer; url: string }> {
+/**
+ * gamePort はゲームのページの番号（省くと、制作画面の番号が決まっていれば隣、0 なら空いている番号）。
+ */
+export async function startPlayerServer(project: Project, port: number, quiet = false, overrides: InlineConfig = {}, times: StartupTimes = new StartupTimes(), gamePortWanted?: number): Promise<{ server: ViteDevServer; url: string; gameUrl: string }> {
   // 開発サーバー（vite.config.ts）は LIMINALIA_PROJECT から作品を読み直す。短い名前のままだと Windows の Vite が素材を断る
   process.env.LIMINALIA_PROJECT = longPath(project.root);
+  // AI に任せる仕事（制作画面のサーバーの agents.ts）が lim gate と lim mcp を動かす仕方。制作アプリは自分の起動の仕方を先に入れる
+  process.env.LIMINALIA_LIM ??= JSON.stringify({ command: process.execPath, args: [join(CLI_ROOT, "bin", "lim.mjs")] });
   // 制作画面の「サンプル素材から追加」が読むひな形（npm で入れた lim は cli の中に持つ。@liminalia/studio の samples.ts）
   if (existsSync(join(CLI_ROOT, "templates", "default"))) process.env.LIMINALIA_TEMPLATES ??= join(CLI_ROOT, "templates");
-  // 制作画面の「公式のプラグイン」の一覧（npm で入れた lim は cli の中に持つ。@liminalia/studio の catalog.ts）
-  const catalog = bundledCatalogDir();
-  if (catalog) process.env.LIMINALIA_PLUGIN_CATALOG ??= catalog;
   // 読み込めないプラグインを抜いて読んだプロジェクト（lim studio）なら、開発サーバー（vite.config.ts）も抜いて開く
   if (project.pluginErrors !== undefined) process.env.LIMINALIA_SKIP_BROKEN_PLUGINS = "1";
   else delete process.env.LIMINALIA_SKIP_BROKEN_PLUGINS;
+  // 制作画面とゲームを別の番号で出す（M-1。origin-split.ts）
+  const split = originSplit();
   const base: InlineConfig = {
     root: WEB_ROOT,
-    plugins: [startupMarks(times), engineRevalidate()],
+    plugins: [split.plugin, startupMarks(times), engineRevalidate()],
     // 控えの置き場所を呼ぶ側が決めていなければ、プロジェクトの .liminalia/vite
     ...(overrides.configFile === undefined ? viteCache(project) : {}),
-    server: { port: port === 0 ? await freePort() : port, strictPort: false },
+    server: {
+      port: port === 0 ? await freePort() : port,
+      strictPort: false,
+      // 控えの設定（viteCache）は作品を開くたびに書く小さなファイルで、変わっても中身は同じ。Vite 8 は、立てる直前に書いたこの
+      // ファイルの変更の知らせを立てたあとに受け取り、サーバーを立ち上げ直す（その間の読み込みが切れる）ので見張らない
+      // （Vite は本当の道筋で見るので、/var → /private/var のような別名のときは両方を書く）
+      watch: { ignored: [...new Set([project.root, realRoot(project.root)])].map((root) => join(root, ".liminalia", "vite", "**")) },
+    },
     logLevel: quiet ? "error" : "info",
   };
   const server = await createServer(mergeConfig(base, overrides));
   times.mark("Vite のサーバーの作成");
   await server.listen();
+  // ゲームの番号は制作画面の番号の隣（ふさがっていれば空いている番号）。制作画面の番号が作品ごとに決まっていれば、ゲームの番号も決まる
+  const studioPort = (server.httpServer?.address() as { port: number } | null)?.port ?? 0;
+  const wanted = gamePortWanted ?? (port === 0 || studioPort === 0 ? 0 : studioPort + 1);
+  const gamePort = await split.listen(server, wanted);
+  if (wanted !== 0 && gamePort !== wanted) server.config.logger.warn(`ゲームのページの番号 ${wanted} がふさがっているので ${gamePort} を使います（テストプレイのセーブの置き場所が変わります）`, { timestamp: true });
   times.mark("依存の下調べと待ち受けの開始");
   // 長くかかったら、どこで待ったかを記録に残す（制作アプリでは studio.log。制作画面がプロジェクトを開くときの記録と同じ書き方）
   const slow = times.report();
   if (slow) server.config.logger.warn(slow, { timestamp: true });
-  return { server, url: server.resolvedUrls?.local[0] ?? `http://localhost:${port}/` };
+  const url = server.resolvedUrls?.local[0] ?? `http://localhost:${studioPort}/`;
+  const gameUrl = new URL(url);
+  gameUrl.port = String(gamePort);
+  return { server, url, gameUrl: gameUrl.href };
 }
 
 /** 開発サーバーの起動にこれより長くかかったら、内訳を記録に出す（ミリ秒。制作画面がプロジェクトを開くときと同じ）。 */

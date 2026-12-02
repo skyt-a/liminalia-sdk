@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
@@ -111,9 +111,26 @@ describe.skipIf(!e2e)("作品の CSS（ui.css）", { timeout: 600_000 }, () => {
       const file = join(project.dir, "liminalia.json");
       const cfg = JSON.parse(readFileSync(file, "utf8")) as { ui: { css: string[] } };
       cfg.ui.css = ["ui/screens.css", "ui/more.css"];
+      const added = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return url.pathname.endsWith("/ui/more.css") && url.searchParams.has("inline");
+      });
       writeFileSync(file, JSON.stringify(cfg));
+      const cssUrl = new URL((await added).url());
       await expect.poll(() => textColor(page), { timeout: 30_000 }).toBe("rgb(6, 6, 6)");
-      // 外すと元に戻る
+      // 指定を残したままファイルを消しても、ページを読み直さずにその一枚の効果だけ外れる。
+      const cssFile = join(project.dir, "ui", "more.css");
+      unlinkSync(cssFile);
+      await expect.poll(() => textColor(page), { timeout: 30_000 }).toBe("rgb(5, 5, 5)");
+      expect(await page.evaluate(() => (window as unknown as { __kept?: number }).__kept)).toBe(1);
+      // 更新前の仮想モジュールが遅れて問い合わせても、削除済みの CSS を空として読める。
+      cssUrl.searchParams.set("t", String(Date.now()));
+      const stale = await page.request.get(cssUrl.href);
+      expect(stale.status()).toBe(200);
+      expect(await stale.text()).toContain('export default ""');
+      writeFileSync(cssFile, ".message .text { color: rgb(7, 7, 7); }\n");
+      await expect.poll(() => textColor(page), { timeout: 30_000 }).toBe("rgb(7, 7, 7)");
+      // 指定だけ外しても元に戻る。
       cfg.ui.css = ["ui/screens.css"];
       writeFileSync(file, JSON.stringify(cfg));
       await expect.poll(() => textColor(page), { timeout: 30_000 }).toBe("rgb(5, 5, 5)");

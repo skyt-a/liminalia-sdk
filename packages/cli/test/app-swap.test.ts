@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -55,6 +55,14 @@ function runLinuxSwap(plan: Plan, wait: number, launchArgs: string[] = []): void
   spawnSync("/bin/sh", [script, String(deadPid()), plan.target, plan.incoming!, plan.backup, plan.result, plan.started, String(wait), plan.exe, ...launchArgs], { timeout: 30_000 });
 }
 
+const linuxTest = it.runIf(process.platform === "linux" || spawnSync("/bin/sh", ["-c", "command -v setsid"]).status === 0);
+
+function isRunning(pid: number): boolean {
+  const { stdout } = spawnSync("ps", ["-p", String(pid), "-o", "stat="], { encoding: "utf8" });
+  const status = stdout.trim();
+  return status !== "" && !status.startsWith("Z");
+}
+
 describe("本体の入れ替え（Mac と Linux）", () => {
   it("入れ替えるものと、使えるファイルの形", () => {
     expect(swap.appLocation("/Applications/Game.app/Contents/MacOS/Game", "darwin")).toEqual({ target: "/Applications/Game.app", parent: "/Applications", exe: "Game" });
@@ -69,7 +77,7 @@ describe("本体の入れ替え（Mac と Linux）", () => {
   });
 
   // 入れ替えの sh と tar を起こし、新しい版が目印を置くのを待つ（sh の打ち切りは 30 秒）
-  it("Linux: 展開して確かめ、入れ替えてセーブとパックを引き継ぎ、新しい版が目印を置けば前の版を消す", { timeout: 60_000 }, async () => {
+  linuxTest("Linux: 展開して確かめ、入れ替えてセーブとパックを引き継ぎ、新しい版が目印を置けば前の版を消す", { timeout: 60_000 }, async () => {
     const parent = join(dir, "games");
     const target = join(parent, "Game");
     const plan = swap.swapPlan({ target, parent, exe: "game" }, `t${process.pid}a`);
@@ -96,7 +104,7 @@ describe("本体の入れ替え（Mac と Linux）", () => {
     rmSync(plan.work, { recursive: true, force: true });
   });
 
-  it("Linux: 新しい版が目印を置かなければ、止めて前の版とセーブを元に戻して起動する", { timeout: 60_000 }, () => {
+  linuxTest("Linux: 新しい版が目印を置かなければ、止めて前の版とセーブを元に戻して起動する", { timeout: 60_000 }, () => {
     const parent = join(dir, "games");
     const target = join(parent, "Game");
     const plan = swap.swapPlan({ target, parent, exe: "game" }, `t${process.pid}b`);
@@ -112,6 +120,36 @@ describe("本体の入れ替え（Mac と Linux）", () => {
     expect(readFileSync(join(target, "savedata", "slot_0.json"), "utf8")).toBe("{\"a\":1}");
     expect(existsSync(plan.backup)).toBe(false);
     rmSync(plan.work, { recursive: true, force: true });
+  });
+
+  linuxTest("Linux: 巻き戻しで新しい版とその子だけを止める", { timeout: 60_000 }, async () => {
+    const parent = join(dir, "games");
+    const target = join(parent, "My Game");
+    const plan = swap.swapPlan({ target, parent, exe: "game" }, "t" + process.pid + "k");
+    fakeGame(target, "1.0.0", null);
+    plan.incoming = join(plan.staging, "My Game");
+    mkdirSync(plan.incoming, { recursive: true });
+    const pids = join(dir, "pids");
+    // 子は TERM を無視するので、巻き戻しの KILL まで確認できる。
+    writeFileSync(join(plan.incoming, "game"), '#!/bin/sh\n(trap "" TERM; exec sleep 45) &\nprintf "%s\\n" "$$" "$!" > "$1"\nwait\n');
+    chmodSync(join(plan.incoming, "game"), 0o755);
+    const unrelated = spawn(process.execPath, ["-e", "setTimeout(() => {}, 45000)", "--", join(target, "game")], { stdio: "ignore" });
+    const readPids = () => (existsSync(pids) ? readFileSync(pids, "utf8") : "")
+      .split(/\s+/)
+      .map(Number)
+      .filter((pid) => Number.isSafeInteger(pid) && pid > 1);
+    try {
+      runLinuxSwap(plan, 2, [pids]);
+      expect(JSON.parse(readFileSync(plan.result, "utf8"))).toEqual({ ok: false, code: "no-start" });
+      const replacement = readPids();
+      expect(replacement).toHaveLength(2);
+      await expect.poll(() => replacement.filter(isRunning)).toEqual([]);
+      expect(isRunning(unrelated.pid!)).toBe(true);
+    } finally {
+      unrelated.kill();
+      for (const pid of readPids().filter(isRunning)) spawnSync("kill", ["-KILL", String(pid)]);
+      rmSync(plan.work, { recursive: true, force: true });
+    }
   });
 
   it("起動したときの確かめ: 新しい版なら目印を置き、違えば理由を返す", () => {
@@ -140,7 +178,7 @@ describe("本体の入れ替え（Mac と Linux）", () => {
     expect(existsSync(pending)).toBe(false);
   });
 
-  it("Linux: 新しい版を、今のゲームを起動したときの引数（--no-sandbox など）で起動する", { timeout: 60_000 }, () => {
+  linuxTest("Linux: 新しい版を、今のゲームを起動したときの引数（--no-sandbox など）で起動する", { timeout: 60_000 }, () => {
     const parent = join(dir, "games");
     const target = join(parent, "Game");
     const plan = swap.swapPlan({ target, parent, exe: "game" }, `t${process.pid}c`);

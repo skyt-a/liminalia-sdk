@@ -1,9 +1,11 @@
+import { createGzip } from "node:zlib";
 import { createReadStream, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, join, normalize, relative, resolve, sep } from "node:path";
 import { imageSize, MEDIA_TYPES, uiCssFiles } from "@liminalia/lang";
 import { loadProject, pluginEntry, projectFlow, STD_PLUGIN, stdWebFeatures, type Project } from "@liminalia/project";
-import { defineConfig, type Plugin } from "vite";
-import { setScreenTable, setScreenTemplateRules, setUiStringTable, studioServer } from "@liminalia/studio/server";
+import { build as viteBuild, defineConfig, type Plugin } from "vite";
+import { setScreenTable, setScreenTemplateRules, setUiStringTable, studioHtmlPath, studioServer } from "@liminalia/studio/server";
+import { studioSolid } from "@liminalia/studio/vite-solid";
 import { uiStringTable } from "./src/system/ui-strings.ts";
 import { screenPreviewTable } from "./src/screen-preview/samples.ts";
 import { screenTemplateRules } from "@liminalia/screens/rules";
@@ -13,7 +15,9 @@ import { liveConfig, playerInfo, templateFiles } from "./player-info.ts";
 import { SCREEN_SCRIPTS_ID, screenScriptsModule } from "./screen-scripts-module.ts";
 import { STANDARD_SCREENS } from "@liminalia/screens/rules";
 import { pwaIcons } from "./pwa-icons.ts";
+import { phoneProjectSource, phoneStudio } from "./phone-studio.ts";
 import { linkedAllowDirs } from "./dev-allow.ts";
+import { servedFile } from "./serve-path.ts";
 
 /**
  * プレイヤーの開発サーバーと書き出し。対象のプロジェクトは環境変数 LIMINALIA_PROJECT（liminalia.json のあるフォルダ）。
@@ -59,24 +63,54 @@ function closeEditorOpener(): Plugin {
   };
 }
 
+/**
+ * 制限付きで開いた作品のゲームのページ（開発サーバーの index.html）に、属性に書いたスクリプト（onclick="…" など）を動かさない CSP を入れる。
+ * 画面のテンプレートの掃除が抜けても、作品の HTML の on* が動かない（2026-11-27 の点検の N-H5）。制限付きでは作品のプラグインも画面の JS も
+ * 読まないので止まるものが無い。制限なしは入れない（build.csp を外した作品のプラグインが属性のスクリプトを使うと、開発だけで動かなくなる）。
+ * 応答の見出しではなく <meta> で入れる（制作画面の番号の応答に origin-split.ts が付ける CSP を上書きしない）。書き出しと LAN のプレイ用の束には入らない。
+ */
+function gameAttrCsp(p: Project): Plugin {
+  return {
+    name: "liminalia-game-attr-csp",
+    apply: "serve",
+    transformIndexHtml(html, ctx) {
+      if (!p.restricted || (ctx.path !== "/index.html" && ctx.path !== "/")) return html;
+      return html.replace(/<meta charset="[^"]*"\s*\/?>/i, (charset) => `${charset}\n    <meta http-equiv="Content-Security-Policy" content="script-src-attr 'none'" />`);
+    },
+  };
+}
+
 /** SVG の応答に付ける CSP（packages/studio-mobile/src/sw/index.ts、packages/desktop/main.cjs と同じ）。 */
 const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 
-function serve(prefix: string, target: string, single = false): Plugin {
+/**
+ * 作品のファイルを配る口。. で始まる区切りと置き場の外は断り、制限付きではリンクをたどった実体が作品のフォルダの中のものだけを配る
+ * （serve-path.ts。2026-11-27 の点検の N-H5）。exts を渡したら、その拡張子のファイルだけ。
+ */
+function serve(prefix: string, target: string, o: { single?: boolean; exts?: readonly string[] } = {}): Plugin {
   return {
     name: `liminalia-serve-${prefix}`,
     configureServer(server) {
       server.middlewares.use(prefix, (req, res, next) => {
-        const rel = decodeURIComponent((req.url ?? "/").split("?")[0]!);
-        const file = single ? target : normalize(join(target, rel));
-        if ((!single && file !== target && !file.startsWith(target + sep)) || !existsSync(file) || !statSync(file).isFile()) return next();
+        const file = servedFile(req.url ?? "/", target, { ...o, ...(project.restricted ? { confine: project.root } : {}) });
+        if (!file) return next();
         res.setHeader("Content-Type", TYPES[extname(file).toLowerCase()] ?? "application/octet-stream");
         // SVG を文書として開いても中のスクリプトを動かさない（スマホ版の Service Worker と同じ。<img> で読む絵には効かない）
         if (extname(file).toLowerCase() === ".svg") res.setHeader("Content-Security-Policy", SVG_CSP);
         res.setHeader("Cache-Control", "no-cache");
         res.setHeader("Accept-Ranges", "bytes");
         // 範囲の指定（音・動画の飛ばし読みと、長い BGM の流し読み）にも答える
-        const size = statSync(file).size;
+        const stat = statSync(file);
+        const size = stat.size;
+        const etag = `W/"${stat.ino}-${size}-${stat.mtimeMs}-${stat.ctimeMs}"`;
+        res.setHeader("ETag", etag);
+        const compressible = size > 16384 && /\.(?:json|lim)$/i.test(file);
+        if (compressible) res.setHeader("Vary", "Accept-Encoding");
+        if ((req.method === "GET" || req.method === "HEAD") && req.headers["if-none-match"]?.split(/,\s*/).includes(etag)) {
+          res.statusCode = 304;
+          res.end();
+          return;
+        }
         const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
         if (range && size > 0 && (range[1] || range[2])) {
           const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
@@ -93,8 +127,15 @@ function serve(prefix: string, target: string, single = false): Plugin {
           createReadStream(file, { start, end }).pipe(res);
           return;
         }
-        res.setHeader("Content-Length", String(size));
-        createReadStream(file).pipe(res);
+        if (compressible && /\bgzip\b/.test(req.headers["accept-encoding"] ?? "")) {
+          res.setHeader("Content-Encoding", "gzip");
+          if (req.method === "HEAD") res.end();
+          else createReadStream(file).pipe(createGzip()).pipe(res);
+        } else {
+          res.setHeader("Content-Length", String(size));
+          if (req.method === "HEAD") res.end();
+          else createReadStream(file).pipe(res);
+        }
       });
     },
   };
@@ -138,7 +179,7 @@ const SKIP_BROKEN = `const tryImport = async (load, name) => { try { return (awa
  * 標準の命令の描画（@liminalia/std）は部品ごとに分けてあり、遊び始める前に読む部品を preloadStd で決める。
  * 書き出しは作品が使う部品だけ（@liminalia/project の stdWebFeatures。ほかは初めて描くときに読む）、開発サーバーはすべて（台本を書き替えていくので）。
  */
-export function projectModule(p: Project): Plugin {
+export function projectModule(p: Project, phonePreview = false): Plugin {
   const id = "virtual:liminalia/project";
   let command: "build" | "serve" = "serve";
   return {
@@ -196,13 +237,12 @@ export function projectModule(p: Project): Plugin {
           lines.push(skip ? `const w${i} = await tryImport(() => import(${JSON.stringify(w)}), ${JSON.stringify(w)});` : `import w${i} from ${JSON.stringify(w)};`);
           web.push(`w${i}`);
           if (resolve(dir) === resolve(STD_PLUGIN)) {
-            const preload = command === "build" ? stdWebFeatures(p) : "all";
+            const preload = phonePreview ? [] : command === "build" ? stdWebFeatures(p) : "all";
             lines.push(`import { preloadStd as preloadStd${i} } from ${JSON.stringify(w)};`, `preloadStd${i}(${JSON.stringify(preload)});`);
           }
         }
       });
-      const info = playerInfo(p, { dev: command === "serve" });
-      lines.push(`export const project = ${JSON.stringify(info)};`);
+      lines.push(phonePreview ? phoneProjectSource : `export const project = ${JSON.stringify(playerInfo(p, { dev: command === "serve" }))};`);
       lines.push(`export const commandPlugins = [${commands.join(", ")}]${skip ? ".filter(Boolean)" : ""};`);
       lines.push(`export const webPlugins = [${web.join(", ")}]${skip ? ".filter(Boolean)" : ""};`);
       return lines.join("\n");
@@ -261,6 +301,14 @@ export function webManifest(p: Project): Plugin {
       });
       server.middlewares.use((req, res, next) => {
         const name = (req.url ?? "").split("?")[0]!.replace(/^\//, "");
+        // マニフェストなど HTML 以外をタブで開いたブラウザも、既定のアイコンを問い合わせる。
+        if (name === "favicon.ico" && (req.method === "GET" || req.method === "HEAD")) {
+          if (server.config.publicDir && existsSync(join(server.config.publicDir, name))) return next();
+          const icon = icons()?.files.get("icon.png");
+          if (icon) res.setHeader("Content-Type", "image/png");
+          else res.statusCode = 204;
+          return res.end(icon);
+        }
         const data = /^(icon(-\d+|-maskable-\d+)?|apple-touch-icon)\.png$/.test(name) ? icons()?.files.get(name) : undefined;
         if (!data) return next();
         res.setHeader("Content-Type", "image/png");
@@ -288,16 +336,32 @@ export function webManifest(p: Project): Plugin {
   };
 }
 
+/** プラグインのフォルダの package.json の name（読めない、name が無いときは null）。 */
+function packageNameOf(dir: string): string | null {
+  try {
+    const name = (JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { name?: unknown }).name;
+    return typeof name === "string" && name !== "" ? name : null;
+  } catch {
+    // 読めない package.json は、パッケージ名なしとして渡す（プラグインを読めない理由は、プラグインの検査が別に知らせる）
+    return null;
+  }
+}
+
+/**
+ * 制作画面の入口に、そのパッケージの名前（package.json の name）を足して渡す（packageName。読み込めなかった入口と、名前の無いプラグインはそのまま）。
+ * 公式プラグイン「AI 相談」（liminalia-ai）を、本体の AI と重ねて出さないための見分け（制作画面の legacy-ai-plugin.ts。互換の手当て）。
+ */
+const TAG_PACKAGE = `const tagged = (plugin, packageName) => (plugin && typeof plugin === "object" && packageName ? { ...plugin, packageName } : plugin);`;
+
 /** 作品のプラグインの制作画面の入口（"./studio"）を、制作画面が import できる形にする（開発サーバーだけ。書き出しには入らない）。 */
 export function studioModule(p: Project): Plugin {
   const id = "virtual:liminalia/studio";
   return {
     name: "liminalia-studio-plugins",
-    apply: "serve",
     resolveId: (source) => (source === id ? `\0${id}` : null),
     load(resolved) {
       if (resolved !== `\0${id}`) return null;
-      const lines: string[] = [];
+      const lines: string[] = [TAG_PACKAGE];
       const names: string[] = [];
       const skip = p.pluginErrors !== undefined;
       if (skip) lines.push(SKIP_BROKEN);
@@ -305,7 +369,7 @@ export function studioModule(p: Project): Plugin {
         const s = pluginEntry(dir, "studio");
         if (!s) return;
         lines.push(skip ? `const s${i} = await tryImport(() => import(${JSON.stringify(s)}), ${JSON.stringify(s)});` : `import s${i} from ${JSON.stringify(s)};`);
-        names.push(`s${i}`);
+        names.push(`tagged(s${i}, ${JSON.stringify(packageNameOf(dir))})`);
       });
       lines.push(`export const studioPlugins = [${names.join(", ")}]${skip ? ".filter(Boolean)" : ""};`);
       return lines.join("\n");
@@ -327,23 +391,33 @@ export function workCssModule(p: Project): Plugin {
   const resolved = `\0${WORK_CSS_ID}`;
   /** 今の ui.css（liminalia.json を読み直す）の、作品のフォルダの中のファイル。 */
   const listed = () => uiCssFiles(liveConfig(p).ui).map((file) => ({ file, path: resolve(p.root, ...file.split("/")) }));
-  const present = (path: string) => existsSync(path) && statSync(path).isFile();
+  const present = (path: string) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+  const root = realpathSync(p.root);
+  // ファイルが消えたあとでも、作品ルートの別名（macOS の /var と /private/var など）をそろえられる。
+  const projectRoot = normalize(p.root);
+  const pathKey = (path: string) => {
+    const normalized = normalize(path);
+    return normalized.startsWith(projectRoot + sep) ? join(root, relative(projectRoot, normalized)) : normalized;
+  };
+  const configKey = join(root, "liminalia.json");
+  const watched = new Set<string>();
   return {
     name: "liminalia-work-css",
     configureServer(server) {
       const keyOf = () => JSON.stringify(listed().map((f) => [f.file, present(f.path)]));
       let key = keyOf();
-      const watched = new Set<string>();
       const watch = () => {
         for (const f of listed()) {
-          if (watched.has(f.path)) continue;
-          watched.add(f.path);
+          const path = pathKey(f.path);
+          if (watched.has(path)) continue;
+          watched.add(path);
           server.watcher.add(f.path);
         }
       };
       watch();
       const changed = (path: string) => {
-        if (path !== join(p.root, "liminalia.json") && !watched.has(path)) return;
+        const changedKey = pathKey(path);
+        if (changedKey !== configKey && !watched.has(changedKey)) return;
         watch();
         const next = keyOf();
         if (next === key) return;
@@ -358,7 +432,7 @@ export function workCssModule(p: Project): Plugin {
     // 並べたファイルを書き換えたとき、作ったときは、Vite の既定の伝わり方に任せず、このモジュールを差し替えるだけにする（消したファイルを
     // また作ると、前に読めなかった部品から伝わる先が見つからず、制作画面まで丸ごと読み込み直してしまう）。パスは実際の場所で比べる
     hotUpdate({ type, file, modules }) {
-      if (this.environment.name !== "client" || type === "delete") return;
+      if (this.environment.name !== "client") return;
       const real = (path: string) => {
         try {
           return realpathSync(path);
@@ -368,6 +442,11 @@ export function workCssModule(p: Project): Plugin {
         }
       };
       const target = real(file);
+      if (type === "delete") {
+        // ファイルと ui.css の指定が一緒に消えても、変更通知を受けた changed が見本だけ更新する。
+        if (watched.has(pathKey(file))) return [];
+        return;
+      }
       if (!listed().some((f) => real(f.path) === target)) return;
       const graph = this.environment.moduleGraph;
       const now = Date.now();
@@ -378,7 +457,13 @@ export function workCssModule(p: Project): Plugin {
     },
     resolveId: (source) => (source === WORK_CSS_ID ? resolved : null),
     load(id) {
-      if (id !== resolved) return null;
+      if (id !== resolved) {
+        // 取り消しの直前に配った仮想モジュールは、消した CSS を最後に一度読みに来ることがある。
+        const query = id.indexOf("?");
+        if (query < 0 || !new URLSearchParams(id.slice(query + 1)).has("inline")) return null;
+        const path = id.slice(0, query);
+        return watched.has(pathKey(path)) && !present(path) ? "" : null;
+      }
       const files = listed().filter((f) => f.path.startsWith(p.root + sep) && present(f.path));
       const lines = files.map((f, i) => `import c${i} from ${JSON.stringify(`${f.path}?inline`)};`);
       lines.push(`export const workCss = [${files.map((f, i) => `{ file: ${JSON.stringify(f.file)}, css: c${i} }`).join(", ")}];`);
@@ -437,6 +522,17 @@ setScreenTable(screenPreviewTable());
 // チェックに、標準の画面の決まり（作品の画面のテンプレートを確かめる）を渡す
 setScreenTemplateRules(screenTemplateRules());
 
+/** LAN のプレイ用には、作品の描画に必要な部品だけを束ねる。開発サーバーの口は配らない。 */
+export async function buildLanPlayerBundle(p: Project, outDir: string, cacheDir: string): Promise<void> {
+  await viteBuild({
+    root: webRoot, base: "./", configFile: false, cacheDir, publicDir: false, logLevel: "error",
+    plugins: [projectModule(p), workCssModule(p), screenScriptsModule(p, () => Object.keys(STANDARD_SCREENS)), webManifest(p)],
+    resolve: { dedupe: ["@liminalia/lang", "@liminalia/runtime", "@liminalia/sdk", "@liminalia/plugin-host", "@liminalia/web"] },
+    define: { __LIMINALIA_EXPORT__: "true", __LIMINALIA_FEEDBACK__: "false", __LIMINALIA_ANALYTICS__: "false" },
+    build: { outDir, emptyOutDir: true, assetsDir: "engine", target: "es2022", sourcemap: false },
+  });
+}
+
 export default defineConfig({
   // テスト版の指摘の口（lim build --feedback が LIMINALIA_FEEDBACK を置く）。false なら src/feedback.ts は束に入らない
   define: { __LIMINALIA_FEEDBACK__: JSON.stringify(process.env.LIMINALIA_FEEDBACK === "1"), __LIMINALIA_ANALYTICS__: JSON.stringify(process.env.LIMINALIA_ANALYTICS === "1") },
@@ -448,11 +544,15 @@ export default defineConfig({
     flowJson(project),
     webManifest(project),
     studioModule(project),
+    phoneStudio(webRoot, studioModule(project), projectModule(project, true), () => playerInfo(project, { dev: true })),
+    // 制作画面の .tsx（Solid 2）を組み立てに変える（制作画面のファイルだけ。作品とゲームには触れない）
+    studioHtmlPath() ? studioSolid() : false,
     playerOnlyReload(),
-    serve("/project/scenario", project.paths.scenario),
+    gameAttrCsp(project),
+    serve("/project/scenario", project.paths.scenario, { exts: [".lim"] }),
     serve("/project/data", project.paths.data),
-    serve("/project/cast.json", project.paths.cast, true),
-    serve("/project/lang", project.paths.lang),
+    serve("/project/cast.json", project.paths.cast, { single: true }),
+    serve("/project/lang", project.paths.lang, { exts: [".json"] }),
     serve("/assets", project.paths.assets),
     casterServer(project, webRoot),
     // 制作画面の口（studioServer）は STUDIO_API の下をすべて受けるので、「取り込み直す」の口を先に置く
@@ -467,6 +567,7 @@ export default defineConfig({
     strictPort: false,
     // 素材のフォルダを作品の外に置いた（paths.assets）、作品の外へのリンクにした作品でも、CSS の url() やプラグインの import が指す素材を配る
     // （素材のフォルダと、その中のリンクの行き先だけ。dev-allow.ts）
-    fs: { allow: [webRoot, join(webRoot, "../.."), project.root, project.paths.assets, ...project.plugins, ...linkedAllowDirs({ root: project.root, assets: project.paths.assets })] },
+    // 制限付きでは素材のフォルダの中のリンクの行き先を足さない（受け取った作品のリンク一つで、/@fs/ から作品の外を読ませない）
+    fs: { allow: [webRoot, join(webRoot, "../.."), project.root, project.paths.assets, ...project.plugins, ...(project.restricted ? [] : linkedAllowDirs({ root: project.root, assets: project.paths.assets }))] },
   },
 });

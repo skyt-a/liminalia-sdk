@@ -46,12 +46,23 @@ describe.skipIf(!e2e)("長い BGM の流し読み（ブラウザ）", { timeout:
 
   it("展開せずに鳴らし、埋め込みのループの区間を繰り返し、@bgm の位置・定位・クロスフェードを効かせる", async () => {
     for (const { name, browser } of list) {
-      const p = await openPlayer(browser, project.url, "a");
-      await p.evaluate("(() => { const a = window.__liminalia.host.audio; a.streamBytes = 1000; return a.unlock(); })()");
+      const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      // 起動時の先読みから、小さいテスト素材でも流し読みとして扱う。
+      await p.addInitScript(() => {
+        Object.defineProperty(window, "__liminalia", {
+          configurable: true,
+          set(value: NonNullable<typeof window.__liminalia>) {
+            value.host.audio.streamBytes = 1000;
+            Object.defineProperty(window, "__liminalia", { configurable: true, writable: true, value });
+          },
+        });
+      });
+      await p.goto(`${project.url}?autostart=1&start=a`);
+      await p.waitForSelector(".message .text .ch");
+      await p.evaluate("window.__liminalia.host.audio.unlock()");
       await next(p, "a.ogg");
       const first = await state(p);
-      // a.ogg は小さくする前の先読みで展開済み。この先は展開した音が増えないことを見る
-      expect(first, name).toMatchObject({ file: "a.ogg", streaming: true, loopStart: 1, loopEnd: 2.5, panned: false, paused: false });
+      expect(first, name).toMatchObject({ file: "a.ogg", streaming: true, bgmBytes: 0, loopStart: 1, loopEnd: 2.5, panned: false, paused: false });
       // 区間（1〜2.5 秒）を回る: 3 秒より後も区間の中にいる
       await p.waitForTimeout(3200);
       const looped = await state(p);

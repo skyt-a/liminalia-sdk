@@ -597,7 +597,12 @@ html.lm-cast-overlay .stage > .layer:first-child { visibility: hidden; }
 .ch {
   position: relative;
   opacity: 0;
-  animation: var(--lm-reveal-animation, lim-reveal) var(--lm-reveal-time, 120ms) var(--lm-reveal-easing, ease-out) forwards;
+  animation: var(--lm-reveal-animation, lim-reveal) var(--lm-reveal-time, var(--lm-default-reveal-time, 120ms)) var(--lm-reveal-easing, ease-out) forwards;
+}
+
+/* 既定のフェードは元の opacity から始まる。字下げで animation-delay があっても、先頭の文字は読める。 */
+.ch.lm-text-start {
+  opacity: 1;
 }
 
 .ch.shown {
@@ -633,6 +638,11 @@ html.lm-cast-overlay .stage > .layer:first-child { visibility: hidden; }
 .tfx-shake {
   animation: lim-fx-shake calc(120ms / var(--fx-v)) steps(2, end) infinite;
   animation-delay: calc(var(--i) * -37ms / var(--fx-v));
+}
+
+/* コンフィグの「画面の揺れ: 控えめ」（DomHost の shakeReduced）。出している途中に切り替えた震える文字も止める */
+.stage.lm-reduce-shake .tfx-shake {
+  animation: none;
 }
 
 .tfx-wave {

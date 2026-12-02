@@ -1,6 +1,6 @@
 {
   "name": "@liminalia/editor",
-  "version": "0.9.2",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "description": "制作画面（Liminalia Studio）と VS Code の拡張機能が共有する、画面を持たない部品。名前の付け替えとその追従、ここからテストプレイ、開発サーバーとのやり取りの形、動いている制作画面の見つけ方",
@@ -12,18 +12,30 @@
     "./stage-positions": "./src/stage-positions.ts",
     "./sweep": "./src/sweep.ts",
     "./running": "./src/running.ts",
+    "./line-diff": "./src/line-diff.ts",
+    "./merge3": "./src/merge3.ts",
+    "./agent-types": "./src/agent-types.ts",
+    "./agent-targets": "./src/agent-targets.ts",
+    "./approval-rules": "./src/approval-rules.ts",
+    "./routine-types": "./src/routine-types.ts",
+    "./image-revisions": "./src/image-revisions.ts",
+    "./pick": "./src/pick.ts",
+    "./asset-change-types": "./src/asset-change-types.ts",
+    "./plan": "./src/plan.ts",
     "./asset-rename": "./src/asset-rename.ts",
     "./label-follow": "./src/label-follow.ts",
     "./label-rename": "./src/label-rename.ts",
     "./lines": "./src/lines.ts",
     "./name-rename": "./src/name-rename.ts",
     "./play-from": "./src/play-from.ts",
+    "./screen-layout": "./src/screen-layout.ts",
+    "./play-recording": "./src/play-recording.ts",
     "./rewrite": "./src/rewrite.ts"
   },
   "dependencies": {
-    "@liminalia/lang": "0.9.2",
-    "@liminalia/project": "0.9.2",
-    "@liminalia/runtime": "0.9.2"
+    "@liminalia/lang": "0.10.0",
+    "@liminalia/project": "0.10.0",
+    "@liminalia/runtime": "0.10.0"
   },
   "repository": {
     "type": "git",

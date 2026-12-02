@@ -46,7 +46,7 @@ export async function runShot(dir: string, o: ShotOptions): Promise<boolean> {
   }
   /** 言語の指定（?lang=。URL の後ろに付ける）。 */
   const lang = o.language !== undefined ? `lang=${encodeURIComponent(o.language)}` : "";
-  const { server, url } = await startPlayerServer(project, 0, true);
+  const { server, gameUrl: url } = await startPlayerServer(project, 0, true);
   const browser = await chromium.launch({ executablePath: findChromium(), args: ["--mute-audio"] });
   try {
     const page = await browser.newPage({ viewport: { width: project.screen.width, height: project.screen.height } });

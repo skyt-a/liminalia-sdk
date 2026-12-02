@@ -3,7 +3,6 @@ import type { DomHost, RenderContext } from "./dom-host.ts";
 import { SYSTEM_REQUESTS, type SystemRequest } from "./plugin.ts";
 import { fullscreen } from "./system/fullscreen.ts";
 import { argFilter, stageSound } from "./audio.ts";
-import { runUpdate } from "./system/update.ts";
 import { TEXT } from "./system/strings.ts";
 import { pushBackHandler } from "./back.ts";
 import { canQuitApp, openExternal, quitApp } from "./native.ts";
@@ -27,12 +26,10 @@ export async function renderPlay(host: DomHost, ctx: RenderContext, name: string
       ctx.audio.pauseBgm();
       // 止めた位置を状態に残す（セーブに入り、ロードしたあとの @resume-bgm で続きから鳴らす）
       const at = ctx.audio.pausedBgmAt;
-      if (stage.bgm && at !== null) stage.bgm.pausedAt = Math.round(at * 1000) / 1000;
-      return;
+      return at === null ? null : Math.round(at * 1000) / 1000;
     }
     case "resume-bgm": {
       const at = stage.bgm?.pausedAt;
-      if (stage.bgm) delete stage.bgm.pausedAt;
       // ロードしたあとなど、止めた音が手元に無ければ、止めた位置から鳴らし直す
       if (!ctx.audio.resumeBgm() && stage.bgm) void ctx.audio.playBgm(stage.bgm.file, stage.bgm.volume, stage.bgm.loop, 0, { ...stageSound(stage.bgm), ...(typeof at === "number" && at > 0 ? { offset: at } : {}) });
       return;
@@ -147,7 +144,10 @@ async function request(host: DomHost, ctx: RenderContext, req: SystemRequest): P
     case "check-update": {
       // システム画面が扱わないとき（作品が差し替えた画面など）は、ゲームの中の確認の枠で尋ねる
       const update = window.liminaliaDesktop?.update;
-      if (update) await runUpdate(update, { ask: async (m) => (await dialog(ctx, { text: m, type: "confirm" })) === true, toast: (m) => console.info(m), language: document.documentElement.lang || "ja" }, true);
+      if (update) {
+        const { runUpdate } = await import("./system/update.ts");
+        await runUpdate(update, { ask: async (m) => (await dialog(ctx, { text: m, type: "confirm" })) === true, toast: (m) => console.info(m), language: document.documentElement.lang || "ja" }, true);
+      }
       return;
     }
     case "menu-button":

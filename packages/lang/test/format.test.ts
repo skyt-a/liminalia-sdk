@@ -91,6 +91,8 @@ describe("lim fmt", () => {
       '@jump (game.n>1 ? "#a" : "#b") to=#a,#b',
       "# a",
       "# b",
+      '@set game.d["x=y"]=1',
+      "@set game.e[game.i==1]+=2",
     ].join("\n");
     expect(format(src).split("\n")).toEqual([
       "@set game.n = game.n + 1",
@@ -106,6 +108,9 @@ describe("lim fmt", () => {
       '@jump (game.n > 1 ? "#a" : "#b") to=#a,#b',
       "# a",
       "# b",
+      // 添字の文字列・式の中の = では分けない
+      '@set game.d["x=y"] = 1',
+      "@set game.e[game.i == 1] += 2",
     ]);
     expect(shape(format(src))).toEqual(shape(src));
   });

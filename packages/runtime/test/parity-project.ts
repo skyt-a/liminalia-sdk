@@ -71,13 +71,14 @@ export const PARITY_STATE = {
 
 /** 作品の設定（ひな形の liminalia.json に重ねる）。 */
 export const PARITY_CONFIG = {
+  saves: { migrations: [] },
   entry: "xa",
   version: "1.0.0",
   languages: ["ja", "en"],
   chapters: [{ id: "c1", title: "一章", files: ["xa"] }],
   commandDefaults: { chara: { "auto-layout": true } },
   autoLayout: { enter: "start" },
-  ui: { text: { quotes: "strip" } },
+  ui: { text: { quotes: "strip" }, choice: { position: "inline" } },
   variables: { "game.flag": true },
   afterLoad: "xa#after",
   endingKinds: { special: "特別" },

@@ -17,11 +17,11 @@ export function resolveShotTarget(project: Project, target: string): string {
   const hit = scripts.get(name);
   if (!hit) {
     const names = [...scripts.keys()];
-    throw new TargetError(`シナリオ ${file} がありません（${names.length > 0 ? `あるのは ${names.join("・")}` : "シナリオのフォルダに .lim がありません"}）`);
+    throw new TargetError(`シナリオ ${file} がありません（${names.length > 0 ? `あるのは ${names.join("、")}` : "シナリオのフォルダに .lim がありません"}）`);
   }
   if (label !== null) {
     const labels = hit.script.body.flatMap((s) => (s.kind === "label" ? [s.name] : []));
-    if (!labels.includes(label)) throw new TargetError(`${name} にラベル #${label} がありません（${labels.length > 0 ? `あるのは ${labels.map((l) => `#${l}`).join("・")}` : "ラベルがありません"}）`);
+    if (!labels.includes(label)) throw new TargetError(`${name} にラベル #${label} がありません（${labels.length > 0 ? `あるのは ${labels.map((l) => `#${l}`).join("、")}` : "ラベルがありません"}）`);
     return `${name}#${label}`;
   }
   return name;

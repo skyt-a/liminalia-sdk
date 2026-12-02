@@ -16,6 +16,7 @@ import { findChromium } from "../../cli/src/chromium.ts";
  */
 
 const ROOT = resolve(import.meta.dirname, "../../..");
+const OFFICIAL_PLUGINS = resolve(ROOT, process.env.LIMINALIA_TEST_OFFICIAL_PLUGINS ?? "../liminalia-plugin", "plugins");
 const TEMPLATE = join(ROOT, "templates/default");
 const LIM = join(ROOT, "packages/cli/bin/lim.mjs");
 
@@ -62,9 +63,9 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の機能の残
     writeFileSync(join(dir, "scenario/use-a.lim"), "@use parts-a\n# ua\n@mark\n@stop\n");
     writeFileSync(join(dir, "scenario/use-b.lim"), "@use parts-b\n# ub\n@mark\n@stop\n");
     // Live2D と Spine のモデル（プラグインのテストの作り物）を人物の立ち絵の動きにする
-    cpSync(join(ROOT, "plugins/live2d/test/fixtures/model"), join(dir, "assets/fgimage/akari/model"), { recursive: true });
+    cpSync(join(OFFICIAL_PLUGINS, "live2d/test/fixtures/model"), join(dir, "assets/fgimage/akari/model"), { recursive: true });
     mkdirSync(join(dir, "assets/fgimage/sou/spine"), { recursive: true });
-    cpSync(join(ROOT, "plugins/spine/test/fixtures/model"), join(dir, "assets/fgimage/sou/spine"), { recursive: true });
+    cpSync(join(OFFICIAL_PLUGINS, "spine/test/fixtures/model"), join(dir, "assets/fgimage/sou/spine"), { recursive: true });
     const cast = JSON.parse(readFileSync(join(dir, "cast.json"), "utf8")) as { cast: Record<string, { model?: unknown }> };
     cast.cast["アカリ"]!.model = { type: "live2d", src: "akari/model/fake.model3.json" };
     cast.cast["ソウ"]!.model = { type: "spine", src: "sou/spine/fake.json" };
@@ -156,7 +157,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の機能の残
     const countWrites = await blockCount.evaluateHandle((el) => {
       let writes = 0;
       const observer = new MutationObserver((records) => (writes += records.length));
-      observer.observe(el, { childList: true });
+      observer.observe(el, { childList: true, characterData: true, subtree: true });
       return {
         observer,
         get writes() { return writes; },
@@ -178,9 +179,9 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の機能の残
       expect(await projectFlag.getAttribute("aria-pressed")).toBe("false");
       const blockCountWrites = (await countWrites.evaluate((state) => state.writes)) - projectCountWrites;
       expect({ projectRequests, projectCountWrites, blockRequests: requests, blockCountWrites }).toEqual({
-        projectRequests: [{ query, caseSensitive: true }],
+        projectRequests: [{ query, caseSensitive: true, packs: true }],
         projectCountWrites: 1,
-        blockRequests: [{ query }],
+        blockRequests: [{ query, packs: true }],
         blockCountWrites: 1,
       });
     } finally {

@@ -106,25 +106,22 @@ try {
     expect(`${id}: スクロールすると全部出る`, all >= total, { all, total });
     await page.screenshot({ path: join(shots, `02-${id}.png`) });
   }
-  // 4. フローチャート（ファイル 300 を積むと縦に長すぎるので、列に折り返す）
+  // 4. フローチャート: ファイルが 300 あっても上から下に進み、見える範囲だけ描く
   await app(`s.setSurface("map")`);
   await page.waitForSelector(".map-card", { timeout: 60000 });
   await page.waitForTimeout(800);
   const zoomOf = async () => Number(((await page.locator(".map-zoom-value").textContent()) ?? "").replace("%", ""));
-  const wrapBtn = page.locator(".map-wrap");
-  expect("フローチャート: 折り返しのボタンが出て、折り返している", (await wrapBtn.isVisible()) && (await wrapBtn.getAttribute("aria-pressed")) === "true");
   await page.locator(".map-fit").click();
   await page.waitForTimeout(800);
-  const fitZoom = await zoomOf();
-  const nameSize = await page.evaluate(() => {
-    const t = document.querySelector<HTMLElement>(".map-file-name");
-    return t ? t.getBoundingClientRect().height : 0;
+  const fit = await page.locator(".map-scroll").evaluate((scroll) => {
+    const frames = [...scroll.querySelectorAll<HTMLElement>(".map-file")];
+    return { files: frames.length, sameX: new Set(frames.map((f) => f.style.left)).size === 1, tall: scroll.scrollHeight > scroll.clientHeight };
   });
-  expect(`フローチャート: 全体を表示しても 10% より小さくしない（${fitZoom}%）`, fitZoom >= 10, fitZoom);
-  expect(`フローチャート: 遠くから見てもファイルの名前は読める大きさ（${Math.round(nameSize)}px）`, nameSize >= 12, nameSize);
+  expect("フローチャート: 長い作品も同じ列で下に続く", fit.files > 1 && fit.sameX && fit.tall, fit);
   expect("フローチャート: 収まらないときは全体図で場所を示す", await page.locator(".map-mini").isVisible());
-  await page.screenshot({ path: join(shots, "04-map-wrapped.png") });
-  // 折り返した並べ方でカードを動かすと、縦一列の座標で覚え、縦一列に戻すとその位置に出る
+  expect("フローチャート: 表示範囲付近のカードだけを作る", (await page.locator(".map-card").count()) < 3000);
+  await page.screenshot({ path: join(shots, "04-map.png") });
+  // カードを移動して保存し、開き直したときの位置を比べる。
   for (let i = 0; i < 20 && (await zoomOf()) < 100; i++) {
     await page.locator(".map-zoom button").last().click();
     await page.waitForTimeout(150);
@@ -150,25 +147,24 @@ try {
   const shown = await card.evaluate((el) => ({ x: parseFloat(el.style.left), y: parseFloat(el.style.top) }));
   const saved = ((await (await fetch(`${url}/api/studio-state`)).json()) as { mapPositions?: Record<string, { x: number; y: number }> }).mapPositions?.[id];
   expect("フローチャート: 動かしたカードは動かした所に出る", Math.abs(shown.x - before.x - 80) <= 2 && Math.abs(shown.y - before.y - 40) <= 2, { before, shown });
-  await wrapBtn.click();
-  await page.waitForTimeout(800);
-  // 覚えた位置のあたりを出して、そのカードの位置を見る
-  const stacked = await page.evaluate(
+  const previousCard = await card.elementHandle();
+  await app(`s.setSurface("desk")`);
+  await page.locator(".map-scroll").waitFor({ state: "hidden" });
+  await app(`s.setSurface("map")`);
+  await page.waitForFunction((el) => !el.isConnected, previousCard, { timeout: 60000 });
+  const restored = await page.evaluate(
     async ([id, at]) => {
       const scroll = document.querySelector<HTMLElement>(".map-scroll")!;
       const z = Number(document.querySelector(".map-zoom-value")!.textContent!.replace("%", "")) / 100;
       scroll.scrollLeft = at.x * z - scroll.clientWidth / 2;
       scroll.scrollTop = at.y * z - scroll.clientHeight / 2;
       await new Promise((r) => setTimeout(r, 300));
-      const el = document.querySelector<HTMLElement>(`.map-card[data-id="${CSS.escape(id)}"]`);
+      const el = document.querySelector<HTMLElement>(`.map-card.is-moved[data-id="${CSS.escape(id)}"]`);
       return el ? { x: parseFloat(el.style.left), y: parseFloat(el.style.top) } : null;
     },
-    [id, saved ?? { x: 0, y: 0 }] as const,
+    [id, shown] as const,
   );
-  expect("フローチャート: 覚えた位置は縦一列の座標で、縦一列に戻すとそこに出る", !!saved && !!stacked && stacked.x === saved.x && stacked.y === saved.y, { saved, stacked, shown });
-  expect("フローチャート: 縦一列に戻すと、ボタンは押していない形", (await wrapBtn.getAttribute("aria-pressed")) === "false");
-  await wrapBtn.click();
-  await page.waitForTimeout(500);
+  expect("フローチャート: 開き直しても保存した位置に出る", !!saved && !!restored && restored.x === shown.x && restored.y === shown.y, { saved, restored, shown });
   expect("画面の誤りが無い", errors.length === 0, errors);
   await verifyLong(browser, port + 1);
   expect("長いファイルでも画面の誤りが無い", errors.length === 0, errors);

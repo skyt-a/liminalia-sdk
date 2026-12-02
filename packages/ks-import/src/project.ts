@@ -23,8 +23,10 @@ import { realWithin, unsafeWriteTarget } from "./safe-path.ts";
  */
 export async function loadPluginImports(project: Project): Promise<{ dir: string; profile: TyranoImportProfile }[]> {
   const dirs = [...project.plugins];
-  // 制限付きで開いた作品（@liminalia/project の trust.ts）では、作品の取り込み設定も読まない
-  const spec = project.restricted ? undefined : project.config.import?.tyrano?.profile;
+  // 制限付きで開いた作品（@liminalia/project の trust.ts）では、作品の取り込み設定も読まない。
+  // AI の作業コピーを調べる子（Studio が LIMINALIA_AGENT_PLUGINS を渡す。関門と作業コピーの lim mcp）も読まない
+  // （作業コピーの liminalia.json の import.tyrano.profile は AI が書き換えられ、作業コピーの中のコードを Node で読み込んでしまう）
+  const spec = project.restricted || process.env.LIMINALIA_AGENT_PLUGINS !== undefined ? undefined : project.config.import?.tyrano?.profile;
   if (spec) {
     const dir = resolvePackageDir(project.root, spec);
     if (!pluginEntry(dir, "import")) throw new Error(`${spec} に "./import" のエントリーポイントがありません`);

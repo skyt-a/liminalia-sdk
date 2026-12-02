@@ -1,4 +1,5 @@
-import { resolve } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Browser, Page } from "playwright-core";
 import { browsers, e2e, startProject, type TestProject } from "./harness.ts";
@@ -41,6 +42,8 @@ const SCENARIO = `@bg hill_dusk.webp
 カットインのあと。
 @effect glitch time=400ms wait=true
 効果のあと。
+@effect vignette fade=500ms time=700ms wait=true
+フェードのあと。
 @notify 一つ目
 @notify 二つ目 kind=success
 @notify 三つ目
@@ -58,8 +61,61 @@ const LOOP_SCENARIO = `@window show
 止めた。
 `;
 
+const CUTIN_ORDER = `@window show
+@cutin key.png stay=true name=hidden in=0ms
+最初。
+@cutin late-key.png stay=true name=hidden in=0ms wait=false
+@cutin-hide hidden time=0ms
+@cutin late-key.png stay=true name=replaced in=0ms wait=false
+@cutin key.png stay=true name=replaced in=0ms
+差し替えた。
+`;
+
+const FLIPBOOK_ORDER = `@window show
+@flipbook data=late-flipbook loop=0 name=stopped
+@flipbook-off stopped
+@flipbook data=late-flipbook loop=0 name=replaced
+@flipbook fx/f_{n}.png frames=2 loop=0 name=replaced
+差し替えた。
+@flipbook data=late-flipbook wait=true
+読み終えた。
+`;
+
+const BLEND_ORDER = `@window show
+@blend name=stopped graphic=late-key.png time=0ms wait=false
+@blend-off name=stopped time=0ms
+@blend name=first graphic=late-key.png time=0ms wait=false
+@blend name=second color=#aabbcc time=0ms
+重ねた。
+`;
+
 const waitText = (p: Page, s: string) => p.waitForFunction((s) => document.querySelector(".message .text")?.textContent?.includes(s) && window.__liminalia!.host.waiting, s, { timeout: 15_000 });
 const advance = (p: Page) => p.evaluate("window.__liminalia.host.advance()");
+
+/** 指定した画像のデコードを止め、テストが次の命令まで進んでから再開する。 */
+async function holdImageDecode(p: Page, file: string): Promise<() => Promise<void>> {
+  await p.addInitScript((file) => {
+    const decode = HTMLImageElement.prototype.decode;
+    const ready = new Promise<void>((resolve) => window.addEventListener("release-image", () => resolve(), { once: true }));
+    let pending = 0;
+    HTMLImageElement.prototype.decode = async function () {
+      const loaded = decode.call(this);
+      if (!new URL(this.src).pathname.endsWith(`/${file}`)) return loaded;
+      document.documentElement.dataset.heldImageLoads = String(++pending);
+      try {
+        await loaded;
+        await ready;
+      } finally {
+        document.documentElement.dataset.heldImageLoads = String(--pending);
+      }
+    };
+  }, file);
+  return async () => {
+    expect(Number(await p.locator("html").getAttribute("data-held-image-loads"))).toBeGreaterThan(0);
+    await p.evaluate(() => window.dispatchEvent(new Event("release-image")));
+    await p.waitForFunction(() => document.documentElement.dataset.heldImageLoads === "0");
+  };
+}
 
 describe.skipIf(!e2e)("一回きりの演出と通知（ブラウザ）", { timeout: 240_000 }, () => {
   let project: TestProject;
@@ -67,10 +123,14 @@ describe.skipIf(!e2e)("一回きりの演出と通知（ブラウザ）", { time
   beforeAll(async () => {
     list = await browsers();
     project = await startProject({
-      scenario: { a: SCENARIO, b: "@window show\nはじまり。\n@notify 待たされる\n覆いのあと。\n", c: LOOP_SCENARIO },
+      scenario: { a: SCENARIO, b: "@window show\nはじまり。\n@notify 待たされる\n覆いのあと。\n", c: LOOP_SCENARIO, d: CUTIN_ORDER, e: FLIPBOOK_ORDER, f: BLEND_ORDER },
       config: { entry: "a" },
       plugin: PLUGIN,
-      files: { "assets/image/fx/f_1.png": `${FIXTURES}/layer-top.png`, "assets/image/fx/f_2.png": `${FIXTURES}/layer-body.png`, "assets/image/key.png": `${FIXTURES}/stripes.png` },
+      before(dir) {
+        mkdirSync(join(dir, "data"), { recursive: true });
+        writeFileSync(join(dir, "data", "late-flipbook.json"), JSON.stringify({ image: "late-key.png", durations: [80] }));
+      },
+      files: { "assets/image/fx/f_1.png": `${FIXTURES}/layer-top.png`, "assets/image/fx/f_2.png": `${FIXTURES}/layer-body.png`, "assets/image/key.png": `${FIXTURES}/stripes.png`, "assets/image/late-key.png": `${FIXTURES}/layer-body.png` },
     });
   });
   afterAll(async () => {
@@ -112,6 +172,13 @@ describe.skipIf(!e2e)("一回きりの演出と通知（ブラウザ）", { time
       await p.waitForFunction(() => [...document.querySelectorAll("[data-fx-filter]")].some((e) => (e as HTMLElement).dataset.fxFilter));
       await waitText(p, "効果のあと");
       expect(await p.evaluate(`[...document.querySelectorAll("[data-fx-filter]")].filter((e) => e.dataset.fxFilter).length`), name).toBe(0);
+      await advance(p);
+      await p.waitForFunction(() => {
+        const level = Number(document.querySelector<HTMLElement>(".lim-effect-vignette")?.dataset.level);
+        return level > 0 && level < 1;
+      }, null, { timeout: 5000 });
+      await waitText(p, "フェードのあと");
+      expect(await p.locator(".lim-effect-vignette").count(), name).toBe(0);
       // セーブに一回きりの効果は残らない
       expect(await p.evaluate(`JSON.stringify(window.__liminalia.system.runtime.state.stage.extra)`), name).toBe("{}");
       await advance(p);
@@ -128,6 +195,62 @@ describe.skipIf(!e2e)("一回きりの演出と通知（ブラウザ）", { time
       await p.evaluate("window.__liminalia.system.loadSave(window.__liminalia.system.runtime.save())");
       await p.waitForTimeout(300);
       expect(await p.evaluate(`document.querySelectorAll(".lm-notice").length`), name).toBe(0);
+      await p.close();
+    }
+  });
+
+  it("画像の読み込みが遅いカットインは、後から消したり差し替えたりしたら出さない", async () => {
+    for (const { name, browser } of list) {
+      const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      const release = await holdImageDecode(p, "late-key.png");
+      await p.goto(`${project.url}?autostart=1&start=d`);
+      await waitText(p, "最初");
+      await advance(p);
+      await waitText(p, "差し替えた");
+      const frames = () => p.locator(".lim-cutin-frame--stay").evaluateAll((els) =>
+        els.map((el) => [(el as HTMLElement).dataset.cutin, el.querySelector("img")?.src.split("/").at(-1)]),
+      );
+      expect(await frames(), name).toEqual([["replaced", "key.png"]]);
+      await release();
+      expect(await frames(), name).toEqual([["replaced", "key.png"]]);
+      await p.close();
+    }
+  });
+
+  it("コマのデータを読んでいる途中でも、繰り返しを止めたり差し替えたりできる", async () => {
+    for (const { name, browser } of list) {
+      const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      const dataUrl = "**/late-flipbook.json";
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      await p.route(dataUrl, async (route) => {
+        await held;
+        await route.continue();
+      });
+      const requested = p.waitForRequest(dataUrl);
+      await p.goto(`${project.url}?autostart=1&start=e`);
+      await requested;
+      await waitText(p, "差し替えた");
+      await p.waitForSelector('.lim-flipbook[src*="/fx/f_"]');
+      release();
+      await advance(p);
+      await waitText(p, "読み終えた");
+      expect(await p.locator(".lim-flipbook").count(), name).toBe(1);
+      expect(await p.locator('.lim-flipbook[src*="/fx/f_"]').count(), name).toBe(1);
+      await p.close();
+    }
+  });
+
+  it("読み込み中の @blend を消せて、残した合成は指定順に重なる", async () => {
+    for (const { name, browser } of list) {
+      const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      const release = await holdImageDecode(p, "late-key.png");
+      await p.goto(`${project.url}?autostart=1&start=f`);
+      await waitText(p, "重ねた");
+      const visible = () => p.locator(".lim-blend:visible").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.blend));
+      expect(await visible(), name).toEqual(["second"]);
+      await release();
+      expect(await visible(), name).toEqual(["first", "second"]);
       await p.close();
     }
   });

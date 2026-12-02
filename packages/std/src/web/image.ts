@@ -185,20 +185,18 @@ async function buildItem(ctx: RenderContext, item: S.LayerItem): Promise<HTMLEle
 
 // ---- [layermode] ----
 
-async function buildBlend(ctx: RenderContext, b: S.Blend, loop = true): Promise<HTMLElement> {
-  if (b.movie) return buildBlendMovie(ctx, b, b.movie, loop);
+function buildBlend(ctx: RenderContext, b: S.Blend): { el: HTMLElement; ready: Promise<void> } {
+  if (b.movie) return { el: buildBlendMovie(ctx, b, b.movie, true), ready: Promise.resolve() };
   const el = document.createElement("div");
   el.className = "lim-blend";
   el.dataset.blend = b.name;
   if (b.color) el.style.backgroundColor = b.color;
-  if (b.graphic) {
-    const url = asset(ctx, b.folder, b.graphic);
-    // TyranoScriptは画像を読み終えてから出し始める。
-    await ctx.image(url);
-    el.style.backgroundImage = `url("${url}")`;
-  }
   el.style.mixBlendMode = b.mode;
-  return el;
+  if (!b.graphic) return { el, ready: Promise.resolve() };
+  const url = asset(ctx, b.folder, b.graphic);
+  // TyranoScript は画像を読み終えてから表示し始める。
+  const ready = ctx.image(url).then(() => { el.style.backgroundImage = `url("${url}")`; });
+  return { el, ready };
 }
 
 /**
@@ -231,7 +229,7 @@ function buildBlendMovie(ctx: RenderContext, b: S.Blend, m: S.BlendMovie, loop: 
 
 async function showBlendMovie(ctx: RenderContext, a: Args, wait: boolean): Promise<void> {
   const loop = a.loop !== false;
-  const b: S.Blend = {
+  const b: S.Blend & { movie: S.BlendMovie } = {
     name: str(a.name),
     graphic: "",
     folder: "image",
@@ -249,7 +247,7 @@ async function showBlendMovie(ctx: RenderContext, a: Args, wait: boolean): Promi
       height: typeof a.height === "number" ? a.height : null,
     },
   };
-  const el = await buildBlend(ctx, b, loop);
+  const el = buildBlendMovie(ctx, b, b.movie, loop);
   el.style.opacity = "0";
   ctx.layers.fx.append(el);
   const shown = ctx.fade(el, b.opacity, ctx.time(num(a.time, 500)));
@@ -276,19 +274,28 @@ async function showBlend(ctx: RenderContext, a: Args, wait: boolean): Promise<vo
     mode: str(a.mode, "multiply"),
     opacity: Math.max(0, Math.min(1, num(a.opacity, 255) / 255)),
   };
-  const job = (async () => {
-    const el = await buildBlend(ctx, b);
-    el.style.opacity = "0";
-    ctx.layers.fx.append(el);
-    await ctx.fade(el, b.opacity, ctx.time(num(a.time, 500)));
-  })();
+  const { el, ready } = buildBlend(ctx, b);
+  // 読んでいる間も重ね順を確保し、@blend-off で消せるようにしておく。
+  el.hidden = true;
+  el.style.opacity = "0";
+  ctx.layers.fx.append(el);
+  const job = ready.then(() => {
+    if (!el.isConnected) return;
+    el.hidden = false;
+    return ctx.fade(el, b.opacity, ctx.time(num(a.time, 500)));
+  }, (error: unknown) => {
+    el.remove();
+    throw error;
+  });
   if (wait) await job;
+  else void job.catch((error: unknown) => console.warn("@blend の表示に失敗しました", error));
 }
 
 async function hideBlend(ctx: RenderContext, a: Args, wait: boolean): Promise<void> {
   const name = str(a.name);
   const els = [...ctx.layers.fx.querySelectorAll<HTMLElement>(":scope > .lim-blend")].filter((el) => name === "" || el.dataset.blend === name);
-  const done = fadeOutAndRemove(ctx, els, num(a.time, 500)).then(() => {
+  for (const el of els) if (el.hidden) el.remove();
+  const done = fadeOutAndRemove(ctx, els.filter((el) => el.isConnected), num(a.time, 500)).then(() => {
     for (const el of els) if (el instanceof HTMLVideoElement) el.pause();
   });
   if (wait) await done;
@@ -497,7 +504,8 @@ async function restore(ctx: RenderContext, stage: StageState): Promise<void> {
   const options = S.readExtra(stage.extra, "layerOptions") ?? {};
   for (const name of S.IMAGE_LAYERS) applyLayerOption(ctx, name, options[name] ?? {});
   for (const b of S.readExtra(stage.extra, "blends") ?? []) {
-    const el = await buildBlend(ctx, b);
+    const { el, ready } = buildBlend(ctx, b);
+    await ready;
     el.style.opacity = String(b.opacity);
     ctx.layers.fx.append(el);
   }

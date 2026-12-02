@@ -5,6 +5,7 @@ import { CODEX_FILE } from "../commands/codex.ts";
 import { readEffects } from "../commands/effect.ts";
 import { emoteOf } from "../commands/emote.ts";
 import { readHud } from "../commands/hud.ts";
+import { readLighting } from "../commands/lighting.ts";
 import { bgMovie } from "../commands/movie.ts";
 import { readCutins, readFlipbookLoops } from "../commands/oneshot.ts";
 import { readParticles } from "../commands/particles.ts";
@@ -49,6 +50,7 @@ const LOADERS: Record<StdWebFeature, () => Promise<Part>> = {
   emote: () => import("./emote.ts"),
   hud: () => import("./hud.ts"),
   investigate: () => import("./investigate.ts"),
+  lighting: () => import("./lighting.ts"),
   manga: () => import("./manga.ts"),
   "map-choice": () => import("./map-choice.ts"),
   movie: () =>
@@ -165,6 +167,7 @@ export default defineWebPlugin({
       ...screen.restorers,
       lazyRestorer("movie", (stage) => bgMovie(stage.extra) !== undefined),
       lazyRestorer("particles", (stage) => Object.keys(readParticles(stage.extra)).length > 0),
+      lazyRestorer("lighting", (stage) => readLighting(stage.extra) !== null),
       lazyRestorer("effect", (stage) => Object.keys(readEffects(stage.extra)).length > 0),
       lazyRestorer("chat", (stage) => readChat(stage.extra) !== null),
       lazyRestorer("oneshot", (stage) => readFlipbookLoops(stage.extra).length > 0 || readCutins(stage.extra).length > 0),

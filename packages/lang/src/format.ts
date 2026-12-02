@@ -2,7 +2,7 @@ import { normalizeBooleanArgs, parseArgs, parseLiteral, printLiteral } from "./a
 import type { Argument } from "./ast.ts";
 import { opensBody } from "./credits.ts";
 import { formatExpr } from "./expr.ts";
-import { parse } from "./parser.ts";
+import { parse, splitSetOp } from "./parser.ts";
 import { splitBom } from "./encoding.ts";
 import type { Registry } from "./registry.ts";
 
@@ -217,8 +217,8 @@ function formatCommand(name: string, rest: string, registry: Registry | undefine
       return m[2] ? `@with ${m[1]} ${formatArgs(m[1]!, m[2], registry, fx)}` : `@with ${m[1]}`;
     }
     case "set": {
-      const s = /^(.+?)\s*(\+=|-=|\*=|\/=|=)\s*(.*)$/.exec(rest)!;
-      return `@set ${fx(s[1]!)} ${s[2]} ${fx(s[3]!)}`;
+      const s = splitSetOp(rest)!;
+      return `@set ${fx(s.target)} ${s.op} ${fx(s.value)}`;
     }
     case "let": {
       const l = /^(\S+?)\s*([+\-*/]?=)\s*(.*)$/u.exec(rest)!;

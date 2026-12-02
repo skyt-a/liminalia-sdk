@@ -64,7 +64,7 @@ describe("@investigate", () => {
     // 窓 → 本棚 → （本棚で目が出る）画面なしの既定で目 → 必須を調べ終えて done
     expect(pages(host)).toEqual(["窓だ", "本棚だ", "目がある", "調べ終えた"]);
     expect(runtime.state.game.seen_shelf).toBe(true);
-    expect(runtime.state.game["@investigation"]).toEqual({ room: { window: true, shelf: true, eye: true } });
+    expect(runtime.state.plugins["std.investigation"]?.state).toMatchObject({ value: { rooms: [{ id: "room", examined: ["window", "shelf", "eye"] }] } });
     expect(runtime.state.callStack).toEqual([]);
     // 二度目の画面では本棚を調べた印が付き、目は条件が真になって出る
     expect(host.shown[2]!.examined).toEqual(["window", "shelf"]);
@@ -214,7 +214,7 @@ describe("@investigate の視点・初回と再訪・調べ足りないまま終
     expect(host.shown[3]!.args.entered).toEqual(["yuika"]);
     expect(runtime.state.game.yuika_in).toBe(true);
     // 調べ足りないまま終えたら、場所の様子（最後の視点・扉の題）は消す
-    expect((runtime.state.game["@investigation-state"] as Record<string, Record<string, Value>>).room).toEqual({ entered: { yuika: true } });
+    expect(runtime.state.plugins["std.investigation"]?.state).toMatchObject({ value: { rooms: [{ id: "room", entered: ["yuika"], view: "", opened: false }] } });
   });
 
   it("視点の end が無ければ場所の incomplete へ。終える前でも「調べ終える」を答えにできる", async () => {
@@ -305,4 +305,29 @@ describe("@map-choice", () => {
     expect(pages(host)).toEqual(["地図のあと"]);
     expect(runtime.state.temp.where).toBe("station");
   });
+});
+
+it("調査の途中状態を JSON で往復しても、同じ操作の状態と効果が一致する", async () => {
+  const { investigationContract } = await import("../src/commands/investigate-interaction.ts");
+  const { createState, createStep } = await import("@liminalia/runtime");
+  const step = createStep([investigationContract]);
+  const initial = step(createState("b"), {
+    type: "open-plugin",
+    interaction: {
+      command: "investigate", pluginId: investigationContract.id, position: { unit: "b", index: 0 },
+      args: {
+        id: "room", view: "haru", complete: false, openingTitle: "はじめの部屋", legacy: [],
+        visible: { haru: ["desk"], yuika: ["bed"] },
+        place: DATA2.places.room as unknown as Value,
+      },
+    },
+  }).next;
+  const reveal = { type: "plugin", pluginId: investigationContract.id, event: '{"action":"reveal"}' } as const;
+  const shown = step(initial, reveal).next;
+  const select = { type: "plugin", pluginId: investigationContract.id, event: '{"action":"enter","view":"yuika"}' } as const;
+  const result = step(shown, select);
+  expect(step(JSON.parse(JSON.stringify(shown)), select)).toStrictEqual(result);
+  expect(result.effects).toMatchObject([{ type: "plugin-result", value: { call: true, target: "b#yuika_in" } }]);
+  expect(shown.plugins[investigationContract.id]?.state).toMatchObject({ value: { reveal: true, rooms: [{ entered: [] }] } });
+  expect(result.next.plugins[investigationContract.id]?.state).toMatchObject({ screen: null, value: { rooms: [{ entered: ["yuika"] }] } });
 });

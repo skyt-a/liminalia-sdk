@@ -113,7 +113,7 @@ export function createConfig(templates: ScreenTemplates, initial: Settings, chan
   // テキスト速度は「右ほど速い」にするため、つまみの値は (最大 − ミリ秒)
   const speed = SETTING_RANGES.textSpeed;
   const trySample = (kind: "bgm" | "se" | "voice") => (o.sample ? () => o.sample!(kind) : undefined);
-  const volume = (key: "master" | "bgm" | "se" | "voice", sample: "bgm" | "se" | "voice"): SliderSpec => ({ range: SETTING_RANGES[key], get: () => s[key], put: (v) => set({ [key]: v }), show: String, label: C[key], commit: trySample(sample) });
+  const volume = (key: "master" | "bgm" | "se" | "ambience" | "voice", sample: "bgm" | "se" | "voice"): SliderSpec => ({ range: SETTING_RANGES[key], get: () => s[key], put: (v) => set({ [key]: v }), show: String, label: C[key], commit: trySample(sample) });
   const percent = (key: "windowOpacity" | "textScale"): SliderSpec => ({ range: SETTING_RANGES[key], get: () => s[key], put: (v) => set({ [key]: v }), show: (v) => `${v}%`, label: C[key] });
   const sliders: Record<string, SliderSpec> = {
     textSpeed: {
@@ -129,6 +129,7 @@ export function createConfig(templates: ScreenTemplates, initial: Settings, chan
     master: volume("master", "se"),
     bgm: volume("bgm", "bgm"),
     se: volume("se", "se"),
+    ambience: volume("ambience", "se"),
     voice: volume("voice", "voice"),
   };
 

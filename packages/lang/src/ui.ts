@@ -65,7 +65,7 @@ export interface UiConfig {
    * pauseInBackground を false にすると、タブを裏へ回したとき（ほかのタブ・ウィンドウを最小化など）も音・動画・オート・
    * 選択肢の制限時間を止めない（既定は止め、戻ったら続ける）。
    */
-  screen?: { fullscreen?: boolean; pauseScenario?: boolean; textScale?: "all" | "message"; pauseInBackground?: boolean };
+  screen?: { fullscreen?: boolean; pauseScenario?: boolean; textScale?: "all" | "message"; pauseInBackground?: boolean; portraitReader?: boolean };
   /** セーブの枠の数（8 の倍数に切り上げる。8〜200。既定 48）。 */
   saveSlots?: number;
   /**
@@ -118,6 +118,7 @@ export interface UiConfig {
    * 立ち絵にこの色調を掛ける（暗い部屋や夕方の背景で立ち絵だけが明るく浮かないように）。@bg の tone= が先。
    */
   backgroundTones?: Record<string, string>;
+  backgroundGrades?: Record<string, UiBackgroundGrade>;
   /**
    * 次の選択肢へ。readOnly が true なら、次の選択肢まで既読のときだけ飛ぶ（未読があれば知らせるだけ）。
    * 既定（false）はスキップの設定に従い、「既読のみ」なら選択肢の手前の未読のページで止まる。
@@ -178,7 +179,7 @@ export interface UiConfig {
    * select は押したとき、cancel は閉じるボタン・Esc・右クリック・B で戻ったとき、open と close は画面を開いた・閉じたとき、
    * page はタブを替えたとき、choice は選択肢を選んだとき。既定の画面とプラグインの部品（ui.button など）の両方で鳴る。
    */
-  sound?: { movie?: "bgm" | "se" | "voice" | "none"; streamBgm?: boolean; ui?: UiSounds };
+  sound?: { movie?: "bgm" | "se" | "voice" | "none"; streamBgm?: boolean; ui?: UiSounds; mixes?: Record<string, UiAudioMix> };
   /**
    * 言語ごとの見た目（言語 → 書き換える項目）。遊んでいる言語のものを、上の設定に重ねる（項目ごとに、書いたものだけ置き換える。
    * fonts は足す）。書けるのは UI_LANGUAGE_GROUPS（書体、本文、メッセージ枠、名前の欄、クリック待ち、選択肢、チャット、システム画面、結末の画面、章の扉）。
@@ -201,6 +202,17 @@ export const UI_SOUND_KINDS = ["hover", "select", "cancel", "open", "close", "pa
 export type UiSoundKind = (typeof UI_SOUND_KINDS)[number];
 /** システム画面の効果音（種類 → sound からのパス）。 */
 export type UiSounds = Partial<Record<UiSoundKind, string>>;
+
+export interface UiBackgroundGrade {
+  brightness?: number;
+  saturation?: number;
+  contrast?: number;
+  sepia?: number;
+  hue?: number;
+  blur?: number;
+}
+
+export type UiAudioMix = Partial<Record<"bgm" | "se" | "voice" | "ambience", { volume?: number; lowpass?: number }>>;
 
 /** 言語ごとの見た目（ui.languages の一つ）。 */
 export type UiLanguageOverride = Pick<UiConfig, (typeof UI_LANGUAGE_GROUPS)[number]>;
@@ -344,7 +356,7 @@ export interface UiText {
   quotes?: "keep" | "strip";
   /**
    * 本文の一文字の出し方。fade（既定）は浮き出る、none はフェードせずに一文字ずつ出す、rise は少し下から浮かび上がる。
-   * revealTime は一文字が出きるまでの長さ（ミリ秒。既定 120。none では使わない）。文字送りの速さ（一文字ずつの間隔）は設定画面と @text-speed で決まる。
+   * revealTime は一文字が出きるまでの長さ（ミリ秒。出し方を省くと文字送りの間隔まで、最大 120。none では使わない）。文字送りの速さ（一文字ずつの間隔）は設定画面と @text-speed で決まる。
    * 作品の CSS とプラグインからは、公開の CSS 変数 --lm-reveal-animation・--lm-reveal-time・--lm-reveal-easing と、本文の一文字の要素（.ch・.ch.shown）で変えられる。
    */
   reveal?: "fade" | "none" | "rise";
@@ -855,6 +867,11 @@ export interface UiMenuBar {
   color?: string;
   /** 帯の文字の影（CSS の text-shadow）。 */
   shadow?: string;
+  /**
+   * メッセージ枠を消したとき（@window hide）に帯も消す。既定 true。false にすると、枠を消しても帯を残す。
+   * 場面転換や暗転で枠を一時的に隠している間は、この設定に関わらず帯も隠す。
+   */
+  hideWithWindow?: boolean;
 }
 
 export interface UiDefaults {
@@ -866,6 +883,7 @@ export interface UiDefaults {
   master?: number;
   bgm?: number;
   se?: number;
+  ambience?: number;
   voice?: number;
   /** スキップで未読も飛ばすか。 */
   skipUnread?: boolean;
@@ -1073,7 +1091,7 @@ export function checkUi(ui: unknown): Diagnostic[] {
     title: { background: "string", bgm: "string", bgmVolume: "number", logo: "string", showName: "boolean", resume: "boolean" },
     cursor: { image: "string", x: "number", y: "number", animated: "boolean" },
     tap: { image: "string", se: "string", size: "number", time: "number" },
-    screen: { fullscreen: "boolean", pauseScenario: "boolean", textScale: ["all", "message"], pauseInBackground: "boolean" },
+    screen: { fullscreen: "boolean", pauseScenario: "boolean", textScale: ["all", "message"], pauseInBackground: "boolean", portraitReader: "boolean" },
     autosave: { slots: "number", leave: "boolean", on: "object" },
     quickSave: { slots: "number" },
     input: { rightClick: ["menu", "hide"], wheelUp: ["backlog", "rollback"], swipeSide: ["rollback", "none"], skipEffects: "boolean", middleClick: ["hide", "none"], numberKeys: "boolean" },
@@ -1086,7 +1104,7 @@ export function checkUi(ui: unknown): Diagnostic[] {
     contentWarning: { title: "string", text: "string", button: "string", always: "boolean" },
     sound: { movie: ["bgm", "se", "voice", "none"], streamBgm: "boolean" },
     settings: { textSpeedMin: "number", textSpeedMax: "number", textSpeedStep: "number", autoWaitMin: "number", autoWaitMax: "number", autoWaitStep: "number", autoPerChar: "number", voiceSpeakers: ["heard", "all", "masked"] },
-    menuBar: { items: "array", position: MENU_BAR_POSITIONS, x: "number", y: "number", touchButton: "boolean", images: "object", activeImages: "object", labels: "object", color: "string", shadow: "string" },
+    menuBar: { items: "array", position: MENU_BAR_POSITIONS, x: "number", y: "number", touchButton: "boolean", images: "object", activeImages: "object", labels: "object", color: "string", shadow: "string", hideWithWindow: "boolean" },
     defaults: { textSpeed: "number", autoWait: "number", master: "number", bgm: "number", se: "number", voice: "number", skipUnread: "boolean", autoAfterChoice: "boolean", skipAfterChoice: "boolean", fullscreen: "boolean", windowOpacity: "number", textScale: "number", duckBgm: "boolean" },
   };
   for (const [key, value] of Object.entries(u)) {
@@ -1165,7 +1183,7 @@ export function checkUi(ui: unknown): Diagnostic[] {
         const t = shape[k];
         if (!t) bad(`${key}.${k}`, "という項目はありません");
         else if (t === "array") {
-          if (!Array.isArray(v) || v.some((x) => !(MENU_BAR_ITEMS as readonly string[]).includes(x as string) && !isScreenMenuItem(x))) bad(`${key}.${k}`, `は ${MENU_BAR_ITEMS.join("、")} と screen:<作品の画面の名前> の配列で書きます`);
+          if (!Array.isArray(v) || v.some((x) => !(MENU_BAR_ITEMS as readonly string[]).includes(x as string) && !isScreenMenuItem(x))) bad(`${key}.${k}`, `は ${MENU_BAR_ITEMS.join("、")} と screen:<プロジェクトの画面の名前> の配列で書きます`);
         } else if (t === "size") {
           if (typeof v !== "string" && (typeof v !== "number" || !Number.isFinite(v))) bad(`${key}.${k}`, "は数か CSS の長さで書きます");
         } else if (t === "weight") {
@@ -1196,7 +1214,7 @@ export function checkUi(ui: unknown): Diagnostic[] {
       }
       for (const [screen, file] of Object.entries(value as Record<string, unknown>)) {
         if (typeof file !== "string" || !/\.html$/i.test(file)) bad(`templates.${screen}`, "は .html のファイルのパスで書きます");
-        else if (/^([\\/]|[a-z]:)/i.test(file) || file.split(/[\\/]/).includes("..")) bad(`templates.${screen}`, "は作品のフォルダの中のパスで書きます（/ で始めず、.. を使わない）");
+        else if (/^([\\/]|[a-z]:)/i.test(file) || file.split(/[\\/]/).includes("..")) bad(`templates.${screen}`, "はプロジェクトフォルダの中のパスで書きます（/ で始めず、.. を使わない）");
       }
       continue;
     }
@@ -1291,11 +1309,11 @@ export function checkUi(ui: unknown): Diagnostic[] {
     }
     if (key === "css") {
       if (!Array.isArray(value)) {
-        bad(key, "は作品のフォルダからの CSS のファイルのパスの配列で書きます");
+        bad(key, "はプロジェクトフォルダからの CSS ファイルのパスの配列で書きます");
         continue;
       }
       value.forEach((f: unknown, i: number) => {
-        const problem = typeof f === "string" ? uiCssPathProblem(f) : "は作品のフォルダの中のファイルを、作品のフォルダからの相対のパスで書きます";
+        const problem = typeof f === "string" ? uiCssPathProblem(f) : "はプロジェクトフォルダの中のファイルを、プロジェクトフォルダからの相対パスで書きます";
         if (problem) bad(`css[${i}]`, problem);
       });
       continue;
@@ -1383,7 +1401,7 @@ function checkTitleMenu(v: unknown, bad: (where: string, message: string) => voi
   if (!v || typeof v !== "object" || Array.isArray(v)) return bad("", "は { align, direction, gap, width } で書きます");
   for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
     if (k === "align") {
-      if (x !== "left" && x !== "center" && x !== "right") bad(".align", "は left・center・right のどれかです");
+      if (x !== "left" && x !== "center" && x !== "right") bad(".align", "は left、center、right のどれかです");
     } else if (k === "direction") {
       if (x !== "column" && x !== "row") bad(".direction", "は column か row です");
     } else if (k === "gap" || k === "width") {

@@ -47,6 +47,7 @@ export interface AndroidOptions {
   /** 1 以上の整数。 */
   versionCode: number;
   landscape: boolean;
+  portraitReader?: boolean;
   /** アイコン（PNG）。適応アイコン（前景と地の色）と、API 25 までの端末のアイコンを作る。 */
   icon: string | null;
   /** 適応アイコンの地の色（"#rrggbb"。build.iconBackground。省くとアイコンの縁の色、透明なら白）。 */
@@ -88,7 +89,7 @@ export function findBundletool(env: Record<string, string | undefined> = process
   const tools = join(homedir(), ".liminalia", "tools");
   const jar = existsSync(tools) ? readdirSync(tools).filter((f) => /^bundletool.*\.jar$/.test(f)).sort().at(-1) : undefined;
   if (jar) return ["java", "-jar", join(tools, jar)];
-  throw new Error("Android App Bundle（.aab）を作る bundletool が見つかりません（brew install bundletool か、https://github.com/google/bundletool/releases の bundletool-all-<版>.jar を ~/.liminalia/tools/ に置くか、環境変数 LIMINALIA_BUNDLETOOL にそのパスを指定してください）");
+  throw new Error("Android App Bundle（.aab）の作成に必要なツール（bundletool）が見つかりません。bundletool をインストールしてからもう一度お試しください");
 }
 
 /**
@@ -127,8 +128,8 @@ export function androidPlatforms(sdk: string): Map<number, string> {
 
 /** targetSdk の SDK Platform が無いときの文（入れ方つき）。 */
 export function missingPlatformMessage(api: number, installed: readonly number[]): string {
-  const have = installed.length > 0 ? `入っているのは API ${[...installed].sort((a, b) => a - b).join("、")}` : "一つも入っていません";
-  return `Android SDK に ${androidName(api)}の SDK Platform がありません（${have}）。Android Studio の SDK Manager で入れてください（コマンドなら sdkmanager "platforms;android-${api}"）`;
+  const have = installed.length > 0 ? `インストール済み: API ${[...installed].sort((a, b) => a - b).join("、")}` : "インストールされているバージョンはありません";
+  return `Android SDK に ${androidName(api)}の SDK Platform が見つかりません（${have}）。Android Studio の SDK Manager からインストールしてください`;
 }
 
 /**
@@ -414,7 +415,7 @@ function writeBackupRules(res: string): void {
   for (const [name, text] of Object.entries(BACKUP_RULES)) writeFileSync(join(res, "xml", name), text);
 }
 
-export function manifest(o: Pick<AndroidOptions, "title" | "icon" | "landscape">, pkg: string, merged: { outside: string[]; inside: string[] } | null = null, extra: { playGames?: boolean } = {}): string {
+export function manifest(o: Pick<AndroidOptions, "title" | "icon" | "landscape" | "portraitReader">, pkg: string, merged: { outside: string[]; inside: string[] } | null = null, extra: { playGames?: boolean } = {}): string {
   return `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="${pkg}">
   <uses-permission android:name="android.permission.VIBRATE" />${merged ? merged.outside.filter((e) => !e.includes('"android.permission.VIBRATE"')).map((e) => `\n  ${e}`).join("") : ""}
@@ -430,7 +431,7 @@ export function manifest(o: Pick<AndroidOptions, "title" | "icon" | "landscape">
     <activity
         android:name=".MainActivity"
         android:exported="true"
-        android:screenOrientation="${o.landscape ? "sensorLandscape" : "sensorPortrait"}"
+        android:screenOrientation="${o.landscape ? (o.portraitReader ? "unspecified" : "sensorLandscape") : "sensorPortrait"}"
         android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|smallestScreenSize|fontScale|density|locale|layoutDirection">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />

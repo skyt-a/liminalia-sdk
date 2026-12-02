@@ -22,6 +22,13 @@ const SCENARIO = `@window show
 @return
 `;
 
+const OVERWRITE = `@layer-text "最初" name=chapter x=40 y=60 size=40 color=#ff0000
+@layer-text "途中" name=chapter overwrite=true x=0 y=0 size=26 color=#ffffff
+@layer-text "最後" name=chapter overwrite=true
+本文。
+@stop
+`;
+
 const shown = (p: Page) =>
   p.evaluate(`(() => ({
     text: document.querySelector(".lim-text")?.textContent ?? null,
@@ -48,7 +55,7 @@ describe.skipIf(!e2e)("置いたままの文字を言語に合わせて出し直
     list = await browsers();
     const arg = (s: string) => translationKey("a", "arg", s);
     project = await startProject({
-      scenario: { a: SCENARIO },
+      scenario: { a: SCENARIO, overwrite: OVERWRITE },
       config: { entry: "a", languages: ["ja", "en"] },
       before: (dir) => {
         mkdirSync(join(dir, "lang"), { recursive: true });
@@ -72,6 +79,23 @@ describe.skipIf(!e2e)("置いたままの文字を言語に合わせて出し直
   afterAll(async () => {
     for (const b of list ?? []) await b.browser.close();
     await project?.close();
+  });
+
+  it("@layer-text の上書きは、明示した既定値を画面に反映し、次に省略しても見た目を保つ", async () => {
+    for (const { name, browser } of list) {
+      const p = await browser.newPage();
+      try {
+        await p.goto(`${project.url}?autostart=1&start=overwrite`);
+        const text = p.locator(".lim-text[data-name=chapter]");
+        await text.filter({ hasText: "最後" }).waitFor();
+        expect(await text.evaluate((el) => {
+          const { left, top, fontSize, color } = getComputedStyle(el);
+          return { left, top, fontSize, color };
+        }), name).toEqual({ left: "0px", top: "0px", fontSize: "26px", color: "rgb(255, 255, 255)" });
+      } finally {
+        await p.close();
+      }
+    }
   });
 
   it("言語を替えると、出したままの章題とチャットの題、吹き出し、名前、常駐の表示が今の言語になり、戻すと原文に戻る", async () => {

@@ -84,7 +84,7 @@ export async function subsetFonts(project: Project, assetsDir: string, o: FontSu
   const out: { file: string; before: number; after: number }[] = [];
   for (const rel of o.files) {
     const path = join(assetsDir, rel);
-    if (!existsSync(path)) throw new Error(`build.subsetFonts のフォントが見つかりません: ${rel}`);
+    if (!existsSync(path)) throw new Error(`サブセット化対象のフォントが見つかりません: ${rel}`);
     const font = readFileSync(path);
     const ext = extname(rel).toLowerCase();
     const format = ext === ".woff2" ? "woff2" : ext === ".woff" ? "woff" : "sfnt";

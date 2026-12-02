@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyFix, applyLinesFix, check, CORE_COMMANDS, createRegistry, parse, withCommandDefaults, type CommandDefaults, type Diagnostic } from "../src/index.ts";
+import { applyFix, applyLinesFix, check, CORE_COMMANDS, createRegistry, parse, withCommandDefaults, type CommandDefaults, type CommandSpec, type Diagnostic } from "../src/index.ts";
 
 const run = (text: string, defaults?: CommandDefaults): Diagnostic[] => {
   const registry = withCommandDefaults(createRegistry(CORE_COMMANDS), defaults);
@@ -35,6 +35,32 @@ describe("作品の既定値と同じパラメータ（same-as-default）", () =
   it("組み込みの既定値と同じ値は知らせない（作品の既定値だけ）。式も見ない", () => {
     expect(run("@bg room.jpg time=0ms\n@bg room.jpg time=(1)", { bg: { fade: "1ms" } })).toEqual([]);
     expect(run("@bg room.jpg time=0ms")).toEqual([]);
+  });
+
+  it("significantIf の引数が書かれている行では、既定値と同じ値を書いても知らせない（@layer-text の overwrite）", () => {
+    const layerText: CommandSpec = {
+      name: "layer-text",
+      summary: "",
+      positional: ["text"],
+      example: "",
+      params: {
+        text: { type: { kind: "string" }, doc: "文字" },
+        x: { type: { kind: "number" }, default: "0", doc: "位置", significantIf: "overwrite" },
+        overwrite: { type: { kind: "bool" }, default: "false", doc: "書き換え" },
+      },
+    };
+    const base = createRegistry(CORE_COMMANDS, [layerText]);
+    const registry = withCommandDefaults(base, { "layer-text": { x: "5" } });
+    const seen = (text: string, active = registry) => check(parse(text, "a"), { registry: active }).filter((d) => d.code === "same-as-default").map((d) => d.line);
+    // overwrite=true なら x=5（作品の既定値と同じ）は「その値に書き換える」意味を持つので外さない。式の評価が真か分からないときも残す
+    expect(seen('@layer-text "a" x=5 overwrite=true')).toEqual([]);
+    expect(seen('@layer-text "a" x=5 overwrite=(game.o)')).toEqual([]);
+    // overwrite が無い・false なら従来どおり外す
+    expect(seen('@layer-text "a" x=5')).toEqual([1]);
+    expect(seen('@layer-text "a" x=5 overwrite=false')).toEqual([1]);
+    const overwriteByDefault = withCommandDefaults(base, { "layer-text": { x: "5", overwrite: "true" } });
+    expect(seen('@layer-text "a" x=5', overwriteByDefault)).toEqual([]);
+    expect(seen('@layer-text "a" x=5 overwrite=false', overwriteByDefault)).toEqual([1]);
   });
 });
 

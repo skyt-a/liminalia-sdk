@@ -31,13 +31,14 @@ const full: Required<RuntimeOptions> = {
   cast: {},
   autoLayout: {},
   voiceLock: null,
-  afterLoad: "",
   cg: () => false,
   chatDialogue: {},
   inlineChoices: true,
   stripQuotes: () => false,
   gameVersion: "",
+  saveMigrations: [],
   programCache: new Map(),
+  fastHeadless: false,
 };
 
 const translator: Translator = { line: () => null, option: () => null, speaker: () => null };
@@ -46,8 +47,8 @@ const translator: Translator = { line: () => null, option: () => null, speaker: 
 const source: ProjectRuntimeSource = {
   config: {
     version: "1.2.0",
+    saves: { migrations: [] },
     variables: { "game.x": 1 },
-    afterLoad: "a#after",
     commandDefaults: { chara: { "auto-layout": true } },
     chapters: [{ id: "c1", title: "一章", files: ["a"] }],
     extra: {
@@ -87,8 +88,8 @@ describe("作品の設定から作る実行器の設定", () => {
     expect(o).toMatchObject({
       speakers: ["アカリ"],
       variables: { "game.x": 1 },
-      afterLoad: "a#after",
       gameVersion: "1.2.0",
+  saveMigrations: [],
       commandDefaults: { chara: { "auto-layout": true } },
       chapters: [{ id: "c1", title: "一章", files: ["a"] }],
       achievementGoals: { star: 3 },
@@ -116,7 +117,7 @@ describe("作品の設定から作る実行器の設定", () => {
   });
 
   it("形の違う値は使わない（lim check が知らせる）", () => {
-    const o = projectRuntimeOptions({ config: { version: 3, variables: [1], afterLoad: "", commandDefaults: "x", chapters: { a: 1 }, extra: [], endingKinds: ["a"], autoLayout: 1, ui: "x", languages: "ja" }, speakers: [], commands: [], cast: {} });
+    const o = projectRuntimeOptions({ config: { version: 3, variables: [1], commandDefaults: "x", chapters: { a: 1 }, extra: [], endingKinds: ["a"], autoLayout: 1, ui: "x", languages: "ja" }, speakers: [], commands: [], cast: {} });
     expect(o).toEqual({ speakers: [], commands: [], cast: {}, achievementGoals: {}, endingAchievements: {}, voiceLock: null, stripQuotes: expect.any(Function), language: "", translator: null });
     expect(o.stripQuotes?.()).toBe(false);
   });

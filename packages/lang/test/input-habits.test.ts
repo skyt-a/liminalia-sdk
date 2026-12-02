@@ -115,8 +115,8 @@ describe("直し方の質", () => {
 
   it("書き忘れ、余分な値、順番の違う名前なしのパラメータ、変数の型の誤りは、その行を直した形を案にする", () => {
     const hints = (text: string) => all(text).map((x) => x.hint ?? "");
-    expect(hints("@bg time=1s")).toContain("image か color を足します: @bg room_night.jpg time=1s");
-    expect(hints("@chara-hide time=1s")[0]).toBe("who を足します: @chara-hide ユイカ time=1s");
+    expect(hints("@bg time=1s")).toContain("image か color を追加します: @bg room_night.jpg time=1s");
+    expect(hints("@chara-hide time=1s")[0]).toBe("who を追加します: @chara-hide ユイカ time=1s");
     expect(hints("@wait 1s 2s")[0]).toBe("2s を外すか、名前を付けて書きます（@wait 1s）");
   });
 

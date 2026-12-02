@@ -56,10 +56,10 @@ const FIXTURES = resolve(import.meta.dirname, "fixtures");
 const CUTIN = `@bg hill_dusk.webp
 @window show
 はじまり。
-@cutin key.png stay=true name=key max-width=300 max-height=300 padding=10 from=left in=300ms hide-window=true
+@cutin key.png stay=true name=key max-width=300 max-height=300 padding=10 from=left in=300ms out=700ms hide-window=true
 残した。
 次のページ。
-@cutin-hide key time=300ms
+@cutin-hide key
 引いた。
 `;
 
@@ -368,6 +368,11 @@ describe.skipIf(!e2e)("遊ぶ側の演出の命令（ブラウザ）", { timeout
       await reload(p);
       expect(await kept(p), name).toEqual(first);
       await advance(p);
+      const duration = await p.waitForFunction(() => {
+        const frame = document.querySelector(".lim-cutin-frame--stay[data-cutin=key]");
+        return frame?.getAnimations()[0]?.effect?.getTiming().duration ?? false;
+      });
+      expect(await duration.jsonValue(), name).toBe(700);
       await waitText(p, "引いた");
       await p.waitForTimeout(400);
       expect(await kept(p), name).toBeNull();
@@ -486,6 +491,9 @@ describe.skipIf(!e2e)("遊ぶ側の演出の命令（ブラウザ）", { timeout
       await waitText(p, "表情を替えた");
       await p.waitForTimeout(300);
       expect(await emote(p), name).toEqual(first);
+      expect(await p.locator(".lim-emote").evaluate((el) =>
+        el.getAnimations({ subtree: true }).some((a) => a.playState === "running" && a.effect?.getComputedTiming().endTime === Infinity),
+      ), name).toBe(true);
       await reload(p);
       await p.waitForTimeout(300);
       expect(await emote(p), name).toEqual(first);

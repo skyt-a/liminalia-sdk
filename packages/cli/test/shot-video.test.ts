@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stopText, videoReport, type VideoResult } from "../src/commands/shot-video.ts";
 import { englishText } from "../src/english-output.ts";
 import { ffmpegArgs } from "../src/video-encoder.ts";
@@ -264,13 +264,13 @@ function probe(file: string): { streams: string[]; duration: number; mean: numbe
 describe.skipIf(!e2e || !hasFfmpeg)("録画（lim shot --video、ブラウザと ffmpeg）", { timeout: 600_000 }, () => {
   const dir = join(work, "game");
   const out = join(work, "rec");
+  beforeAll(() => makeProject(dir));
   const lim = (args: string[]) => {
     const r = spawnSync(process.execPath, [LIM, ...args], { encoding: "utf8", timeout: 400_000 });
     return { code: r.status, out: `${r.stdout}${r.stderr}` };
   };
 
   it("プラグインの画面を映したまま選び、動画で止まらず、BAD END を避けて、ファイルごとの音つきの mp4 に分ける", () => {
-    makeProject(dir);
     // 止まりの判定（4 秒）より長い 6 秒の動画が二つある（二つ目は飛ばせる動画）
     const r = lim(["shot", dir, "a", "--video", out, "--split", "file", "--read", "300", "--stuck", "4", "--avoid-ending"]);
     expect(r.code, r.out).toBe(0);

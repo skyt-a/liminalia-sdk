@@ -73,7 +73,13 @@ describe.skipIf(!e2e)("音（ブラウザ）", { timeout: 180_000 }, () => {
       "@stop-se channel=1",
       "止めた。",
     ].join("\n");
-    project = await startProject({ scenario: { a: `${scenario}\n` }, files });
+    project = await startProject({
+      scenario: {
+        a: `${scenario}\n`,
+        crossfade: "@window show\n@bgm short.wav\n鳴らした。\n@bgm long.wav crossfade=1s\n@stop-bgm\n止めた。\n",
+      },
+      files,
+    });
     list = await browsers();
   });
   afterAll(async () => {
@@ -92,6 +98,33 @@ describe.skipIf(!e2e)("音（ブラウザ）", { timeout: 180_000 }, () => {
       await page.waitForTimeout(1500);
       expect(await page.evaluate(SOUNDING), `${name} 止めた`).toEqual([]);
       await page.close();
+    }
+  });
+
+  it("クロスフェード先を読み込み中でも、止めると元の BGM が止まる", async () => {
+    for (const { name, browser } of list) {
+      const page = await browser.newPage();
+      await page.addInitScript(TRACK);
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      const track = "**/long.wav";
+      await page.route(track, async (route) => {
+        await held;
+        await route.continue();
+      });
+      try {
+        const requested = page.waitForRequest(track);
+        await page.goto(`${project.url}?autostart=1&start=crossfade`);
+        await page.waitForFunction(() => window.__liminalia?.host.waiting === true);
+        await page.waitForFunction(`${SOUNDING}.includes(2)`);
+        await page.evaluate(() => window.__liminalia!.host.advance());
+        await requested;
+        await page.waitForFunction(() => window.__liminalia!.host.waiting && document.querySelector(".message .text")?.textContent?.includes("止めた"));
+        expect(await page.evaluate(SOUNDING), name).toEqual([]);
+      } finally {
+        release();
+        await page.close();
+      }
     }
   });
 });
@@ -116,7 +149,7 @@ describe.skipIf(!e2e)("一時停止した BGM のセーブ（ブラウザ）", {
     // 鳴らし始めた位置（AudioBufferSourceNode.start の二つ目）
     const starts = `window.__starts = []; const s = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...a) { window.__starts.push(a[1] ?? 0); return s.apply(this, a); };`;
     for (const { name, browser } of list) {
-      const page = await openPlayerWith(browser, project.url, starts);
+      const page = await openPlayerWith(browser, project.url, starts + TRACK);
       // 鳴った位置が 0.2 秒を過ぎるまで待つ（音の時計は機械の負荷で実際の時間より大きく遅れるので、時間を決めて待たない）
       await page.waitForFunction("(window.__liminalia.host.audio.bgmProgress()?.position ?? 0) > 0.2", null, { timeout: 60_000 });
       await page.mouse.click(640, 360);
@@ -124,9 +157,12 @@ describe.skipIf(!e2e)("一時停止した BGM のセーブ（ブラウザ）", {
       const at = (await page.evaluate("window.__liminalia.runtime().state.stage.bgm.pausedAt")) as number;
       expect(at, name).toBeGreaterThan(0.2);
       await page.evaluate('window.__liminalia.system.perform("quick-save")');
-      await page.waitForTimeout(200);
+      // 同じ曲を鳴らしているところへ一時停止中のセーブを読む。
+      await page.evaluate("window.__liminalia.host.advance()");
+      await page.waitForFunction(`document.querySelector(".message .text").textContent.includes("続けた") && ${SOUNDING}.length === 1`);
       await page.evaluate('window.__liminalia.system.perform("quick-load")');
       await page.waitForFunction(`document.querySelector(".message .text")?.textContent.includes("止めた") && window.__liminalia.host.waiting`);
+      expect(await page.evaluate(SOUNDING), name).toEqual([]);
       await page.evaluate("window.__starts.length = 0");
       await page.mouse.click(640, 360);
       await page.waitForFunction(`document.querySelector(".message .text").textContent.includes("続けた")`);

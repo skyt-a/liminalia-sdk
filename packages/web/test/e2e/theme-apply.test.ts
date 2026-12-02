@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Browser } from "playwright-core";
@@ -21,7 +21,7 @@ describe.skipIf(!e2e)("テーマの適用", { timeout: 120_000 }, () => {
     const page = await list[0]!.browser.newPage({ viewport: { width: 1500, height: 900 }, locale: "ja-JP" });
     page.on("dialog", (dialog) => void dialog.accept());
     await page.addInitScript(() => localStorage.setItem("liminalia.studio.tourDone", "1"));
-    await page.goto(`${project.url}__liminalia/studio`);
+    await page.goto(`${project.studioUrl}__liminalia/studio`);
     // 読み込み直後はキーの受け口がまだ無いことがある（CI で空振りした）。ゲームの設定の画面が出るまで押し直す
     for (let i = 0; i < 20 && !(await page.locator(".game-theme-current button").count()); i++) {
       await page.keyboard.press("Control+7");
@@ -33,12 +33,25 @@ describe.skipIf(!e2e)("テーマの適用", { timeout: 120_000 }, () => {
     const dialog = page.locator(".game-theme-dialog[open]");
     const apply = dialog.getByRole("button", { name: "適用", exact: true });
     expect(await apply.isDisabled()).toBe(true);
-    const config = () => JSON.parse(readFileSync(join(project.dir, "liminalia.json"), "utf8"));
+    const configPath = join(project.dir, "liminalia.json");
+    const original = readFileSync(configPath, "utf8");
+    const config = () => JSON.parse(readFileSync(configPath, "utf8"));
     const before = JSON.stringify(config().ui ?? {});
     const themes = join(project.dir, "assets/image/themes");
-    await dialog.locator(".game-theme", { hasText: "洋館" }).click();
+    const mansion = dialog.locator('.game-theme[data-theme-id="mansion"]');
+    const schoolBadge = dialog.locator('.game-theme[data-theme-id="school"] .game-theme-badge');
+    await mansion.click();
     expect(JSON.stringify(config().ui ?? {})).toBe(before);
     expect(existsSync(themes)).toBe(false);
+    // 他のウィンドウで設定を保存し、開いているダイアログの一覧が読み直される。
+    const external = config();
+    external.ui = { ...external.ui, system: { ...external.ui?.system, preset: "school" } };
+    writeFileSync(configPath, JSON.stringify(external));
+    await schoolBadge.waitFor();
+    expect(await mansion.getAttribute("aria-pressed")).toBe("true");
+    expect(await apply.isEnabled()).toBe(true);
+    writeFileSync(configPath, original);
+    await schoolBadge.waitFor({ state: "detached" });
     await dialog.getByRole("button", { name: "閉じる" }).click();
     expect(JSON.stringify(config().ui ?? {})).toBe(before);
     await page.locator(".game-theme-current button").click();

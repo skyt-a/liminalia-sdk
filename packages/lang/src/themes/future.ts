@@ -3,7 +3,7 @@ import type { UiThemePreset } from "./index.ts";
 const CYAN = "#58d6ff";
 
 /** 角を切った枠。切り分けの大きさより角を小さくして、伸ばしても形が変わらないようにする。 */
-const frame = (size: number, cut: number, fill: string, stroke: string) => {
+const frame = /* @__NO_SIDE_EFFECTS__ */ (size: number, cut: number, fill: string, stroke: string) => {
   const a = 1.5;
   const b = size - 1.5;
   const c = cut;

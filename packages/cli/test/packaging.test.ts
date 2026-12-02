@@ -191,8 +191,8 @@ describe("配る形", () => {
     // ひな形には仮のアイコン（1024px の PNG）があり、liminalia.json の build.icon が指す
     expect(JSON.parse(readFileSync(join(template, "liminalia.json"), "utf8")).build.icon).toBe("icon.png");
     expect(imageSize(readFileSync(join(template, "icon.png")))).toEqual({ width: 1024, height: 1024 });
-    expect(desktopIconProblem(dir, undefined)).toContain("アイコン（build.icon）がありません");
-    expect(desktopIconProblem(dir, undefined, "game.ico")).toContain("Mac 版は Electron のアイコン");
+    expect(desktopIconProblem(dir, undefined)).toContain("アイコンが未設定です");
+    expect(desktopIconProblem(dir, undefined, "game.ico")).toContain("Mac 版は既定のアイコン");
     expect(desktopIconProblem(dir, "nothing.png")).toContain("nothing.png が見つかりません");
     writeFileSync(join(dir, "icon.png"), readFileSync(join(template, "icon.png")));
     expect(desktopIconProblem(dir, "icon.png")).toContain("ひな形の仮のアイコンのまま");
@@ -272,8 +272,8 @@ describe("配る形", () => {
     expect(storeBuildNumber("1.2.3", undefined)).toBe(10203);
     expect(storeBuildNumber("2.0", undefined)).toBe(20000);
     expect(storeBuildNumber("1.0.99", undefined)).toBe(10099);
-    expect(storeBuildNumber("1.0.100", undefined)).toMatchObject({ problem: expect.stringContaining("1.0.100 と 1.1.0 がどちらも 10100") });
-    expect(storeBuildNumber("1.100.0", undefined)).toMatchObject({ problem: expect.stringContaining("LIMINALIA_BUILD_NUMBER") });
+    expect(storeBuildNumber("1.0.100", undefined)).toMatchObject({ problem: expect.stringContaining("自動生成できません") });
+    expect(storeBuildNumber("1.100.0", undefined)).toMatchObject({ problem: expect.stringContaining("ビルド番号") });
     // 書いた番号（環境変数か build.buildNumber）が先
     expect(storeBuildNumber("1.0.100", "4567")).toBe(4567);
     expect(storeBuildNumber("1.0.0", 12)).toBe(12);

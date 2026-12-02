@@ -65,10 +65,10 @@ export function checkCommandDefaults(defaults: unknown, registry: Registry, cast
       if (renamed !== null) {
         // 今の名前も書いていれば、前の名前の値は使われていない（applyCommandDefaults は今の名前を使う）
         if (renamed in (params as Record<string, unknown>)) {
-          out.push({ severity: "warning", code: "renamed-param", message: `commandDefaults の @${name} の ${given} は使われていません（${renamed} も書いてあり、そちらを使います）`, file: FILE, line: 1, hint: `"${given}" を消します（lim migrate で外せます）` });
+          out.push({ severity: "warning", code: "renamed-param", message: `commandDefaults の @${name} の ${given} は使われていません（${renamed} も書いてあり、そちらを使います）`, file: FILE, line: 1, hint: `"${given}" を削除します（lim migrate で外せます）` });
           continue;
         }
-        out.push({ severity: "warning", code: "renamed-param", message: `commandDefaults の @${name} の ${given} は ${renamed} という名前になりました`, file: FILE, line: 1, hint: `"${renamed}" と書きます（lim migrate で直せます）` });
+        out.push({ severity: "warning", code: "renamed-param", message: `commandDefaults の @${name} の ${given} は ${renamed} という名前になりました`, file: FILE, line: 1, hint: `"${renamed}" と書きます（lim migrate で修正できます）` });
       }
       const param = renamed ?? given;
       if (!(param in spec.params)) {

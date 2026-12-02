@@ -7,7 +7,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { createPackage } from "@electron/asar";
 import { packager } from "@electron/packager";
 import { isDraftSource, mediaKindOf, missingAssets, parse, referencedAssetKeys, unexportedAssets, type AssetSources, type Diagnostic, type Script } from "@liminalia/lang";
-import { assetNames, buildPack, exportFileNames, hostPlatform, listScenarioFiles, projectFlow, projectPackScripts, projectPacks, readScenarioFile, stdWebFeatures, suggestFileName, type ProjectConfig } from "@liminalia/project";
+import { assetNames, buildPack, exportFileNames, hostPlatform, listScenarioFiles, projectFlow, projectPackScripts, projectPacks, readScenarioFile, STD_PLUGIN, stdWebFeatures, suggestFileName, type ProjectConfig } from "@liminalia/project";
 import type { SeedSave } from "@liminalia/web";
 import { childPath, plainName } from "@liminalia/project/contained-path";
 import { decodePng, encodePng, resizePixels } from "@liminalia/web/pwa-icons";
@@ -17,10 +17,11 @@ import { estimateBuildSpace } from "../build-space.ts";
 import { copyFiles, planCopy, SPACE_RESERVE, type CopyPair } from "../clone.ts";
 import { serveFolder } from "../serve-folder.ts";
 import { loadContext, restrictedBuildMessage, type Context } from "../context.ts";
+import { THIRD_PARTY_LICENSES_FILE, thirdPartyLicensesText } from "../build-licenses.ts";
 import { encryptAssetFile, encryptFolder, encryptionKey, hashFile, encryptProjectFiles, injectServiceWorkerLoader, relativeName, injectServiceWorkerRegister, precacheAtInstall, serviceWorkerSource, SERVICE_WORKER, type OfflineCache } from "../encrypt.ts";
 import { writePlaceholders } from "../placeholder-assets.ts";
 import { compressAssets, missingTools, type CompressResult, type MobileCompression } from "../compress.ts";
-import { addMacAsarIntegrity, addWindowsAsarIntegrity, applyFuses, gameFuses, GAME_FUSE_NAMES, type GameFuses } from "../fuses.ts";
+import { addMacAsarIntegrity, addWindowsAsarIntegrity, applyFuses, gameFuses, type GameFuses } from "../fuses.ts";
 import { subsetFonts } from "../fonts.ts";
 import { buildSeedSave } from "../seed.ts";
 import { BEGIN_SOURCE } from "../playtest-drive.ts";
@@ -137,7 +138,7 @@ export function steamFor(steam: SteamConfig | undefined, choice: string | undefi
   const { variants, ...rest } = steam ?? { appId: 0 };
   if (/^\d+$/.test(pick)) return { ...rest, appId: Number(pick) };
   const id = variants?.[pick];
-  if (id === undefined) return fail(`build.steam.variants に ${pick} がありません（${Object.keys(variants ?? {}).join("、") || "variants がありません"}）`);
+  if (id === undefined) return fail(`Steam のエディション設定に ${pick} がありません（${Object.keys(variants ?? {}).join("、") || "登録されたエディションがありません"}）`);
   return { ...rest, appId: id };
 }
 
@@ -147,7 +148,7 @@ export function wrapCommand(configured: string[] | undefined, env: Record<string
   if (fromEnv === "off") return null;
   const command = fromEnv ? parseSignCommand(fromEnv) : configured;
   if (!command || command.length === 0) return null;
-  if (!command.some((a) => a.includes("{file}"))) return fail('build.windows.wrap には、実行ファイルの場所に "{file}" を書いてください');
+  if (!command.some((a) => a.includes("{file}"))) return fail('Windows 版の保護コマンドには、実行ファイルの場所に "{file}" を指定してください');
   return command;
 }
 
@@ -163,14 +164,14 @@ export function updateFor(update: UpdateConfig | undefined, steam: unknown, env:
   const url = fromEnv || update?.url;
   if (!url) return null;
   if (steam && update?.steam !== true) return null;
-  if (!/^https:\/\//.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(url)) return fail(`build.update.url は https:// の URL で書きます: ${url}`);
+  if (!/^https:\/\//.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(url)) return fail(`アップデート確認の URL は https:// から始まる形式で指定してください: ${url}`);
   // 署名を確かめる公開鍵（build.update.publicKey）。読めない鍵は書き出す前に止める
   const keys = update?.publicKey === undefined ? [] : Array.isArray(update.publicKey) ? update.publicKey : [update.publicKey];
   for (const k of keys) {
     try {
       updateModule.publicKeyFrom(k);
     } catch (e) {
-      fail(`build.update.publicKey を読めません: ${e instanceof Error ? e.message : String(e)}`);
+      fail(`アップデート確認の公開鍵を読み込めませんでした: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
   return { url, startup: update?.checkOnStartup !== false, ...(keys.length > 0 ? { publicKey: keys } : {}) };
@@ -260,13 +261,13 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
   // 制限付きで読んだ作品（@liminalia/project の trust.ts）は書き出さない（プラグイン抜きのゲームになり、署名のコマンドや店の口も動く）
   if (project.restricted) fail(restrictedBuildMessage());
 
-  // ---- 1. 取り込みと検査 ----
+  // ---- 1. インポートとチェック ----
   if (o.import && cfg.import?.tyrano) {
-    step("インポート（lim import）");
+    step("インポート");
     if (!(await runImport(dir))) fail("インポートで、未対応のタグ、手作業で修正する箇所、構文エラー、本文の不一致のいずれかが見つかりました（import-report.md）");
     ctx = await loadContext(dir);
   }
-  step("チェック（lim check）");
+  step("チェック");
   if (!(await runCheck(dir, false, "ja", { build: true }))) fail("チェックでエラーが見つかりました");
 
   // 書き出すファイルの名前（build.executableName、無ければタイトル）が、書き出し先とこのコンピューターの OS で使えるか。
@@ -276,13 +277,13 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
   const badNames = names.filter((n) => n.problems.some((p) => p.level === "error"));
   if (badNames.length > 0) {
     for (const n of badNames) for (const p of n.problems.filter((x) => x.level === "error")) console.error(`  ${n.what}「${n.name}」（${n.platform === "windows" ? "Windows" : n.platform === "mac" ? "Mac" : "Linux"}）: ${p.message}`);
-    fail(`書き出すファイルの名前に使えない文字があります。liminalia.json の build.executableName に名前を指定してください（例: "executableName": ${JSON.stringify(suggestFileName(b.executableName ?? cfg.title, cfg.id))}）`);
+    fail(`書き出すファイル名に使えない文字が含まれています。プロジェクト設定の「書き出すファイル名」に別の名前を指定してください（例: ${JSON.stringify(suggestFileName(b.executableName ?? cfg.title, cfg.id))}）`);
   }
   const appName = cfg.title;
   // ファイルとしての名前（Mac のアプリ、Windows 版の実行ファイル、書き出し先のフォルダ）。確かめたので、そのまま使える
   const fileName = b.executableName ?? appName;
   const variant = o.variant ? b.variants?.[o.variant] : undefined;
-  if (o.variant && !variant) fail(`build.variants に ${o.variant} がありません`);
+  if (o.variant && !variant) fail(`エディション「${o.variant}」が設定に見つかりません`);
   /** テスト版か（指摘の口を入れる）。 */
   const feedback = o.feedback ?? variant?.feedback === true;
   // 版ごとに書き出し先を分ける。テスト版は製品と同じ所に置かない（そのまま配らないように。lim publish もテスト版を見て止める）
@@ -292,7 +293,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
   const version = process.env.LIMINALIA_VERSION ?? cfg.version ?? "1.0.0";
   // id・版・エディションの名前をつないだフォルダとファイルの名前が、書き出し先の外や隣の書き出しを指さないか（何かを消す前に確かめる）
   const unsafe = unsafeExportNames(exportPathNames({ targets: o.targets, id: cfg.id, variant: o.variant, feedback, fileSafeName, version, linuxExe }));
-  if (unsafe.length > 0) fail(`書き出す名前 ${unsafe.map((n) => JSON.stringify(n)).join("、")} はフォルダやファイルの名前に使えません（liminalia.json の id と version、エディションの名前に / と \\ と制御文字を書かず、. と .. にしません）`);
+  if (unsafe.length > 0) fail(`書き出す名前 ${unsafe.map((n) => JSON.stringify(n)).join("、")} はフォルダやファイルの名前に使えません（プロジェクト ID、バージョン、エディション名に / や \\ や制御文字を入れず、. や .. にしないでください）`);
   const useAsar = envFlag("LIMINALIA_ASAR", b.asar ?? true);
   const resizable = envFlag("LIMINALIA_RESIZE", b.resizable ?? true);
   // 配る形。Windows の zip は既定で作り、Mac の zip と dmg、ブラウザ版の zip は頼まれたときだけ（lim build --zip・--dmg か build.mac・build.browser）
@@ -306,7 +307,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
   const macZip = o.packaging?.macZip ?? envFlag("LIMINALIA_ZIP", b.mac?.zip ?? false);
   const macDmg = o.packaging?.macDmg ?? envFlag("LIMINALIA_DMG", b.mac?.dmg ?? false);
   const browserZip = o.packaging?.browserZip ?? envFlag("LIMINALIA_ZIP", b.browser?.zip ?? false);
-  if (o.targets.includes("mac") && macDmg && process.platform !== "darwin") fail("Mac 版の dmg は Mac でだけ作れます（hdiutil を使うため）。dmg を作らないなら build.mac.dmg を外してください");
+  if (o.targets.includes("mac") && macDmg && process.platform !== "darwin") fail("Mac 版の dmg は Mac でのみ作成できます。dmg を作らない場合は、書き出し設定で dmg の作成をオフにしてください");
   const forbid = [...(b.forbid ?? []), ...(variant?.forbid ?? [])];
   const steam = steamFor(b.steam, o.steam);
   if (steam && (o.targets.includes("mac") || o.targets.includes("windows") || o.targets.includes("linux"))) console.log(`  Steam: App ID ${steam.appId}`);
@@ -358,7 +359,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
     if (macSign) {
       const problem = checkMacSigning(macSign);
       if (problem) fail(problem);
-      console.log(`  Mac 版の署名: ${macSign.identity}${macSign.notary ? "（公証して staple する）" : "（公証の認証情報が無いため署名だけ。ダウンロードして開くと Gatekeeper に止められます）"}`);
+      console.log(`  Mac 版の署名: ${macSign.identity}${macSign.notary ? "（公証まで実施）" : "（公証の設定がないため署名のみ。ダウンロードして開くと警告が出る場合があります）"}`);
     }
   }
   let winSign: ReturnType<typeof windowsSigning> = null;
@@ -370,14 +371,14 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
     }
     if (winSign?.problem) {
       if (winSign.ifMissing === "skip") console.warn(`  警告: ${winSign.problem}。Windows 版は署名せずに書き出します`);
-      else fail(`${winSign.problem}（署名せずに書き出すなら build.windows.sign.ifMissing を "skip" にしてください）`);
-    } else if (winSign?.signer) console.log(`  Windows 版の署名: ${winSign.signer.kind === "command" ? `外部のコマンド（${winSign.signer.command[0]}）` : `${winSign.signer.kind}（${basename(winSign.signer.pfx)}）`}`);
+      else fail(`${winSign.problem}（署名せずに書き出す場合は、Windows の署名設定でスキップを許可してください）`);
+    } else if (winSign?.signer) console.log(`  Windows 版の署名: ${winSign.signer.kind === "command" ? `外部の署名ツール（${winSign.signer.command[0]}）` : `証明書（${basename(winSign.signer.pfx)}）`}`);
   }
   // Windows のインストーラー（build.windows.installer）。makensis が無ければ組み立てる前に止める
   const installerCfg = b.windows?.installer;
   const installer = o.targets.includes("windows") && installerCfg && envFlag("LIMINALIA_INSTALLER", true) ? (installerCfg === true ? {} : installerCfg) : null;
   const makensis = installer ? findMakensis() : null;
-  if (installer && !makensis) fail(`Windows のインストーラーを作る makensis（NSIS）が見つかりません。${makensisHowTo()}（インストーラーを作らずに書き出すなら、環境変数 LIMINALIA_INSTALLER=0 か、build.windows.installer を外してください）`);
+  if (installer && !makensis) fail(`Windows 用インストーラーの作成ツール（NSIS）が見つかりません。${makensisHowTo()}（インストーラーを作らない場合は、書き出し設定でインストーラーの作成をオフにしてください）`);
   // 包むコマンドの書き方も先に確かめる
   if (o.targets.includes("windows")) wrapCommand(b.windows?.wrap);
   /** その OS の Electron の Fuses（build.desktop.fuses。false なら null で、手を付けない）。 */
@@ -422,16 +423,16 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
     if (needed.length > 0) {
       const back = new Set(needed);
       removed = removed.filter((f) => !back.has(f.rel));
-      console.log(`  外すと検査で問題が出るので、次の ${needed.length} 件は外しません（${needed.slice(0, 5).join("、")}${needed.length > 5 ? ` ほか ${needed.length - 5} 件` : ""}）: ${problems[0]!.message}`);
+      console.log(`  外すとチェックで問題が出るため、次の ${needed.length} 件は残します（${needed.slice(0, 5).join("、")}${needed.length > 5 ? ` ほか ${needed.length - 5} 件` : ""}）: ${problems[0]!.message}`);
     }
     const gone = new Set(removed);
     selected.files = selected.files.filter((f) => !gone.has(f));
-    if (removed.length > 0) selected.skipped.set("build.onlyUsed", removed.length);
-    console.log(`  使っている素材だけを入れます: ${removed.length} 件（${formatBytes(removed.reduce((n, f) => n + bytes.get(f.rel)!, 0))}）を外しました（一覧は lim unused）`);
+    if (removed.length > 0) selected.skipped.set("未使用の素材", removed.length);
+    console.log(`  使っている素材だけを入れます: ${removed.length} 件（${formatBytes(removed.reduce((n, f) => n + bytes.get(f.rel)!, 0))}）を除外しました`);
     if (removed.length > 0) console.log(`  外した素材: ${removed.slice(0, 10).map((f) => f.rel).join("、")}${removed.length > 10 ? ` ほか ${removed.length - 10} 件` : ""}`);
     for (const k of kept) {
       const u = k.uses[0]!;
-      console.log(`  ${k.folder}/ は、素材の名前を式で組み立てる命令が ${k.uses.length} か所（最初は ${u.file}.lim:${u.line} ${u.source}）あるので、使っていない候補 ${k.files} 件も外しません`);
+      console.log(`  ${k.folder}/ は、素材の名前を式で組み立てるコマンドが ${k.uses.length} か所（最初は ${u.file}.lim:${u.line} ${u.source}）あるため、未使用候補 ${k.files} 件も残します`);
     }
     if (guessed.length > 0) {
       const g = guessed[0]!;
@@ -441,15 +442,16 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
   // 濁点などの合成だけが違う名前は、台本などが書いた形で写す
   const aligned = alignBuildAssetNames(ctx, selected.files);
   selected.files = aligned.files;
-  if (aligned.renamed.length > 0) console.log(`  濁点などの文字の合成が台本と違う名前の素材 ${aligned.renamed.length} 件を、台本に書いた形の名前で入れます（最初は ${aligned.renamed[0]!.rel}）`);
+  if (aligned.renamed.length > 0) console.log(`  濁点などの文字形式がシナリオと異なる素材 ${aligned.renamed.length} 件を、シナリオに書いた名前に揃えて入れます（最初は ${aligned.renamed[0]!.rel}）`);
   const assets = [...selected.files, ...placeholders];
   const out = o.outDir ?? project.paths.out;
   /** 素材を写すときの空きを確かめる。複製できないディスクで空きが足りなければ止め、写し方を返す。 */
   const ensureSpace = (pairs: readonly CopyPair[], toDir: string) => {
     const plan = planCopy(pairs, toDir);
     if (!plan.enough) {
-      const where = relative(project.root, toDir);
-      fail(`空きが足りません: 素材をコピーするのに ${formatBytes(plan.needed)} 要りますが、${where === "" || where.startsWith("..") ? toDir : where} のあるディスクの空きは ${formatBytes(plan.free)} です（このディスクへは素材を複製できないため、中身をコピーします）。空きを作ってから書き出し直してください`);
+      const rel = relative(project.root, toDir);
+      const where = rel === "" ? basename(toDir) : rel.startsWith("..") ? toDir : rel;
+      fail(`空き容量が足りません: 素材のコピーに ${formatBytes(plan.needed)} 必要ですが、保存先（${where}）のディスク空き容量は ${formatBytes(plan.free)} です。空き容量を確保してからもう一度書き出してください`);
     }
     return plan;
   };
@@ -487,13 +489,18 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
       installer: !!installer,
       macUniversal: o.targets.includes("mac") && arches.mac === "universal",
     });
-    const rel = relative(project.root, toOut.dir);
-    const where = rel === "" ? "." : rel.startsWith("..") ? toOut.dir : rel;
+    const rel = relative(project.root, out);
+    const where = rel === "" ? "" : rel.startsWith("..") ? out : rel;
     const outNeed = estimate.out + (sameDisk ? estimate.work : 0) + SPACE_RESERVE;
-    if (sameDisk) console.log(`  空きの見込み: 約 ${formatBytes(outNeed)}（${where} のあるディスクの空き ${formatBytes(toOut.free)}）`);
-    else console.log(`  空きの見込み: 書き出し先に約 ${formatBytes(outNeed)}（空き ${formatBytes(toOut.free)}）、一時フォルダに約 ${formatBytes(estimate.work + SPACE_RESERVE)}（空き ${formatBytes(toWork.free)}）`);
-    if (outNeed > toOut.free) fail(`空きが足りません: 書き出しに約 ${formatBytes(outNeed)} 要りますが、${where} のあるディスクの空きは ${formatBytes(toOut.free)} です（Electron の本体、asar、暗号化、配る形の zip や dmg の分を含めた見込み）。空きを作ってから書き出し直してください`);
-    if (!sameDisk && estimate.work + SPACE_RESERVE > toWork.free) fail(`空きが足りません: 書き出しの作業に約 ${formatBytes(estimate.work + SPACE_RESERVE)} 要りますが、一時フォルダ（${toWork.dir}）のあるディスクの空きは ${formatBytes(toWork.free)} です（Electron の本体、asar、暗号化、配る形の zip や dmg の分を含めた見込み）。空きを作ってから書き出し直してください`);
+    if (sameDisk) {
+      if (where) console.log(`  空きの見込み: 約 ${formatBytes(outNeed)}（書き出し先（${where}）のディスク空き容量 ${formatBytes(toOut.free)}）`);
+      else console.log(`  空きの見込み: 約 ${formatBytes(outNeed)}（書き出し先のディスク空き容量 ${formatBytes(toOut.free)}）`);
+    } else console.log(`  空きの見込み: 書き出し先に約 ${formatBytes(outNeed)}（空き ${formatBytes(toOut.free)}）、一時フォルダに約 ${formatBytes(estimate.work + SPACE_RESERVE)}（空き ${formatBytes(toWork.free)}）`);
+    if (outNeed > toOut.free) {
+      if (where) fail(`空き容量が足りません: 書き出しに約 ${formatBytes(outNeed)} 必要ですが、書き出し先（${where}）のディスク空き容量は ${formatBytes(toOut.free)} です（アプリ本体、暗号化、配布用ファイルの分を含めた見込み）。空き容量を確保してからもう一度書き出してください`);
+      fail(`空き容量が足りません: 書き出しに約 ${formatBytes(outNeed)} 必要ですが、書き出し先のディスク空き容量は ${formatBytes(toOut.free)} です（アプリ本体、暗号化、配布用ファイルの分を含めた見込み）。空き容量を確保してからもう一度書き出してください`);
+    }
+    if (!sameDisk && estimate.work + SPACE_RESERVE > toWork.free) fail(`空き容量が足りません: 書き出しの作業に約 ${formatBytes(estimate.work + SPACE_RESERVE)} 必要ですが、一時フォルダ（${toWork.dir}）のディスク空き容量は ${formatBytes(toWork.free)} です（アプリ本体、暗号化、配布用ファイルの分を含めた見込み）。空き容量を確保してからもう一度書き出してください`);
   }
 
   // ---- 3. 中身を組み立てる ----
@@ -515,7 +522,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
   };
 
   try {
-    step("エンジンとプラグインをビルド（Vite）");
+    step("エンジンとプラグインをビルド");
     process.env.LIMINALIA_PROJECT = project.root;
     // 版（vite.config.ts の projectModule がプレイヤーに渡す）
     if (o.variant) process.env.LIMINALIA_VARIANT = o.variant;
@@ -524,7 +531,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
     if (feedback) {
       process.env.LIMINALIA_FEEDBACK = "1";
       if (b.feedback?.url) console.log(`  テスト版: フィードバック機能を入れます（送り先 ${b.feedback.url}）`);
-      else console.log("  テスト版: フィードバック機能を入れます（遊ぶ人がファイルに保存して渡す）");
+      else console.log("  テスト版: フィードバック機能を入れます（プレイヤーがファイルに保存して渡す）");
     } else delete process.env.LIMINALIA_FEEDBACK;
     // 遊ばれ方の統計（build.analytics）を送る部品は、送り先を書いた作品の書き出しにだけ入れる（vite.config.ts の define）
     if (b.analytics?.url) process.env.LIMINALIA_ANALYTICS = "1";
@@ -545,20 +552,24 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
       // 標準の命令の描画は、作品が使う部品だけを始めに読む（部品ごとに別の束。ほかは一つの束 core。engine-chunks.ts）
       plugins: [devToolsGuard(), stripCommandDocs(), squeezeScreenTemplates(), engineChunks()],
       // 書き出したゲームの印。遊ぶ側の台本の検査と、制作画面の部品の見本を束から外す（runtime.ts と web の main.ts）
-      define: { __LIMINALIA_EXPORT__: "true" },
+      define: {
+        __LIMINALIA_EXPORT__: "true",
+        __LIMINALIA_EXTERNAL_COMMANDS__: JSON.stringify(project.plugins.some((dir) => resolve(dir) !== resolve(STD_PLUGIN))),
+        __LIMINALIA_SAVE_MIGRATIONS__: JSON.stringify(project.config.saves?.migrations !== undefined),
+      },
     });
     // 束の大きさ（エンジンの束が大きくなっていないかは、リポジトリのテストが目安と比べる。engine-bundle.test.ts）。
     // 標準の命令の描画は、作品が使う部品だけを遊び始める前に読み、ほかは使うときに読む（vite.config.ts の projectModule）
     const engine = engineBundle(webDir, stdWebFeatures(project));
-    if (engine) console.log(`  エンジンとプラグイン: ${formatBytes(engine.bytes)}（gzip で ${formatBytes(engine.gzip)}）。遊び始める前に読むのは ${formatBytes(engine.initial.bytes)}（gzip で ${formatBytes(engine.initial.gzip)}）`);
+    if (engine) console.log(`  エンジンとプラグイン: ${formatBytes(engine.bytes)}（圧縮後 ${formatBytes(engine.gzip)}）。起動時の読み込みは ${formatBytes(engine.initial.bytes)}（圧縮後 ${formatBytes(engine.initial.gzip)}）`);
     const devPages = DEV_PAGES.filter((page) => existsSync(join(webDir, page)));
     if (devPages.length > 0) fail(`書き出すエンジンに開発用のページが含まれています: ${devPages.join("、")}`);
     if (sourcemap === "separate") {
-      const maps = childPath(join(out, SOURCEMAPS), `${browserBuildName(cfg.id, o.variant, feedback)}-${builtAt.replace(/[:.]/g, "-")}`) ?? fail(`ソースマップの控えの置き場が ${join(out, SOURCEMAPS)} の直下になりません`);
+      const maps = childPath(join(out, SOURCEMAPS), `${browserBuildName(cfg.id, o.variant, feedback)}-${builtAt.replace(/[:.]/g, "-")}`) ?? fail(`ソースマップの保存先が ${join(out, SOURCEMAPS)} の直下になりません`);
       const moved = moveSourceMaps(webDir, maps);
       mapsDir = maps;
-      console.log(`  ソースマップ: ${relative(project.root, maps) || maps}（${moved} 件。配るファイルには入れない）`);
-    } else if (sourcemap === "include") console.log("  ソースマップを書き出しに入れます（build.sourcemap）");
+      console.log(`  ソースマップ: ${relative(project.root, maps) || maps}（${moved} 件。配布用ファイルには含めません）`);
+    } else if (sourcemap === "include") console.log("  ソースマップを書き出しに含めます");
 
     step("シナリオとデータをコピー");
     // サブフォルダの台本（part1/chapter2）も同じ形で置く（遊ぶ側は project/scenario/<名前>.lim を読む）
@@ -614,7 +625,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
     step("素材をコピー");
     console.log(`  ${assets.length} 件（${formatBytes(assets.reduce((n, f) => n + statSync(f.file).size, 0))}）。除外したもの: ${[...selected.skipped].map(([k, v]) => `${k} ${v}`).join("、") || "なし"}`);
     if (b.subsetFonts?.files.length) {
-      step("フォントのサブセット化（build.subsetFonts）");
+      step("フォントのサブセット化");
       // 縮める書体だけを作業のフォルダへ写して縮め、素材の一覧の元をそれに替える（元の素材は書き換えない）
       const fonts = join(work, "fonts");
       const byRel = new Map(assets.map((f) => [f.rel, f]));
@@ -648,7 +659,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
     // 書き出しの記録（作品の版と、使ったエンジンの版。書き出し先の build-history.jsonl に一行ずつ足す）。lim patch の比べるための書き出しは残さない
     if (!o.forPatch) {
       const history = recordBuild(out, { id: cfg.id, version, engine: engineVersion(), targets: o.targets, ...(o.variant ? { variant: o.variant } : {}), ...(feedback ? { feedback: true } : {}), outputs: results });
-      console.log(`作品のバージョン ${version}、エンジンのバージョン ${engineVersion()}（${relative(project.root, history)} に記録）`);
+      console.log(`プロジェクトのバージョン ${version}、エンジンのバージョン ${engineVersion()}（${relative(project.root, history)} に記録）`);
     }
     // 日時付きの古い書き出しを片付ける（LIMINALIA_KEEP か build.keep、無ければ 3 件。0 なら片付けない。今回書き出した先だけ）
     let keep: number | null = null;
@@ -660,7 +671,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
     if (keep !== null) {
       const targets = o.targets.filter((t): t is StampedTarget => (STAMPED_TARGETS as readonly string[]).includes(t));
       const removed = pruneBuilds(out, keep, { targets, protect: results.filter((r) => r.startsWith(out + sep)).map((r) => stampedRoot(out, r)) });
-      if (removed.length > 0) console.log(`\n古い書き出しを ${removed.length} 件片付けました（${formatBytes(removed.reduce((n, x) => n + x.bytes, 0))}。build.keep: ${keep}）`);
+      if (removed.length > 0) console.log(`\n古い書き出しを ${removed.length} 件整理しました（${formatBytes(removed.reduce((n, x) => n + x.bytes, 0))}、最新 ${keep} 件を保持）`);
     }
     // ソースマップの控え（build.sourcemap: "separate"）も書き出しのたびに溜まるので、名前ごとに build.keepSourcemaps（無ければ build.keep）件を残す
     let mapsKeep: number | null = null;
@@ -671,14 +682,14 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
     }
     if (mapsKeep !== null && !o.forPatch) {
       const removed = pruneSourceMaps(out, mapsKeep, { protect: mapsDir ? [mapsDir] : [] });
-      if (removed.length > 0) console.log(`古いソースマップの控えを ${removed.length} 件片付けました（${formatBytes(removed.reduce((n, x) => n + x.bytes, 0))}。build.keepSourcemaps: ${mapsKeep}）`);
+      if (removed.length > 0) console.log(`古いソースマップを ${removed.length} 件整理しました（${formatBytes(removed.reduce((n, x) => n + x.bytes, 0))}、最新 ${mapsKeep} 件を保持）`);
     }
 
     // ---- ブラウザ ----
     async function buildBrowser(): Promise<string[]> {
       step("ブラウザ版");
       // 前の書き出しを消して置き直すので、消すのは <書き出し先>/browser の直下だけ（入口の検査だけに頼らない）
-      const dest = browserBuildDir(out, cfg.id, o.variant, feedback) ?? fail(`ブラウザ版の書き出し先が ${join(out, "browser")} の直下になりません（liminalia.json の id とエディションの名前に / と \\ を書かず、. と .. にしません）`);
+      const dest = browserBuildDir(out, cfg.id, o.variant, feedback) ?? fail(`ブラウザ版の書き出し先が ${join(out, "browser")} の直下になりません（プロジェクト ID とエディション名に / や \\ を入れず、. や .. にしないでください）`);
       rmSync(dest, { recursive: true, force: true });
       cpSync(webDir, dest, { recursive: true });
       // 素材は元の場所（縮めるなら縮めたもの）から書き出し先へ直接写す
@@ -687,20 +698,20 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
       if (small) writeAssetLists(join(dest, "project"), small);
       if (browserEncrypt) {
         // 素材と作品の中身を暗号にし、戻す Service Worker を置いて、index.html はそれを入れてからエンジンを読む
-        step("素材とシナリオを暗号化（build.browser.encrypt）");
+        step("素材とシナリオを暗号化");
         const key = encryptionKey(project.root, "browser");
         encryptProjectFiles(dest, key);
         encryptFolder(join(dest, "assets"), key);
         writeFileSync(join(dest, SERVICE_WORKER), serviceWorkerSource(key, browserOffline ? offlineCache(dest, browserOffline) : null));
         writeFileSync(join(dest, "index.html"), injectServiceWorkerLoader(readFileSync(join(dest, "index.html"), "utf8")));
-        console.log("  https のページで遊べます（Service Worker で戻すため。file:// では開けません）");
+        console.log("  Web サーバー（https）に公開して遊べます（パソコン内のファイルを直接開くことはできません）");
       } else if (browserOffline) {
         // 一度開いたら、オフラインでも遊べるように控える（Service Worker。入れられない場所でもそのまま遊べる）
         const offline = offlineCache(dest, browserOffline);
         writeFileSync(join(dest, SERVICE_WORKER), serviceWorkerSource(null, offline));
         writeFileSync(join(dest, "index.html"), injectServiceWorkerRegister(readFileSync(join(dest, "index.html"), "utf8")));
-        if (browserOffline === "all") console.log(`  オフラインで遊べるように、はじめて開いたときに素材も含めて ${offline.precache.length} 個を控え、書体は使ったときに控えます（build.browser.offline）`);
-        else console.log(`  オフラインで遊べるように、はじめて開いたときに ${offline.precache.length} 個を控え、素材と書体は使ったときに控えます（build.browser.offline）`);
+        if (browserOffline === "all") console.log(`  オフライン再生用: 初回読み込み時に素材を含む ${offline.precache.length} 件をキャッシュし、フォントは使用時にキャッシュします`);
+        else console.log(`  オフライン再生用: 初回読み込み時に ${offline.precache.length} 件をキャッシュし、素材とフォントは使用時にキャッシュします`);
       }
       addCsp(join(dest, "index.html"));
       console.log(`  ${relative(project.root, dest)}（${sizeOf(dest)}）`);
@@ -757,7 +768,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
       copyAssets(assets, join(dir, "assets"));
       const mobile = b.mobile;
       if (mobile && (mobile.audio || mobile.images)) {
-        step("スマホ版の素材を圧縮（build.mobile）");
+        step("スマホ版の素材を圧縮");
         const r = await compressFolder(join(dir, "assets"), mobile, join(project.root, ".liminalia", "build-cache", "mobile"));
         writeAssetLists(join(dir, "project"), r);
       }
@@ -767,7 +778,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
     /** 縮めるのに要る道具を確かめて assets を縮め、結果を出す（スマホ版・ブラウザ版・デスクトップ版で同じ）。 */
     async function compressFolder(assets: string, settings: MobileCompression, cache: string): Promise<CompressResult> {
       const missing = await missingTools(settings);
-      if (missing.length > 0) fail(`素材の圧縮には ${missing.join("、")} が必要です（brew install ffmpeg webp など）`);
+      if (missing.length > 0) fail(`素材の圧縮に必要なツール（${missing.join("、")}）が見つかりません。インストールしてからもう一度お試しください`);
       const r = await compressAssets(assets, settings, cache);
       const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
       if (settings.audio) console.log(`  音声: ${r.audio.files} 件 ${mb(r.audio.before)} → ${mb(r.audio.after)}`);
@@ -804,8 +815,8 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
       let made = compressed.get(key);
       if (!made) {
         made = (async () => {
-          if (kind === "browser") step("ブラウザ版の素材を圧縮（build.browser.compress）");
-          else step("デスクトップ版の素材を圧縮（build.desktop.compress）");
+          if (kind === "browser") step("ブラウザ版の素材を圧縮");
+          else step("デスクトップ版の素材を圧縮");
           const dir = join(work, `assets-compressed-${compressed.size}`);
           copyAssets(assets, dir);
           return { ...(await compressFolder(dir, settings, join(project.root, ".liminalia", "build-cache", "compress"))), dir };
@@ -827,7 +838,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
      */
     function mobileAppId(os: "android" | "ios"): string {
       const raw = process.env.LIMINALIA_BUNDLE_ID ?? b.bundleId ?? `liminalia.game.${cfg.id}`;
-      if (!b.bundleId && !process.env.LIMINALIA_BUNDLE_ID) console.log(`  警告: build.bundleId がないため ${raw} を使います`);
+      if (!b.bundleId && !process.env.LIMINALIA_BUNDLE_ID) console.log(`  警告: バンドル ID が未設定のため、既定の ${raw} を使います`);
       if (os === "ios") return raw.replace(/[^A-Za-z0-9.-]/g, "-");
       return raw
         .split(".")
@@ -842,10 +853,10 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
     }
 
     /** 横長の作品か（スマホ版の向き）と、アイコン（PNG）とその地の色。build.icon のファイルが無ければ知らせる。 */
-    function mobileLook(): { landscape: boolean; icon: string | null; iconBackground?: string } {
+    function mobileLook(): { landscape: boolean; portraitReader: boolean; icon: string | null; iconBackground?: string } {
       const icon = b.icon ? resolve(project.root, b.icon) : null;
       if (b.icon && !existsSync(icon!)) console.warn(`  警告: アイコン ${b.icon} が見つかりません`);
-      return { landscape: project.screen.width >= project.screen.height, icon: pngIcon(icon, work), ...(b.iconBackground ? { iconBackground: b.iconBackground } : {}) };
+      return { landscape: project.screen.width >= project.screen.height, portraitReader: cfg.ui?.screen?.portraitReader === true, icon: pngIcon(icon, work), ...(b.iconBackground ? { iconBackground: b.iconBackground } : {}) };
     }
 
     async function buildAndroidApp(): Promise<string[]> {
@@ -853,7 +864,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
       const aab = o.aab ?? envFlag("LIMINALIA_AAB", b.androidAab ?? false);
       // targetSdk は作品の設定（既定は Google Play の下限）。その版の SDK Platform が無ければ、Web 版を作る前に止める
       const targetSdk = b.android?.targetSdk ?? PLAY_TARGET_SDK;
-      if (aab && targetSdk < PLAY_TARGET_SDK) fail(`Google Play に上げる App Bundle は targetSdk ${PLAY_TARGET_SDK} 以上が要ります（build.android.targetSdk が ${targetSdk}）`);
+      if (aab && targetSdk < PLAY_TARGET_SDK) fail(`Google Play に提出する App Bundle は対象 Android バージョン（API ${PLAY_TARGET_SDK}）以上が必要です（現在の設定: ${targetSdk}）`);
       try {
         compilePlatform(findAndroidTools().sdk, targetSdk);
       } catch (e) {
@@ -866,15 +877,15 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
         }
         const newest = Math.max(0, ...installed);
         // 手元の端末で試すだけなら、入っている版を targetSdk に書けば書き出せる（Google Play には上げられない）
-        if (newest > 0 && !aab) fail(`${message}。手元の端末で試すだけなら、liminalia.json の build.android.targetSdk に ${newest} を書けば書き出せます（Google Play には上げられません）`);
+        if (newest > 0 && !aab) fail(`${message}。手元の端末で試すだけなら、Android 設定の対象 SDK バージョンを ${newest} にすると書き出せます（Google Play には提出できません）`);
         fail(message);
       }
-      if (targetSdk < PLAY_TARGET_SDK) console.warn(`  警告: targetSdk ${targetSdk}（build.android.targetSdk）の APK は Google Play に上げられません（今は ${PLAY_TARGET_SDK} 以上）`);
+      if (targetSdk < PLAY_TARGET_SDK) console.warn(`  警告: 対象 SDK バージョン ${targetSdk} の APK は Google Play に提出できません（現在は API ${PLAY_TARGET_SDK} 以上が必要）`);
       // アイコンが無ければ知らせ、Google Play に上げる App Bundle は止める
       const look = mobileLook();
       if (!look.icon) {
-        if (aab) fail("Google Play に上げる App Bundle にはアイコンが要ります。liminalia.json の build.icon に正方形の PNG（1024×1024 など）を書いてください");
-        console.warn("  警告: アイコン（build.icon）が無いため、Android 版は Android の既定のアイコンで書き出します");
+        if (aab) fail("Google Play に提出する App Bundle にはアイコンが必要です。プロジェクト設定の「アイコン」に正方形の PNG 画像（1024×1024 など）を指定してください");
+        console.warn("  警告: アイコンが未設定のため、Android 版は既定のアイコンで書き出します");
       }
       const web = await mobileWeb();
       step("Android 版");
@@ -884,14 +895,14 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
       // アプリ内課金（Google Play Billing）。商品とライブラリの両方があるときだけ入れる
       const productIds = mobileProductIds(b.store?.products, "android");
       const libraries = (b.store?.android?.libraries ?? []).map((l) => resolve(project.root, l));
-      if (productIds.length > 0 && libraries.length === 0) console.warn("  警告: build.store.android.libraries（Play Billing Library の AAR）が無いため、Android 版はアプリ内課金なしで書き出します");
-      for (const l of libraries) if (!existsSync(l)) fail(`Play Billing Library のファイル ${l} がありません（build.store.android.libraries）`);
+      if (productIds.length > 0 && libraries.length === 0) console.warn("  警告: Android 用の課金ライブラリが未設定のため、Android 版はアプリ内課金なしで書き出します");
+      for (const l of libraries) if (!existsSync(l)) fail(`Android 用の課金ライブラリファイル ${l} が見つかりません`);
       // 実績（Google Play Games Services v2）。build.playGames があるときだけ入れる
       const playGames = b.playGames;
       const gamesProblems = playGamesProblems(playGames);
       if (gamesProblems.length > 0) fail(gamesProblems.join("\n"));
       const gamesLibraries = (playGames?.libraries ?? []).map((l) => resolve(project.root, l));
-      for (const l of gamesLibraries) if (!existsSync(l)) fail(`Google Play Games のライブラリのファイル ${l} がありません（build.playGames.libraries）`);
+      for (const l of gamesLibraries) if (!existsSync(l)) fail(`Google Play Games のライブラリファイル ${l} が見つかりません`);
       if (playGames) console.log(`  実績（Google Play Games）: ${Object.keys(playGames.achievements).join("、") || "（対応なし）"}`);
       // App Bundle の bundletool は組み立てる前に探す
       let bundletool: string[] | null = null;
@@ -926,9 +937,9 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
         const err = e as { stderr?: Buffer; message: string };
         fail(`Android 版をビルドできませんでした: ${(err.stderr?.toString().trim() || err.message).split("\n").slice(0, 20).join("\n")}`);
       }
-      if (bundletool && signing) console.log(`  ${relative(project.root, aabPath)}（${sizeOf(aabPath)}。Google Play に上げる App Bundle）`);
-      else if (bundletool) console.log(`  ${relative(project.root, aabPath)}（${sizeOf(aabPath)}。開発用の鍵で署名したので Google Play には上げられません。build.android にアップロード鍵を指定してください）`);
-      console.log(`  ${relative(project.root, dest)}（${sizeOf(dest)}${signing ? "" : "。開発用の鍵で署名しました。ストアで公開するときは build.android に署名の鍵を指定してください"}）`);
+      if (bundletool && signing) console.log(`  ${relative(project.root, aabPath)}（${sizeOf(aabPath)}。Google Play に提出する App Bundle）`);
+      else if (bundletool) console.log(`  ${relative(project.root, aabPath)}（${sizeOf(aabPath)}。開発用の鍵で署名したため Google Play には提出できません。公開時は Android の署名設定でアップロード鍵を指定してください）`);
+      console.log(`  ${relative(project.root, dest)}（${sizeOf(dest)}${signing ? "" : "。開発用の鍵で署名しました。ストアで公開するときは Android の署名設定で鍵を指定してください"}）`);
       return bundletool ? [dest, aabPath] : [dest];
     }
 
@@ -936,14 +947,14 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
       // アイコンが無ければ知らせ、App Store に出す Archive は止める
       const look = mobileLook();
       if (!look.icon) {
-        if (o.iosArchive?.method === "app-store") fail("App Store に出す iOS 版にはアイコンが要ります。liminalia.json の build.icon に正方形の PNG（1024×1024）を書いてください");
-        console.warn("  警告: アイコン（build.icon）が無いため、iOS 版はアイコンなしで書き出します（App Store には上げられません）");
+        if (o.iosArchive?.method === "app-store") fail("App Store に提出する iOS 版にはアイコンが必要です。プロジェクト設定の「アイコン」に正方形の PNG 画像（1024×1024）を指定してください");
+        console.warn("  警告: アイコンが未設定のため、iOS 版はアイコンなしで書き出します（App Store には提出できません）");
       }
       const web = await mobileWeb();
       step("iOS 版");
       const dest = join(out, "ios", `${fileSafeName}_${stamp()}`);
       const iosProducts = mobileProductIds(b.store?.products, "ios");
-      if (iosProducts.length > 0) console.log(`  アプリ内課金（StoreKit 2）: ${iosProducts.join("、")}`);
+      if (iosProducts.length > 0) console.log(`  アプリ内課金: ${iosProducts.join("、")}`);
       // 実績（Game Center）。build.gameCenter があるときだけ入れる
       if (b.gameCenter) console.log("  実績（Game Center）");
       // ストアへの申告（docs/distribution.md）。集める情報と、プライバシーマニフェスト（build.ios.privacyManifest で自分のものに替えられる）
@@ -952,7 +963,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
         const own = b.ios?.privacyManifest;
         if (!own) return privacyManifest(collected);
         const file = resolve(project.root, own);
-        if (!existsSync(file)) fail(`build.ios.privacyManifest の ${own} がありません`);
+        if (!existsSync(file)) fail(`iOS のプライバシーマニフェストファイル ${own} が見つかりません`);
         console.log(`  プライバシーマニフェスト: ${own}`);
         return readFileSync(file, "utf8");
       };
@@ -973,7 +984,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
         privacy: iosPrivacy(),
       });
       if (o.iosArchive) console.log(`  ${relative(project.root, xcodeproj)}`);
-      else console.log(`  ${relative(project.root, xcodeproj)}（App Store へは lim build ios --archive か、Xcode で開いて Product → Archive）`);
+      else console.log(`  ${relative(project.root, xcodeproj)}（App Store に提出する場合は Xcode で開いて Product → Archive を実行してください）`);
       if (o.iosArchive) return [xcodeproj, ...archiveAndExport(xcodeproj, dest, o.iosArchive)];
       if (o.device !== undefined) {
         if (process.platform !== "darwin") fail("実機へのインストールは Mac でのみできます");
@@ -1009,10 +1020,10 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
 
     /** Archive を作り、ExportOptions.plist で書き出す（か App Store Connect へ上げる）。作ったものを返す。 */
     function archiveAndExport(xcodeproj: string, dest: string, a: NonNullable<BuildOptions["iosArchive"]>): string[] {
-      if (process.platform !== "darwin") fail("iOS 版の Archive は Mac でだけ作れます（Xcode が要るため）");
+      if (process.platform !== "darwin") fail("iOS 版の Archive は Mac でのみ作成できます（Xcode が必要です）");
       const key = appStoreConnectKey();
-      if (a.upload && !key) fail("App Store Connect へ上げるには API キーが要ります（環境変数 LIMINALIA_ASC_KEY（.p8 のパス）、LIMINALIA_ASC_KEY_ID、LIMINALIA_ASC_ISSUER）");
-      if (a.upload && a.method !== "app-store") fail("App Store Connect へ上げられるのは --export app-store だけです");
+      if (a.upload && !key) fail("App Store Connect へアップロードするには API キーの設定が必要です（API キーのファイル、キー ID、発行者 ID を設定してください）");
+      if (a.upload && a.method !== "app-store") fail("App Store Connect へアップロードできるのは App Store 向けの書き出しのみです");
       let team = "";
       try {
         team = iosTeam(b.ios?.team);
@@ -1029,17 +1040,17 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
         const ipa = exportIos(archive, exportDir, exportOptionsPlist({ method: a.method, team, upload: a.upload, xcode: xcodeVersion() }), a.upload ? key : null);
         if (ipa) {
           console.log(`  ${relative(project.root, ipa)}（${sizeOf(ipa)}）`);
-          if (a.method === "app-store") console.log("  App Store Connect へは、Transporter で上げるか、API キーを付けて lim build ios --archive --upload で上げます");
+          if (a.method === "app-store") console.log("  App Store Connect へは Transporter アプリからアップロードできます");
           return [archive, ipa];
         }
-        console.log("  App Store Connect へ上げました（処理が済むと TestFlight に出ます）");
+        console.log("  App Store Connect へアップロードしました（処理が完了すると TestFlight に表示されます）");
         return [archive];
       } catch (e) {
         const err = e as { stderr?: Buffer; stdout?: Buffer; message: string };
         const lines = `${err.stdout?.toString() ?? ""}\n${err.stderr?.toString() ?? ""}`.split("\n").filter((l) => /error|requires|provisioning|certificate/i.test(l)).slice(0, 20).join("\n");
         // App Store 向けの署名は、Apple Developer Program（有料）に登録したチームでないと作れない
-        if (a.method === "app-store" && /does not have permission|No profiles/i.test(lines)) return fail(`iOS 版を App Store 向けに書き出せませんでした。Apple Developer Program に登録したチームで、Xcode の Settings → Accounts にそのアカウントを入れてください（build.ios.team か LIMINALIA_IOS_TEAM でチームを選べます）\n${lines}`);
-        return fail(`iOS 版を Archive・書き出しできませんでした\n${lines || err.message}`);
+        if (a.method === "app-store" && /does not have permission|No profiles/i.test(lines)) return fail(`iOS 版を App Store 向けに書き出せませんでした。Apple Developer Program に登録したチームで、Xcode の Settings → Accounts にアカウントを追加してください（iOS の設定で開発チームを指定できます）\n${lines}`);
+        return fail(`iOS 版の Archive と書き出しに失敗しました\n${lines || err.message}`);
       }
     }
 
@@ -1063,7 +1074,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
       let storeModule: string | null = null;
       if (!steam && b.store?.desktop?.module) {
         const file = resolve(project.root, b.store.desktop.module);
-        if (!existsSync(file)) fail(`ストア連携モジュールのファイル ${b.store.desktop.module} がありません（build.store.desktop.module）`);
+        if (!existsSync(file)) fail(`デスクトップ版ストア連携モジュールのファイル ${b.store.desktop.module} が見つかりません`);
         cpSync(dirname(file), join(appDir, "store"), { recursive: true });
         storeModule = `store/${basename(file)}`;
         console.log(`  ストア連携モジュールを追加: ${relative(project.root, file)}`);
@@ -1096,7 +1107,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
         // ライブラリは書き出す OS の分だけ
         const dist = platform === "darwin" ? "dist/osx" : platform === "linux" ? "dist/linux64" : "dist/win64";
         for (const f of ["index.js", "package.json", "LICENSE", dist]) cpSync(join(steamworks, f), join(appDir, "node_modules", "steamworks.js", f), { recursive: true });
-        console.log("  Steam のライブラリ（steamworks.js）を追加");
+        console.log("  Steam 連携機能を追加");
       }
       writeFileSync(
         join(appDir, "package.json"),
@@ -1125,7 +1136,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
     function encryptedAssets(plain: string): string {
       const dir = join(work, `assets-encrypted-${basename(plain)}`);
       if (existsSync(dir)) return dir;
-      step("素材を暗号化（build.encrypt）");
+      step("素材を暗号化");
       for (const f of walk(plain)) {
         const to = join(dir, relative(plain, f));
         mkdirSync(dirname(to), { recursive: true });
@@ -1142,19 +1153,19 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
     async function lockFuses(platform: "darwin" | "win32" | "linux", electron: string, resources: string): Promise<void> {
       const fuses = fusesFor(platform);
       if (!fuses) {
-        console.log("  Fuses は既定のまま（build.desktop.fuses が false）");
+        console.log("  アプリの保護設定は既定のまま書き出します");
         return;
       }
       const assetsAsar = join(resources, "assets.asar");
       if (fuses.EnableEmbeddedAsarIntegrityValidation && existsSync(assetsAsar)) {
         const problem = platform === "darwin" ? addMacAsarIntegrity(electron, [assetsAsar]) : addWindowsAsarIntegrity(electron, dirname(electron), [assetsAsar]);
         if (problem) {
-          console.warn(`  警告: ${problem}。asar の完全性は確かめずに書き出します`);
+          console.warn(`  警告: ${problem}。ファイルの改ざん検証を無効にして書き出します`);
           fuses.EnableEmbeddedAsarIntegrityValidation = false;
         }
       }
       await applyFuses(electron, fuses);
-      console.log(`  Fuses: ${GAME_FUSE_NAMES.map((n) => `${n} ${fuses[n] ? "on" : "off"}`).join(", ")}`);
+      console.log("  アプリの保護設定を適用");
     }
 
     /**
@@ -1167,7 +1178,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
       const languages = [...(cfg.languages ?? ["ja"]), ...(extra ?? [])];
       const dirs = platform === "darwin" ? [join(root, "Contents/Resources"), join(root, "Contents/Frameworks/Electron Framework.framework/Versions/A/Resources")] : [join(root, "locales")];
       const removed = removeElectronLocales(dirs, languages);
-      if (removed > 0) console.log(`  Electron の言語のファイルを、作品の言語と英語の分だけにしました（${removed} 個を除く。build.desktop.locales）`);
+      if (removed > 0) console.log(`  不要な言語ファイルを除外しました（${removed} 件）`);
     }
 
     async function buildMac(): Promise<string[]> {
@@ -1177,7 +1188,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
       const dest = join(out, "mac", `${fileSafeName}_${stamp()}`);
       mkdirSync(dest, { recursive: true });
       const bundleId = process.env.LIMINALIA_BUNDLE_ID ?? b.bundleId ?? `liminalia.game.${cfg.id.replace(/[^A-Za-z0-9.-]/g, "-")}`;
-      if (!b.bundleId && !process.env.LIMINALIA_BUNDLE_ID) console.log(`  警告: build.bundleId がないため ${bundleId} を使います`);
+      if (!b.bundleId && !process.env.LIMINALIA_BUNDLE_ID) console.log(`  警告: バンドル ID が未設定のため、既定の ${bundleId} を使います`);
       const [appParent] = await packager({
         dir: await stageElectronApp("darwin"),
         out: join(work, "mac"),
@@ -1209,7 +1220,7 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
       await lockFuses("darwin", appPath, join(appPath, "Contents/Resources"));
       if (macSign) {
         // 配布用の署名（build.mac.signIdentity）。内側から順に hardened runtime と entitlements を付ける
-        console.log(`  署名（${macSign.identity}、hardened runtime）`);
+        console.log(`  署名（${macSign.identity}）`);
         await signMacApp(appPath, macSign, join(work, "mac-sign"), { thirdPartyLibraries: !!steam || !!b.store?.desktop?.module }).catch((e: unknown) => fail(`Mac 版に署名できませんでした\n${signError(e)}`));
       } else {
         // 最低限の署名（Apple Silicon で起動するのに必要）。配布用の Developer ID 署名・公証ではない
@@ -1295,8 +1306,8 @@ async function build(dir: string, o: BuildOptions): Promise<void> {
         made.push(zipPath);
       }
       if (installer && makensis) {
-        console.log("  インストーラーを作成（NSIS）");
-        const setup = childPath(dest, `${fileSafeName}_${version}_Setup.exe`) ?? fail(`インストーラーの置き場が ${dest} の直下になりません（liminalia.json の version に / と \\ を書きません）`);
+        console.log("  インストーラーを作成");
+        const setup = childPath(dest, `${fileSafeName}_${version}_Setup.exe`) ?? fail(`インストーラーの保存先が ${dest} の直下になりません（バージョンに / や \\ を入れないでください）`);
         try {
           buildInstaller(
             makensis,
@@ -1418,10 +1429,10 @@ export function storeBuildNumber(version: string, given: string | number | undef
   if (given !== undefined && String(given).trim() !== "") {
     const n = Number(given);
     if (Number.isInteger(n) && n > 0 && n <= 2100000000) return n;
-    return { problem: `ストアのビルド番号（LIMINALIA_BUILD_NUMBER か build.buildNumber）は 1 から 2100000000 の整数で書きます: ${given}` };
+    return { problem: `ストアのビルド番号は 1 から 2100000000 の整数で指定してください: ${given}` };
   }
   const [major = 1, minor = 0, patch = 0] = version.split(".").map((x) => Number.parseInt(x, 10) || 0);
-  if (minor >= 100 || patch >= 100 || major >= 210000) return { problem: `version ${version} からはストアのビルド番号を作れません（二つ目と三つ目が 100 以上だと、ほかのバージョンと同じ番号になります。1.0.100 と 1.1.0 がどちらも 10100）。build.buildNumber か環境変数 LIMINALIA_BUILD_NUMBER に、前に上げたものより大きい番号を書いてください` };
+  if (minor >= 100 || patch >= 100 || major >= 210000) return { problem: `バージョン ${version} からはストアのビルド番号を自動生成できません（2 番目または 3 番目の数字が 100 以上だと他のバージョンと重複するためです）。プロジェクト設定の「ビルド番号」に、前回の提出より大きい整数を指定してください` };
   return Math.max(1, major * 10000 + minor * 100 + patch);
 }
 
@@ -1430,9 +1441,9 @@ export function storeBuildNumber(version: string, given: string | number | undef
  * のまま、なら理由を返す。問題が無ければ null。
  */
 export function desktopIconProblem(root: string, icon: string | undefined, winIcon?: string): string | null {
-  if (!icon) return winIcon ? "build.icon がありません。Mac 版は Electron のアイコンになります（1024px の PNG を build.icon に書いてください）" : "アイコン（build.icon）がありません。Mac 版は Electron のアイコン、Windows 版と Linux 版はアイコンなしで書き出します（1024px の PNG を build.icon に書いてください）";
+  if (!icon) return winIcon ? "アイコンが未設定です。Mac 版は既定のアイコンになります（プロジェクト設定の「アイコン」に 1024px の PNG 画像を指定してください）" : "アイコンが未設定です。Mac 版は既定のアイコン、Windows 版と Linux 版はアイコンなしで書き出します（プロジェクト設定の「アイコン」に 1024px の PNG 画像を指定してください）";
   const file = resolve(root, icon);
-  if (!existsSync(file)) return `アイコン ${icon} が見つかりません（build.icon）`;
+  if (!existsSync(file)) return `アイコン ${icon} が見つかりません`;
   let placeholder: string | null = null;
   try {
     placeholder = join(templateDir("default"), "icon.png");
@@ -1440,7 +1451,7 @@ export function desktopIconProblem(root: string, icon: string | undefined, winIc
     // ひな形が無い（配ったエンジンの外）なら比べない
   }
   const hash = (f: string) => createHash("sha1").update(readFileSync(f)).digest("hex");
-  if (placeholder && existsSync(placeholder) && hash(placeholder) === hash(file)) return `アイコン ${icon} がひな形の仮のアイコンのままです。配る前に作品のアイコンに差し替えてください`;
+  if (placeholder && existsSync(placeholder) && hash(placeholder) === hash(file)) return `アイコン ${icon} がひな形の仮のアイコンのままです。配布前にプロジェクトのアイコンに差し替えてください`;
   return null;
 }
 
@@ -1545,49 +1556,10 @@ function stampedRoot(out: string, path: string): string {
  */
 export const ELECTRON_LICENSE_FILES = ["LICENSE", "LICENSES.chromium.html"] as const;
 
-/**
- * 書き出したゲームに入る外部の部品のライセンスの文書（今は Vite が書き出しに加える読み込みの処理だけ）。どの書き出し先でも
- * ゲームの中身（web）に入れ、ブラウザ版はフォルダの一番上に、デスクトップ版は Electron の LICENSE の隣にも置く
- * （サイトの /license/third-party/ の「書き出したゲームに入るもの」と合わせる）。
- */
-export const THIRD_PARTY_LICENSES_FILE = "THIRD_PARTY_LICENSES.txt";
+export { THIRD_PARTY_LICENSES_FILE, thirdPartyLicensesText } from "../build-licenses.ts";
 
 /** デスクトップ版と一緒に配るライセンスの文書（Electron のものと、ゲームの中身の外部の部品のもの）。 */
 export const DESKTOP_LICENSE_FILES = [...ELECTRON_LICENSE_FILES, THIRD_PARTY_LICENSES_FILE] as const;
-
-/** THIRD_PARTY_LICENSES.txt の中身。viteVersion は書き出しに使った Vite の版。 */
-export function thirdPartyLicensesText(viteVersion: string): string {
-  return `このゲームには、次のオープンソースの部品が入っています。
-This game includes the following open source software.
-
---------------------------------------------------------------------------------
-Vite ${viteVersion} (the module preload helper added to the build)
-https://vite.dev/
---------------------------------------------------------------------------------
-
-MIT License
-
-Copyright (c) 2019-present, VoidZero Inc. and Vite contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-`;
-}
 
 /**
  * Mac のアプリを zip にする（ditto。Finder の「圧縮」と同じ形で、フレームワークの中のシンボリックリンク・実行の許可・署名と
@@ -1628,7 +1600,7 @@ export function macAppDmg(app: string, dmgPath: string, volume: string, work: st
   rmSync(dmgPath, { force: true });
   const r = spawnSync("hdiutil", ["create", "-volname", volume, "-srcfolder", work, "-fs", "HFS+", "-format", "UDZO", "-ov", dmgPath], { encoding: "utf8" });
   rmSync(work, { recursive: true, force: true });
-  if (r.status !== 0) fail(`dmg を作れませんでした（hdiutil）\n${(r.stderr || r.stdout || "").trim()}`);
+  if (r.status !== 0) fail(`dmg を作成できませんでした\n${(r.stderr || r.stdout || "").trim()}`);
   return dmgPath;
 }
 
@@ -1665,9 +1637,9 @@ export function checkAssetReferences(ctx: Context, o: { placeholders?: string } 
   const missing = problems.filter((d) => d.code !== "asset-case-mismatch").map(where);
   const cased = problems.filter((d) => d.code === "asset-case-mismatch").map(where);
   if (missing.length > 0) fail(`参照されているのに見つからない素材が ${missing.length} 件あります\n${[...missing, ...cased].slice(0, 30).join("\n")}`);
-  if (cased.length > 0) fail(`ファイルの名前と大文字と小文字が違う素材が ${cased.length} 件あります（Linux のサーバーやスマホでは読めません）\n${cased.slice(0, 30).join("\n")}`);
+  if (cased.length > 0) fail(`ファイル名の大文字と小文字が異なる素材が ${cased.length} 件あります（Web サーバーやスマホでは読み込めません）\n${cased.slice(0, 30).join("\n")}`);
   if (made.length > 0) {
-    console.log(`  テスト版: 無い素材 ${made.length} 件を仮の素材（画像は名前を書いた札、音は無音）にして入れます`);
+    console.log(`  テスト版: 不足している素材 ${made.length} 件を仮の素材（画像は名前入りの仮画像、音声は無音）に置き換えて入れます`);
     for (const f of made.slice(0, 30)) console.log(`    ${f.rel}`);
     if (made.length > 30) console.log(`    ほか ${made.length - 30} 件`);
   } else console.log("  シナリオ、キャラクターの定義、おまけの一覧から参照される素材はすべて揃っています");
@@ -1751,10 +1723,10 @@ export function selectAssets(assetsDir: string, forbid: string[], exclude: strin
     for (const file of walk(dir)) {
       const rel = relative(assetsDir, file).split(sep).join("/");
       const hit = forbid.find((p) => rel.includes(p));
-      if (hit) fail(`書き出しに含めてはいけない素材があります（build.forbid の "${hit}"）: ${rel}`);
+      if (hit) fail(`書き出しに含めてはいけない素材が見つかりました（禁止パターン "${hit}"）: ${rel}`);
       const ext = extname(file).toLowerCase();
       // 入れるのは素材の表（@liminalia/lang の MEDIA_EXTENSIONS。制作画面の素材の画面と同じ）にある拡張子のファイルだけ
-      const reason = exclude.some((p) => rel.includes(p)) ? "build.exclude" : !mediaKindOf(file) ? ext || basename(file) : null;
+      const reason = exclude.some((p) => rel.includes(p)) ? "除外設定" : !mediaKindOf(file) ? ext || basename(file) : null;
       if (reason) {
         skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
         continue;
@@ -1784,7 +1756,7 @@ function assetHashes(files: readonly AssetFile[]): Record<string, string> {
 /** 書き出すゲームに入れる Electron の版（engine-paths.ts）。見つからなければ止める。 */
 function electronVersion(): string {
   const version = engineElectronVersion();
-  if (!version) throw new Error("書き出すゲームに入れる Electron のバージョンが分かりません（このリポジトリなら npm install を実行してください）");
+  if (!version) throw new Error("デスクトップ版アプリの作成に必要な実行環境のバージョンを取得できませんでした");
   return version;
 }
 
@@ -1816,7 +1788,7 @@ export function windowsIcon(work: string, root: string, winIcon: string | undefi
     if (decoded && decoded.width === decoded.height) {
       for (const size of [16, 24, 32, 48, 64, 128, 256]) images.push(encodePng(resizePixels(decoded, size, size)));
     } else if (widthOf(data) > 256) {
-      console.log("  警告: アイコンが 256px より大きく、この OS では縮小できないため、Windows 版はアイコンなしで書き出します（build.winIcon に .ico を指定すると使われます）");
+      console.log("  警告: アイコンが 256px より大きく、この OS では縮小できないため、Windows 版はアイコンなしで書き出します（Windows 用アイコンに .ico ファイルを指定すると使用されます）");
       return null;
     } else images.push(data);
   }
@@ -1887,7 +1859,7 @@ export function devToolDirs(): Record<string, string> {
 }
 
 /** 開発サーバーだけで出すページ（packages/web の直下）。書き出しに入っていたら止める。 */
-const DEV_PAGES = ["caster.html", "studio.html"];
+const DEV_PAGES = ["caster.html", "studio.html", "play-data.html", "model-thumbnail.html"];
 
 /**
  * 組み立てたエンジンに開発用の道具のモジュールが入っていたら止める。どこから読まれたかも出す
@@ -1962,7 +1934,7 @@ async function verifyBrowser(dir: string, shot: string, wait = 2500): Promise<vo
     if (!reached) await page.waitForTimeout(500);
     if (errors.length > 0) fail(`ブラウザ版の「はじめから」でエラーが出ました\n${errors.join("\n")}`);
     if (reached) console.log("  確認: 「はじめから」の最初のページまで進みました");
-    else console.log("  警告: 「はじめから」の最初のページまで進めませんでした（60 秒待っても本文も選択肢も出ませんでした。lim playtest で確かめます）");
+    else console.log("  警告: 「はじめから」の最初のページまで進めませんでした（60 秒待っても本文も選択肢も表示されませんでした。通しプレイで確認してください）");
   } finally {
     server.close();
     await browser?.close();

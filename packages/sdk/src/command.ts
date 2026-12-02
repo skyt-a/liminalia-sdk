@@ -1,6 +1,6 @@
 import type { Diagnostic, ParamType } from "@liminalia/lang";
 import { SKIP_PARAM } from "./lang.ts";
-import type { Args, CommandContext, Value } from "@liminalia/runtime";
+import type { Args, CommandContext, InteractionDefinition, Value } from "@liminalia/runtime";
 
 /**
  * プラグインの命令の定義。この一つの表から
@@ -19,6 +19,8 @@ export interface ParamDefinition {
    */
   default?: string;
   required?: boolean;
+  /** この名前の引数を同じ行に書いたとき、書いた値は既定値と同じでも意味がある（@liminalia/lang の ParamSpec.significantIf）。 */
+  significantIf?: string;
   doc: string;
   /** 英語の説明（任意。無ければ英語の表示でも doc を出す）。 */
   docEn?: string;
@@ -65,6 +67,7 @@ export interface CommandDefinition {
    * セーブに残す状態の更新（stage.extra を書き換える）。
    * ロードしたとき描画側は stage.extra から画面を組み立て直す。
    */
+  interaction?: InteractionDefinition;
   apply?(args: Args, extra: Record<string, Value>): void;
   /** 実行時の処理を丸ごと差し替える（結果を変数に入れる・飛ぶなど）。 */
   run?(args: Args, ctx: CommandContext): Promise<void>;

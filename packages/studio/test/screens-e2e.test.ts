@@ -208,10 +208,10 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の操作（lim
       await expect.poll(() => frame.locator(".lm-ending-name").evaluate((e) => getComputedStyle(e).fontSize), { timeout: 20_000 }).toBe("64px");
     });
 
-    it("章の扉と章末の欄があり、章の扉の見本に効く", async () => {
+    it("章の扉と章末の欄があり、章タイトルの見本に効く", async () => {
       await showView("game");
       const section = await openGameSection(game(), "chapter");
-      await game().locator(".game-bar .seg", { hasText: "章の扉" }).click();
+      await game().locator(".game-bar .seg", { hasText: "章タイトル" }).click();
       const frame = page.frameLocator('.view-surface[data-view="game"] .game-frame');
       await frame.locator(".lim-chapter-title").waitFor({ timeout: 30_000 });
       const size = section.locator('[data-field="chapter.size"] input');
@@ -244,7 +244,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の操作（lim
       const color = row.getByLabel("文字色", { exact: true });
       await color.fill("rgb(40, 30, 20)");
       await color.evaluate((e) => (e as HTMLElement).blur());
-      await row.getByLabel("段落の頭の話者の名前", { exact: true }).selectOption("false");
+      await row.getByLabel("話者名の表示", { exact: true }).selectOption("false");
       await expect.poll(() => (readJson("liminalia.json").ui as { nvlStyles?: Record<string, unknown> }).nvlStyles?.letter, { timeout: 20_000 }).toEqual({ color: "rgb(40, 30, 20)", names: false });
       await expect.poll(() => frame.locator(".message.nvl").getAttribute("data-nvl-style"), { timeout: 20_000 }).toBe("letter");
       await expect.poll(() => frame.locator(".message.nvl .text").evaluate((e) => getComputedStyle(e).color), { timeout: 20_000 }).toBe("rgb(40, 30, 20)");

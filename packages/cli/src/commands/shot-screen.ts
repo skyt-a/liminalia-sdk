@@ -109,7 +109,7 @@ export async function shootScreen(project: Project, o: ScreenShotOptions & { eva
   const { chromium } = await import("playwright-core");
   const { findChromium } = await import("../chromium.ts");
   const { startPlayerServer } = await import("../web.ts");
-  const { server, url } = await startPlayerServer(project, 0, true);
+  const { server, gameUrl: url } = await startPlayerServer(project, 0, true);
   const browser = await chromium.launch({ executablePath: findChromium(), args: ["--mute-audio"] });
   try {
     const page = await browser.newPage({ viewport: { width: plan.width, height: plan.height } });

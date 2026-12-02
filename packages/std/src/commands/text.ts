@@ -1,4 +1,4 @@
-import { argOrigin, type Args, type TextOrigin } from "@liminalia/runtime";
+import { argOrigin, argWritten, type Args, type TextOrigin } from "@liminalia/runtime";
 import { t, type CommandDefinition, type ParamDefinition } from "@liminalia/plugin-host";
 import { IMAGE_LAYERS, num, readExtra, text, writeExtra, type ImageLayer, type LayerItem } from "./image.ts";
 
@@ -83,6 +83,11 @@ const layerTextCommand: CommandDefinition = {
   positional: ["text"],
   params: {
     ...textParams,
+    // overwrite=true の行では、書いた位置・色・大きさは既定値と同じでも「その値に書き換える」意味を持つ（argWritten で書いたかどうかを見るため）
+    x: { ...textParams.x!, significantIf: "overwrite" },
+    y: { ...textParams.y!, significantIf: "overwrite" },
+    size: { ...textParams.size!, significantIf: "overwrite" },
+    color: { ...textParams.color!, significantIf: "overwrite" },
     time: t.duration("表示にかける時間", "0ms"),
     wait: t.bool("表示し終わるまで次に進まない", true),
     skip: t.skip(),
@@ -114,10 +119,11 @@ export function overwriteText(item: TextItem, args: Args): LayerItem {
   const origin = argOrigin(args, "text");
   if (origin) next.i18n = { text: origin };
   else delete next.i18n;
-  if (num(args.x)) next.x = num(args.x)!;
-  if (num(args.y)) next.y = num(args.y)!;
-  if (typeof args.color === "string" && args.color !== "#ffffff") next.color = args.color;
-  if (num(args.size) !== null && num(args.size) !== 26) next.size = num(args.size)!;
+  // 台本に書いた値だけ書き換える（既定値で埋まったものは動かさない。argWritten は書いたかどうかを返す）
+  if (argWritten(args, "x")) next.x = num(args.x) ?? 0;
+  if (argWritten(args, "y")) next.y = num(args.y) ?? 0;
+  if (argWritten(args, "color")) next.color = text(args.color, "#ffffff");
+  if (argWritten(args, "size")) next.size = num(args.size) ?? 26;
   return next as unknown as LayerItem;
 }
 

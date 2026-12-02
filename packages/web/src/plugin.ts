@@ -878,9 +878,7 @@ export interface PlayerProject {
    * セーブの扱い（liminalia.json の saves のうちプレイヤーが使うもの）。protect なら読めない形で書き、書き換えたものを読まない。
    * carryFrom は引き継げる作品（体験版など）の id → デスクトップ版の題名。
    */
-  saves?: { protect?: boolean; carryFrom?: Record<string, string> };
-  /** ロードの直後に呼び出す位置（liminalia.json の afterLoad）。システム画面は Runtime の options.afterLoad に渡す。 */
-  afterLoad?: string;
+  saves?: { protect?: boolean; carryFrom?: Record<string, string>; migrations?: unknown };
   /** 作品ごとのコマンドの既定値（liminalia.json の commandDefaults）。システム画面は Runtime の options.commandDefaults に渡す。 */
   commandDefaults?: CommandDefaults;
   /** 止まったときの記録を送る先（liminalia.json の build.crashReport）。 */
@@ -903,6 +901,8 @@ export interface PlayerProject {
 
 /** システム画面に渡すもの。 */
 export interface SystemEnv {
+  /** 制作画面の舞台はプロフィールへ書き戻さない。 */
+  preview?: boolean;
   host: DomHost;
   project: PlayerProject;
   /** すべてのプラグインの描画をまとめたもの。 */
@@ -1110,7 +1110,7 @@ export interface SystemController {
    * タイトルや開いている画面を閉じ、その位置のページ（か選択肢）を出し始めたら解決する（着く前にプレイが終わったときも）。
    * そのあとはふつうのプレイと同じくクリックを待つ。終わってもタイトルへは戻らない。省略すると制作画面の舞台は使えない。
    */
-  loadSave?(save: SaveData): Promise<void>;
+  loadSave?(save: SaveData, options?: { instant?: boolean }): Promise<void>;
   /**
    * 開発中に、今の状態を控えて台本を読み直し、同じ場所（今のページ）から続ける（テストプレイの「この場所から読み直す」と ⇧R）。
    * 履歴と選択肢の控えとプレイ時間は引き継ぐ。遊んでいないとき（タイトルなど）は何もせず false。開発時だけ呼ばれる。

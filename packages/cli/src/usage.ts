@@ -3,9 +3,11 @@
  * 一行目が命令の書き方、続く行（空白で始まるもの）はその命令の続きの書き方。
  */
 export const USAGE_LINES: readonly string[] = [
-  "lim new      <フォルダ> [--title \"…\"] [--id …] [--size 1920x1080] [--novel] [--no-title-screen] [--blank] [--ci] [--lang en] [--template ひな形のフォルダ]",
-  "lim new      <フォルダ> [--title \"…\"] [--id …] [--size 1920x1080] [--novel] [--no-title-screen] [--ci] [--lang en] --from <ひな形の URL>",
+  "lim new      <フォルダ> [--title \"…\"] [--id …] [--size 1920x1080] [--novel] [--no-title-screen] [--blank] [--ci] [--ai] [--lang en] [--template ひな形のフォルダ]",
+  "lim new      <フォルダ> [--title \"…\"] [--id …] [--size 1920x1080] [--novel] [--no-title-screen] [--ci] [--ai] [--lang en] --from <ひな形の URL>",
   "lim new      <フォルダ> --from-tyrano <TyranoScript のプロジェクト> [--title \"…\"] [--id …] [--size 1920x1080] [--no-title-screen] [--ci] [--lang en]",
+  "lim new      <フォルダ> --from-renpy <Ren'Py のプロジェクト> [--title \"…\"] [--id …] [--size 1920x1080] [--no-title-screen] [--ci] [--lang en]",
+  "lim new      <フォルダ> --from-ink|--from-yarn|--from-twine <ファイルかフォルダ> [--title \"…\"] [--id …] [--size 1920x1080] [--no-title-screen] [--ci] [--lang en]",
   "lim import   [プロジェクト] [--assets]",
   "lim import-ink  [プロジェクト] <ファイル.ink> [--name 名前] [--end title|stop|return] [--force]",
   "lim import-yarn [プロジェクト] <ファイル.yarn かフォルダ…> [--name 名前] [--end title|stop|return] [--force]",
@@ -18,6 +20,8 @@ export const USAGE_LINES: readonly string[] = [
   "lim test     [プロジェクト] [テストのファイルかフォルダ…] [--json] [--github] [--lang en]",
   "lim reach    [プロジェクト] <ファイル#ラベル|ファイル:行|--ending 種類か名前|--endings> [--timeout 秒] [--json] [--lang en]",
   "lim coverage [プロジェクト] [--runs 8] [--seeds 1] [--route-runs 8] [--json] [--min-lines 80] [--require-endings] [--github]",
+  "lim context [プロジェクト] <ファイル:行|ファイル#ラベル> [--before 40] [--after 40] [--json]",
+  "lim gate [作業コピー] [--added ファイル:行,行;…] [--before 元の作品]",
   "lim fmt      [プロジェクト] [--check] [--indent 2|tab|keep]",
   "lim migrate  [プロジェクト] [--check] [--keep-behavior [名前,…]] [--json] [--lang en]",
   "lim script-export [プロジェクト] [--format text|html] [--out フォルダ] [--lines] [--lang en]",
@@ -48,6 +52,7 @@ export const USAGE_LINES: readonly string[] = [
   "lim backport [プロジェクト] --make-base <基準> --tyrano <TyranoScript のプロジェクト>",
   "lim backport [プロジェクト] --base <基準> [--tyrano …] [--out …] [--write [--force]]",
   "lim mcp      [--root プロジェクトの保存先 …]",
+  "lim ai-guide [プロジェクト] [--claude] [--check] [--lang en]",
   "lim build    [プロジェクト] <browser|mac|windows|linux|android|ios|all> [--no-import] [--no-verify] [--zip] [--dmg] [--steam エディション|App ID|off] [--variant エディション] [--feedback] [--only-used] [--seed ファイル[#ラベル] ...]",
   "lim build    [プロジェクト] ios --device [端末の名前か ID]",
   "lim build    [プロジェクト] android --aab",
@@ -57,6 +62,7 @@ export const USAGE_LINES: readonly string[] = [
   "lim doctor   [プロジェクト] [--target browser,mac,windows,linux,android,ios,steam,update] [--json]",
   "lim clean    [プロジェクト] [--keep 1] [--target mac,windows,linux,android,ios,sourcemaps] [--dry-run]",
   "lim playtest [プロジェクト] [書き出したブラウザ版] [--rebuild] [--runs 1] [--choose 0,1] [--max-pages 5000] [--timeout 600] [--stuck 20] [--json]",
+  "lim playtest [プロジェクト] [書き出したブラウザ版] --recording <操作記録か指摘のJSON> [--frames フォルダ] [--fps 30] [--rebuild] [--json]",
   "lim playtest [プロジェクト] [書き出したブラウザ版] [--fast] [--log] [--shots] [--avoid-choice 文,…] [--avoid-ending [種類,…]]",
   "lim crash    [プロジェクト] <記録.json> [--maps フォルダ] [--json] [--lang en]",
   "lim size     [プロジェクト] [書き出したもの] [--top 20] [--json]",
@@ -65,8 +71,45 @@ export const USAGE_LINES: readonly string[] = [
   "lim publish  [プロジェクト] itch [browser,windows,mac,linux] [--target 人/ゲーム] [--build 先=フォルダ,…] [--channel 先=名前,…] [--userversion バージョン] [--allow-test] [--dry-run]",
   "lim update-manifest [プロジェクト] --base-url <URL> [--pack パック,…] [--app windows=ファイル,mac=ファイル,linux=ファイル] [--page URL] [--notes 文 | --notes-file ファイル] [--version バージョン] [--out フォルダ] [--fresh] [--sign-key 秘密鍵.pem] [--allow-test]",
   "lim update-key [プロジェクト] [--out 秘密鍵.pem] [--force]",
+  "lim plugin   search [キーワード…] [--category 分類] [--scope project|tool] [--json] [--lang en]",
+  "lim plugin   list [プロジェクト] [--category 分類] [--scope project|tool] [--json] [--lang en]",
+  "lim plugin   install [プロジェクト] <プラグインID> [--json] [--lang en]",
   "lim version",
 ];
+
+/** 日常の制作と移行の入口で使う基本コマンド。残りは公式プラグインで拡張できる専門コマンドとして分けて表示する。 */
+export const CORE_CLI_COMMANDS: ReadonlySet<string> = new Set([
+  "new",
+  "import",
+  "import-ink",
+  "import-yarn",
+  "import-renpy",
+  "import-twine",
+  "studio",
+  "dev",
+  "check",
+  "explain",
+  "fmt",
+  "rename",
+  "query",
+  "trace",
+  "reference",
+  "coverage",
+  "profile",
+  "regress",
+  "stats",
+  "unused",
+  "size",
+  "shot",
+  "build",
+  "mcp",
+  "ai-guide",
+  "plugin",
+  "doctor",
+  "clean",
+  "migrate",
+  "version",
+]);
 
 /** どの命令にも付けられる旗（--restricted は作品のコードを動かさない。main.ts が先に取り除く。--lang は出力の言語）。 */
 export const COMMON_FLAGS_NOTE = [
@@ -74,7 +117,18 @@ export const COMMON_FLAGS_NOTE = [
   "どのコマンドにも --lang en を付けると、使い方、エラー、経過を英語で出す（無ければ環境変数 LIMINALIA_LANG、端末の言語の順に決める）",
 ].join("\n");
 
-export const USAGE = `使い方:\n${USAGE_LINES.map((l) => `  ${l}`).join("\n")}\n\n${COMMON_FLAGS_NOTE}`;
+const coreUsageLines = USAGE_LINES.filter((l) => CORE_CLI_COMMANDS.has(/^lim\s+([a-z][a-z0-9-]*)/.exec(l)?.[1] ?? ""));
+const pluginUsageLines = USAGE_LINES.filter((l) => !CORE_CLI_COMMANDS.has(/^lim\s+([a-z][a-z0-9-]*)/.exec(l)?.[1] ?? ""));
+
+export const USAGE = [
+  "使い方（基本コマンド）:",
+  ...coreUsageLines.map((l) => `  ${l}`),
+  "",
+  "拡張コマンド（書き戻し、PSD、収録、翻訳、校正、画面編集、CI、配信。公式プラグインは lim plugin search で探せます）:",
+  ...pluginUsageLines.map((l) => `  ${l}`),
+  "",
+  COMMON_FLAGS_NOTE,
+].join("\n");
 
 /** 使い方の行に書いていない旗（書き方が長くなるもの）。命令ごとに、使い方の行の旗に足す。 */
 const EXTRA_FLAGS: Readonly<Record<string, readonly string[]>> = {

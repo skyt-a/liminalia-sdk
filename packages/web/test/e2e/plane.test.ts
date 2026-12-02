@@ -40,11 +40,38 @@ describe.skipIf(!e2e)("奥行きのある背景（ブラウザ）", { timeout: 1
   let list: { name: string; browser: Browser }[];
   beforeAll(async () => {
     list = await browsers();
-    project = await startProject({ scenario: { a: scenario }, config: { entry: "a" } });
+    project = await startProject({
+      scenario: {
+        a: scenario,
+        loop: "@window show\n準備。\n@camera x=40 time=100ms wait=false\n@wait-camera\n@plane distant hill_dusk.webp\n先へ。\n",
+      },
+      config: { entry: "a" },
+    });
   });
   afterAll(async () => {
     for (const b of list ?? []) await b.browser.close();
     await project?.close();
+  });
+
+  it("カメラ上の終わらない演出を残したまま、移動を待って奥行きの絵を置ける", async () => {
+    for (const { name, browser } of list) {
+      const p = await browser.newPage();
+      const errors: string[] = [];
+      p.on("pageerror", (error) => errors.push(error.message));
+      await p.goto(`${project.url}?autostart=1&start=loop`);
+      await p.waitForFunction(() => window.__liminalia?.host.waiting === true);
+      await p.evaluate(() => {
+        const { host } = window.__liminalia!;
+        host.context.camera.animate([{ opacity: 1 }, { opacity: 1 }], { id: "loop-test", duration: 500, iterations: Infinity });
+        host.advance();
+      });
+      await p.waitForFunction(() => window.__liminalia!.host.waiting && document.querySelector(".message .text")?.textContent?.includes("先へ"));
+      const moving = await p.evaluate(() => window.__liminalia!.host.context.camera.getAnimations().some((a) => a.id === "loop-test" && a.playState === "running"));
+      expect(moving, name).toBe(true);
+      expect(await p.locator('.plane[data-plane="distant"]').count(), name).toBe(1);
+      expect(errors, name).toEqual([]);
+      await p.close();
+    }
   });
 
   it("奥のものほど小さく動き、手前のものは大きく動き、@bg で外れる", async () => {

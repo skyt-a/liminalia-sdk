@@ -23,7 +23,7 @@ export function uiCssFiles(ui: unknown): string[] {
 /** ui.css の一つのパスの誤り（無ければ null）。作品のフォルダの中の .css のファイルを、/ で区切った相対のパスで書く。 */
 export function uiCssPathProblem(path: string): string | null {
   if (path === "" || !/\.css$/i.test(path)) return "は .css のファイルを書きます";
-  if (path.includes("\\") || /^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("/") || normalizeInside(path) === null) return "は作品のフォルダの中のファイルを、作品のフォルダからの相対のパスで書きます";
+  if (path.includes("\\") || /^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("/") || normalizeInside(path) === null) return "はプロジェクトフォルダの中のファイルを、プロジェクトフォルダからの相対パスで書きます";
   return null;
 }
 
@@ -232,11 +232,11 @@ export function checkUiCss(ui: unknown, files: ProjectFiles): Diagnostic[] {
       const r = resolveCssReference(file, ref.value);
       if ("skip" in r) continue;
       if ("outside" in r) {
-        out.push({ severity: "error", code: "ui-css-outside", message: `${ref.value} は作品の外を指しています（作品の CSS からは、作品のフォルダの中のファイルか data: だけを読めます）`, file, line: ref.line, hint: "素材を作品のフォルダの中に置き、CSS のファイルからの相対のパスで書いてください" });
+        out.push({ severity: "error", code: "ui-css-outside", message: `${ref.value} はプロジェクトの外を指しています（プロジェクトの CSS からは、プロジェクトフォルダの中のファイルか data: だけを読み込めます）`, file, line: ref.line, hint: "素材をプロジェクトフォルダの中に置き、CSS ファイルからの相対パスで書いてください" });
         continue;
       }
       if (!files.exists(r.path)) {
-        out.push({ severity: "error", code: "ui-css-asset", message: `${ref.value} がありません（${r.path}）`, file, line: ref.line, hint: "パスを直すか、ファイルを置いてください" });
+        out.push({ severity: "error", code: "ui-css-asset", message: `${ref.value} がありません（${r.path}）`, file, line: ref.line, hint: "パスを修正するか、ファイルを置いてください" });
         continue;
       }
       if (ref.kind === "import" || /\.css$/i.test(r.path)) visit(r.path);

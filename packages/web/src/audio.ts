@@ -1,4 +1,4 @@
-import { readLoopTags } from "@liminalia/lang";
+import { readLoopTags, type UiAudioMix } from "@liminalia/lang";
 import type { SoundOptions, Value } from "@liminalia/runtime";
 import { AUDIO_CACHE_LIMITS, AudioCache } from "./audio-cache.ts";
 import { FilterStage, soundFilter, type SoundFilter } from "./audio-filter.ts";
@@ -10,7 +10,7 @@ export { SOUND_FILTERS, soundFilter, type SoundFilter, type SoundFilterType } fr
 /** 音を読むフォルダ。 */
 export type AudioFolder = "bgm" | "sound" | "voice";
 /** 音量をまとめて掛ける系統（設定画面の音量の単位）。 */
-export type AudioBus = "bgm" | "sound" | "voice";
+export type AudioBus = "bgm" | "sound" | "voice" | "ambience";
 type Bus = AudioBus;
 
 /** この環境で <video>・<audio> の volume を変えられるか（iOS の Safari・WKWebView は変えられず、いつも 1）。 */
@@ -30,6 +30,7 @@ function canSetMediaVolume(): boolean {
 
 /** 鳴らし方。ループの位置は秒（省くと曲に埋め込まれた LOOPSTART・LOOPLENGTH、無ければ頭と最後）、pan は -1（左）〜1（右）、rate は再生速度。 */
 export interface PlayOptions {
+  ambience?: boolean;
   loopStart?: number;
   loopEnd?: number;
   pan?: number;
@@ -58,6 +59,8 @@ interface Voice {
   filter?: FilterStage;
   meter?: AnalyserNode;
 }
+
+type BgmVoice = Voice & { file: string };
 
 /** 鳴っているボイス（speaker は話者。地の文は null）。 */
 type VoiceEntry = Voice & { speaker: string | null; endsAt: number; channel: number };
@@ -107,7 +110,7 @@ function createContext(): AudioContext {
 export class AudioPlayer {
   readonly context = createContext();
   /** 展開した音の控え（系統ごとに上限を持ち、超えたら長く使っていないものから捨てる）。 */
-  private readonly buffers: Record<Bus, AudioCache<AudioBuffer>> = {
+  private readonly buffers: Record<AudioFolder, AudioCache<AudioBuffer>> = {
     bgm: new AudioCache<AudioBuffer>(AUDIO_CACHE_LIMITS.bgm, bufferBytes),
     sound: new AudioCache<AudioBuffer>(AUDIO_CACHE_LIMITS.sound, bufferBytes),
     voice: new AudioCache<AudioBuffer>(AUDIO_CACHE_LIMITS.voice, bufferBytes),
@@ -118,7 +121,9 @@ export class AudioPlayer {
   streamBytes = STREAM_BGM_BYTES;
   /** URL → 流し読みにするか（一度見たら覚える）。 */
   private readonly probes = new Map<string, Promise<Probe>>();
-  private bgm: ({ file: string } & Voice) | null = null;
+  private bgm: BgmVoice | null = null;
+  /** 次の曲が読み終わるまで鳴らしている曲。新しい指示でも止められるように控える。 */
+  private crossfadeFrom: BgmVoice | null = null;
   private readonly se = new Map<string, Voice>();
   /** 鳴っているボイス（ボイスのチャンネル → ボイス。二人が同時に話すときは二つ）。 */
   private readonly voices = new Map<number, VoiceEntry>();
@@ -128,7 +133,8 @@ export class AudioPlayer {
   private readonly voiceMeter = this.context.createAnalyser();
   private readonly meterData = new Float32Array(1024);
   /** 設定画面の音量（BGM・効果音・ボイスそれぞれ全体に掛かる）。 */
-  private readonly master = { bgm: this.context.createGain(), sound: this.context.createGain(), voice: this.context.createGain() };
+  private readonly master = { bgm: this.context.createGain(), sound: this.context.createGain(), voice: this.context.createGain(), ambience: this.context.createGain() };
+  private readonly mix: Partial<Record<Bus, { gain: GainNode; filter: BiquadFilterNode | null }>> = {};
   /** 全体の出口。音を消す（setMuted）ときはここを 0 にする（設定画面の音量とは別に持つ。制作画面のプレビューのミュート）。 */
   private readonly output = this.context.createGain();
   /** 遊ぶ人の全体の音量とミュート（設定画面の「全体の音量」「ミュート」。setVolume）。 */
@@ -136,7 +142,7 @@ export class AudioPlayer {
   private overallVolume = 100;
   private overallMuted = false;
   /** 設定画面の系統ごとの音量（0〜100。動画の音量の計算に使う）。 */
-  private readonly levels: Record<Bus, number> = { bgm: 100, sound: 100, voice: 100 };
+  private readonly levels: Record<Bus, number> = { bgm: 100, sound: 100, voice: 100, ambience: 100 };
   /** 動画の音を掛ける系統（ui.sound.movie。null なら全体の音量だけ）。 */
   private mediaBus: Bus | null = "bgm";
   /** 音量を合わせている動画・音声の要素（bindMedia）。 */
@@ -156,6 +162,7 @@ export class AudioPlayer {
     this.master.bgm.connect(this.duck);
     this.duck.connect(this.output);
     this.master.sound.connect(this.output);
+    this.master.ambience.connect(this.output);
     this.voiceMeter.fftSize = 1024;
     this.master.voice.connect(this.voiceMeter);
     this.voiceMeter.connect(this.output);
@@ -178,6 +185,49 @@ export class AudioPlayer {
     this.syncMedia();
   }
 
+  /** 場面の音量はコンフィグの音量に重ねる。ローパスの無い系統はフィルターを通さない。 */
+  setMix(preset: UiAudioMix | undefined, fadeMs = 0): void {
+    const now = this.context.currentTime;
+    for (const bus of ["bgm", "sound", "ambience", "voice"] as const) {
+      const setting = preset?.[bus === "sound" ? "se" : bus];
+      const state = this.mix[bus];
+      if (!setting && !state) continue;
+      const target = bus === "bgm" ? this.duck : bus === "voice" ? this.voiceMeter : this.output;
+      const entry = state ?? { gain: this.context.createGain(), filter: null };
+      if (!state) {
+        this.mix[bus] = entry;
+        this.master[bus].disconnect(target);
+        this.master[bus].connect(entry.gain);
+        entry.gain.connect(target);
+      }
+      const lowpass = Number.isFinite(setting?.lowpass) ? Math.max(40, Math.min(this.context.sampleRate / 2, setting!.lowpass!)) : 0;
+      if (lowpass && !entry.filter) {
+        entry.gain.disconnect(target);
+        entry.filter = this.context.createBiquadFilter();
+        entry.filter.type = "lowpass";
+        entry.filter.Q.value = Math.SQRT1_2;
+        entry.gain.connect(entry.filter).connect(target);
+      } else if (!lowpass && entry.filter) {
+        entry.gain.disconnect(entry.filter);
+        entry.filter.disconnect();
+        entry.filter = null;
+        entry.gain.connect(target);
+      }
+      entry.filter?.frequency.setValueAtTime(lowpass, now);
+      const volume = Number.isFinite(setting?.volume) ? Math.max(0, Math.min(100, setting!.volume!)) / 100 : 1;
+      const gain = entry.gain.gain;
+      if (fadeMs > 0) {
+        const current = gain.value;
+        gain.cancelScheduledValues(now);
+        gain.setValueAtTime(current, now);
+        gain.linearRampToValueAtTime(volume, now + fadeMs / 1000);
+      } else {
+        gain.cancelScheduledValues(now);
+        gain.setValueAtTime(volume, now);
+      }
+    }
+  }
+
   /** 全体の音量（0〜100）とミュート（設定画面）。すべての音と、bindMedia した動画に掛ける。 */
   setVolume(volume: number, muted: boolean): void {
     this.overallVolume = Math.max(0, Math.min(100, volume));
@@ -193,7 +243,7 @@ export class AudioPlayer {
 
   /** 長い BGM を流し読みするか（ui.sound.streamBgm）。次に鳴らす曲から効く。 */
   setStreaming(enabled: boolean): void {
-    this.streaming = enabled;
+    this.streaming = enabled && !(typeof OfflineAudioContext !== "undefined" && this.context instanceof OfflineAudioContext);
   }
 
   /** 展開して控えている音の大きさ（バイト。系統ごと）と、流し読みで鳴っている BGM があるか。 */
@@ -299,50 +349,60 @@ export class AudioPlayer {
    * 無ければ今の曲を fadeMs で消し、新しい曲を fadeMs で入れる。
    */
   async playBgm(file: string, volume: number, loop: boolean, fadeMs: number, o: PlayOptions & { crossfadeMs?: number } = {}): Promise<void> {
-    if ((this.bgm?.file ?? this.loadingBgm) === file) {
-      // 同じ曲は鳴らし直さず、フィルターだけ掛け直す（@bgm 同じ曲 filter=… で、曲を止めずにこもらせる・戻す）
-      if (this.bgm) this.applyFilter(this.bgm, o.filter ?? null, o.filterFadeMs ?? 0);
+    // 同じ曲は鳴らし直さず、フィルターだけ掛け直す。
+    if (this.bgm?.file === file) {
+      this.applyFilter(this.bgm, o.filter ?? null, o.filterFadeMs ?? 0);
+      return;
+    }
+    if (this.loadingBgm?.file === file) {
+      this.loadingBgm.filter = { value: o.filter ?? null, fadeMs: o.filterFadeMs ?? 0 };
       return;
     }
     const crossfade = o.crossfadeMs ?? 0;
-    const previous = crossfade > 0 ? this.bgm : null;
+    const previous = crossfade > 0 ? (this.bgm ?? this.crossfadeFrom) : null;
     if (previous) {
       // 今の曲は新しい曲が鳴るまで残す（stopBgm と同じく、ほかの指示は取り消す）
       this.pausedBgm = null;
       this.bgmToken++;
       this.bgm = null;
+      this.crossfadeFrom = previous;
     } else this.stopBgm(fadeMs);
     const token = this.bgmToken;
-    this.loadingBgm = file;
+    const loading: NonNullable<typeof this.loadingBgm> = { file };
+    this.loadingBgm = loading;
     const node = await this.start("bgm", "bgm", file, volume, loop, crossfade > 0 ? crossfade : fadeMs, o);
     if (token !== this.bgmToken) {
       // 読み込んでいる間に次の BGM や止める指示が来ていたら鳴らさない（鳴らすと誰も止められない）
       node?.source.stop();
-      if (previous) this.fadeOutAndStop(previous, crossfade);
       return;
     }
     this.loadingBgm = null;
+    this.crossfadeFrom = null;
     if (previous) this.fadeOutAndStop(previous, crossfade);
-    if (node) this.bgm = { file, ...node };
+    if (node) {
+      if (loading.filter) this.applyFilter(node, loading.filter.value, loading.filter.fadeMs);
+      this.bgm = { file, ...node };
+    }
   }
 
-  /** 読み込んでいる BGM（同じ BGM をもう一度頼まれたら読み直さない）と、playBgm・stopBgm のたびに進む番号。 */
-  private loadingBgm: string | null = null;
+  /** 読み込み中の BGM と、その間に受けた最新のフィルター指定。 */
+  private loadingBgm: { file: string; filter?: { value: SoundFilter | null; fadeMs: number } } | null = null;
   private bgmToken = 0;
 
   stopBgm(fadeMs: number): void {
     this.pausedBgm = null;
     this.bgmToken++;
     this.loadingBgm = null;
-    if (!this.bgm) return;
-    this.fadeOutAndStop(this.bgm, fadeMs);
+    const audible = this.bgm ?? this.crossfadeFrom;
     this.bgm = null;
+    this.crossfadeFrom = null;
+    if (audible) this.fadeOutAndStop(audible, fadeMs);
   }
 
   async playSe(channel: string, file: string, volume: number, loop: boolean, fadeMs: number, o: PlayOptions = {}): Promise<void> {
     this.stopSe(channel, 0);
     const token = this.seTokens.get(channel) ?? 0;
-    const node = await this.start("sound", "sound", file, volume, loop, fadeMs, o);
+    const node = await this.start(o.ambience ? "ambience" : "sound", "sound", file, volume, loop, fadeMs, o);
     // 読み込んでいる間に同じチャンネルの次の音や止める指示が来ていたら鳴らさない
     if (node && token !== (this.seTokens.get(channel) ?? 0)) {
       node.source.stop();
@@ -399,7 +459,7 @@ export class AudioPlayer {
 
   /** keepBgm と同じ BGM が鳴っていれば、それは止めない（ロードで同じ BGM を鳴らし直さないため）。 */
   stopAll(keepBgm?: string): void {
-    if (keepBgm === undefined || (this.bgm?.file ?? this.loadingBgm) !== keepBgm) this.stopBgm(0);
+    if (keepBgm === undefined || (this.bgm?.file ?? this.loadingBgm?.file) !== keepBgm) this.stopBgm(0);
     // 読み込んでいる途中のチャンネルも止める
     for (const channel of new Set([...this.se.keys(), ...this.seTokens.keys()])) this.stopSe(channel, 0);
     this.stopVoice(0);
@@ -766,6 +826,7 @@ export class AudioPlayer {
   private readonly pausedSe = new Map<string, { node: Voice; at: number }>();
 
   pauseBgm(): void {
+    if (this.crossfadeFrom) return this.stopBgm(0);
     if (!this.bgm) {
       // 読み込んでいる途中なら鳴らさない（戻すときは resumeBgm が false を返し、呼んだ側が鳴らし直す）
       this.bgmToken++;
@@ -851,6 +912,11 @@ export class AudioPlayer {
   }
 
   /** 鳴っている BGM の位置と長さ（秒）。鳴っていなければ null。繰り返さない曲は、鳴り終えると position が duration になる。 */
+  bgmSample(): { file: string; position: number } | undefined {
+    const progress = this.bgmProgress();
+    return this.bgm && progress ? { file: this.bgm.file, position: progress.position } : undefined;
+  }
+
   bgmProgress(): { position: number; duration: number } | null {
     const node = this.bgm;
     if (node?.source instanceof StreamSource) return { position: node.source.position, duration: node.source.duration };
@@ -929,7 +995,7 @@ export class AudioPlayer {
   private readonly loopTags = new Map<string, { start?: number; end?: number }>();
 
   private load(url: string, bus: Bus): Promise<AudioBuffer> {
-    return this.buffers[bus].get(url, () =>
+    return this.buffers[bus === "ambience" ? "sound" : bus].get(url, () =>
       this.fetchWhole(url)
         .then((data) => {
           // 復号すると元のデータは使えなくなるので、先にループの位置を読む
@@ -958,6 +1024,7 @@ export function playOptions(a: Record<string, Value>): PlayOptions {
     ...stageSound({
       ...(typeof a["loop-start"] === "number" ? { loopStart: a["loop-start"] } : {}),
       ...(typeof a["loop-end"] === "number" ? { loopEnd: a["loop-end"] } : {}),
+      ...(a.bus === "ambience" ? { ambience: true } : {}),
       ...(typeof a.pan === "number" ? { pan: a.pan } : {}),
       ...(typeof a.rate === "number" ? { rate: a.rate } : {}),
     }),
@@ -974,6 +1041,7 @@ export function argFilter(a: Record<string, Value>): SoundFilter | null {
 /** 状態に残した鳴らし方（SoundOptions）を、AudioPlayer の鳴らし方にする。 */
 export function stageSound(o: SoundOptions): PlayOptions {
   const out: PlayOptions = {};
+  if (o.ambience) out.ambience = true;
   if (o.loopStart !== undefined) out.loopStart = o.loopStart / 1000;
   if (o.loopEnd !== undefined) out.loopEnd = o.loopEnd / 1000;
   if (o.pan) out.pan = o.pan / 100;

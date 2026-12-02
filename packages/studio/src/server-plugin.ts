@@ -1,6 +1,7 @@
 import type { Cast, CommandSpec, Diagnostic, Script } from "@liminalia/lang";
 import type { Project } from "@liminalia/project";
 import type { AssetIndex, DataText, DataWriteResult, FileText } from "./protocol.ts";
+import type { AgentOption, AgentProtocol } from "@liminalia/editor/agent-types";
 
 /**
  * 制作画面のプラグインの、開発サーバー側（Node）。作品のプラグインのパッケージが exports の "./studio-server" に default export で置くと、
@@ -84,6 +85,28 @@ export interface StudioServerContext {
    * （書く前の案を読む）。無いファイルは null。自前で台本を読み分けなくてよい。
    */
   parse?(file: string, text?: string): Script | null;
+  /**
+   * 作者が入れている AI のエージェント（制作画面の「AI」と同じもの。Claude Code、Codex、Antigravity などの ACP のエージェント）に相談する口。
+   * 口の版 6 から。作者自身のログインで動き、資格情報には触れない。相談はファイルを書かせず、渡した文だけで答えさせる。
+   * 制限付きで開いた作品とスマホ版では無い。
+   */
+  agents?: StudioAgents;
+}
+
+/** ctx.agents（口の版 6 から）。 */
+export interface StudioAgents {
+  /** 相談に使えるエージェント（手元に入っているもの。CLI の段は除く）。 */
+  list(): Promise<{ id: string; name: string; protocol: AgentProtocol }[]>;
+  /** エージェントが選ばせる項目（モデル、深さ、動き方など。AI の画面と同じ）。 */
+  options(id: string): Promise<AgentOption[]>;
+  /** 相談を始める（続けて頼むときは同じものの ask を呼ぶ。終わったら close）。options は選んだ項目の値。 */
+  consult(id: string, o: { instructions: string; options?: Record<string, string> }): Promise<ConsultSession>;
+}
+
+/** 相談の会話（@liminalia/agents の ConsultSession と同じ形）。 */
+export interface ConsultSession {
+  ask(prompt: string, o?: { onDelta?(delta: string): void; onThought?(): void; signal?: AbortSignal }): Promise<{ text: string; reason: "done" | "cancelled" | "failed" | "refused" | "limit"; error?: string }>;
+  close(): Promise<void>;
 }
 
 /** 口から投げると、status とメッセージで画面に返す（画面の ctx.server・ctx.stream は status を持つ Error を投げる）。 */

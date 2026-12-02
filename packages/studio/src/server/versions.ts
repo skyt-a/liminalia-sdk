@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { realStorePath, storeRefused } from "./store-dir.ts";
 
 /**
  * 変更履歴（書く前の内容）の置き場。シナリオ（.liminalia/history/<ファイル>/）、作品のデータ（@data）、訳（@lang）、
@@ -9,6 +10,8 @@ import { dirname, join } from "node:path";
  * - 新しいものから HISTORY_RECENT 件はそのまま
  * - 10 分前までは 1 分ごとに一つ、24 時間前までは 1 時間ごとに一つ、それより前は 1 日ごとに一つ（どれもその区切りの最後のもの）
  * - 合わせて HISTORY_KEEP 件、HISTORY_BYTES バイトまで。超えた分は古いものから消す（いちばん新しいものは必ず残す）
+ *
+ * 置き場（.liminalia から dir まで）のどこかがリンクなら、並べず、間引かず、書かない（リンク先を消したり、そこへ書いたりしない。./store-dir.ts）。
  */
 
 export const BACKUP_DIR = join(".liminalia", "backups");
@@ -94,7 +97,7 @@ export function thinVersions(entries: readonly VersionInfo[], now: number): Set<
 
 /** dir の中の版（新しい順）。ext は ".lim" など。日時の読めない名前は入れない。 */
 export function listVersions(dir: string, ext: string): VersionInfo[] {
-  if (!existsSync(dir)) return [];
+  if (!existsSync(dir) || !realStorePath(dir)) return [];
   return readdirSync(dir, { withFileTypes: true })
     .filter((e) => e.isFile() && e.name.endsWith(ext) && STAMP.test(e.name))
     .map((e) => e.name.slice(0, -ext.length))
@@ -115,6 +118,7 @@ export function pruneVersions(dir: string, ext: string, now = Date.now()): void 
 
 /** text を dir に新しい版として残し、間引く。版の id を返す。 */
 export function keepVersion(dir: string, ext: string, text: string, now = new Date()): string {
+  if (!realStorePath(dir)) throw storeRefused();
   mkdirSync(dir, { recursive: true });
   const base = versionStamp(now);
   let id = base;

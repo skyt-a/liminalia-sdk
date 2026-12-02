@@ -1,3 +1,5 @@
+import type { PlayAction } from "@liminalia/editor/play-recording";
+import { applyPlayAction } from "./play-replay.ts";
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +21,7 @@ export interface BrowserPage {
   evaluate<A, R>(fn: (arg: A) => R | Promise<R>, arg: A): Promise<R>;
   /** fn が真を返すまで待つ。timeout ミリ秒を過ぎたら投げる。 */
   waitFor<A>(fn: (arg: A) => unknown, arg: A, timeout: number): Promise<void>;
+  input?(action: PlayAction, timeout: number): Promise<void>;
   /** 見えている画面（開いたときの大きさ）の PNG。 */
   screenshot(): Promise<Buffer>;
   close(): Promise<void>;
@@ -84,6 +87,7 @@ export const playwrightProvider: BrowserProvider = {
         // 引数は JSON にできるものだけを渡す（Playwright の型の取り回しは使わない）
         evaluate: (fn, arg) => page.evaluate(fn as (a: unknown) => never, arg as unknown),
         waitFor: async (fn, arg, timeout) => void (await page.waitForFunction(fn as (a: unknown) => unknown, arg as unknown, { timeout })),
+        input: (action, timeout) => applyPlayAction(page, action, timeout),
         screenshot: () => page.screenshot(),
         close: () => browser.close(),
         problems: async () => [...problems],

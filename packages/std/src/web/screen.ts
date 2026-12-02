@@ -207,7 +207,9 @@ async function layerCamera(ctx: RenderContext, a: Args, wait: boolean, stage: St
 }
 
 async function waitCamera(ctx: RenderContext): Promise<void> {
-  const all = [...ctx.camera.getAnimations(), ...cameraAnimations];
+  const all = [...ctx.camera.getAnimations(), ...cameraAnimations].filter(
+    (a) => a.playbackRate !== 0 && Number.isFinite(a.effect?.getComputedTiming().endTime),
+  );
   if (ctx.skipping) for (const x of all) x.finish();
   await Promise.all(all.map((x) => x.finished.then(() => undefined, () => undefined)));
 }

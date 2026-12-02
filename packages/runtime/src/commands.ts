@@ -66,18 +66,14 @@ function dropPageText(ctx: CommandContext): void {
 
 const handlers: Record<string, (args: Args, ctx: CommandContext) => unknown> = {
   bg: (a, ctx) => {
-    // 単色の背景（color=）は色のままセーブに残す
-    if (typeof a.color === "string") {
-      ctx.state.stage.background = null;
-      ctx.state.stage.backgroundColor = a.color;
-    } else {
-      ctx.state.stage.background = s(a.image);
-      delete ctx.state.stage.backgroundColor;
-    }
-    setBackgroundTone(ctx, a.tone);
-    // 奥行きの絵は前の背景のもの
-    delete ctx.state.stage.planes;
-    if (a["hide-window"] === true) dropPageText(ctx);
+    ctx.applyStage({
+      type: "background",
+      image: typeof a.color === "string" ? null : s(a.image),
+      ...(typeof a.color === "string" ? { color: a.color } : {}),
+      ...(a.tone === undefined ? {} : { tone: s(a.tone) }),
+      ...(typeof a.grade === "string" ? { grade: a.grade } : {}),
+      clearText: a["hide-window"] === true,
+    });
     return ctx.present(a, b(a.wait));
   },
   plane: (a, ctx) => {
@@ -101,7 +97,7 @@ const handlers: Record<string, (args: Args, ctx: CommandContext) => unknown> = {
     let replacing: string | undefined;
     if (a.replace !== undefined) {
       if (a.at !== undefined || a.x !== undefined || a.y !== undefined || a.clear !== undefined || b(a.solo)) {
-        ctx.runtime.report("error", "chara-replace-conflict", "replace と at・x・y・clear・solo は同時に指定できません");
+        ctx.runtime.report("error", "chara-replace-conflict", "replace と at、x、y、clear、solo は同時に指定できません");
         return;
       }
       const target = s(a.replace);
@@ -281,23 +277,27 @@ const handlers: Record<string, (args: Args, ctx: CommandContext) => unknown> = {
     return ctx.present(a, false);
   },
   bgm: (a, ctx) => {
-    ctx.state.stage.bgm = { file: s(a.file), volume: n(a.volume), loop: b(a.loop), ...soundOptions(a) };
-    // 一度鳴らした BGM（おまけの音楽で聞けるようにする）
-    ((ctx.runtime.system.bgm_heard ??= {}) as Record<string, true>)[s(a.file)] = true;
+    ctx.applyStage({ type: "bgm", track: { file: s(a.file), volume: n(a.volume), loop: b(a.loop), ...soundOptions(a) } });
     return ctx.present(a, false);
   },
   "stop-bgm": (a, ctx) => {
-    ctx.state.stage.bgm = null;
+    ctx.applyStage({ type: "bgm", track: null });
+    return ctx.present(a, false);
+  },
+  "audio-mix": (a, ctx) => {
+    ctx.applyStage({ type: "audio-mix", name: a.name === "none" ? null : s(a.name) });
     return ctx.present(a, false);
   },
   se: (a, ctx) => {
-    const channel = s(a.channel);
-    if (b(a.loop)) ctx.state.stage.loopingSe[channel] = { file: s(a.file), volume: n(a.volume), ...soundOptions(a) };
-    else delete ctx.state.stage.loopingSe[channel];
+    ctx.applyStage({
+      type: "looping-se",
+      channel: s(a.channel),
+      track: b(a.loop) ? { file: s(a.file), volume: n(a.volume), ...soundOptions(a) } : null,
+    });
     return ctx.present(a, false);
   },
   "stop-se": (a, ctx) => {
-    delete ctx.state.stage.loopingSe[s(a.channel)];
+    ctx.applyStage({ type: "looping-se", channel: s(a.channel), track: null });
     return ctx.present(a, false);
   },
   wait: (a, ctx) => ctx.present(a, true),
@@ -330,11 +330,13 @@ const handlers: Record<string, (args: Args, ctx: CommandContext) => unknown> = {
     }
     if (a.image !== undefined) {
       stage.background = s(a.image);
+      delete stage.backgroundGrade;
       delete stage.backgroundColor;
       delete stage.planes;
     } else if (typeof a["bg-color"] === "string") {
       stage.background = null;
       stage.backgroundColor = a["bg-color"];
+      delete stage.backgroundGrade;
       delete stage.planes;
     }
     if (a.image !== undefined || a.tone !== undefined) setBackgroundTone(ctx, a.tone);
@@ -355,15 +357,16 @@ const handlers: Record<string, (args: Args, ctx: CommandContext) => unknown> = {
   camera: (a, ctx) => {
     // 行って戻る（yoyo）は状態を変えない（描画側が書いた姿まで動かして戻す）
     if (a.yoyo === true) return ctx.present(a, b(a.wait));
-    const c = ctx.state.stage.camera;
-    if (a.zoom !== undefined) c.zoom = n(a.zoom);
-    if (a.x !== undefined) c.x = n(a.x);
-    if (a.y !== undefined) c.y = n(a.y);
-    if (a.rotate !== undefined) c.rotate = n(a.rotate);
+    const camera = { ...ctx.state.stage.camera };
+    if (a.zoom !== undefined) camera.zoom = n(a.zoom);
+    if (a.x !== undefined) camera.x = n(a.x);
+    if (a.y !== undefined) camera.y = n(a.y);
+    if (a.rotate !== undefined) camera.rotate = n(a.rotate);
+    ctx.applyStage({ type: "camera", camera });
     return ctx.present(a, b(a.wait));
   },
   "reset-camera": (a, ctx) => {
-    ctx.state.stage.camera = { zoom: 1, x: 0, y: 0, rotate: 0 };
+    ctx.applyStage({ type: "camera", camera: { zoom: 1, x: 0, y: 0, rotate: 0 } });
     return ctx.present(a, b(a.wait));
   },
   window: (a, ctx) => {
@@ -440,13 +443,14 @@ const AUTOPLAY_WITHOUT_ANSWER: ReadonlySet<string> = new Set(["text-input", "dia
 
 export const CORE_IMPLEMENTATIONS: CommandImpl[] = CORE_COMMANDS.map((spec: CommandSpec) => {
   const run = handlers[spec.name];
-  if (!run) throw new Error(`組み込みコマンド @${spec.name} の実装がありません`);
+  if (!run) throw new Error(`組み込みコマンド @${spec.name} の処理が見つかりません`);
   return { spec, run: async (args: Args, ctx: CommandContext) => void (await run(args, ctx)), ...(AUTOPLAY_WITHOUT_ANSWER.has(spec.name) ? { autoplay: () => undefined } : {}) };
 });
 
 /** @bgm・@se の鳴らし方のパラメータ（書いたものだけ）。 */
 function soundOptions(a: Record<string, Value>): SoundOptions {
   const out: SoundOptions = {};
+  if (a.bus === "ambience") out.ambience = true;
   if (typeof a["loop-start"] === "number") out.loopStart = a["loop-start"];
   if (typeof a["loop-end"] === "number") out.loopEnd = a["loop-end"];
   if (typeof a.pan === "number" && a.pan !== 0) out.pan = a.pan;

@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Browser, Page } from "playwright-core";
+import { readPlayRecording } from "@liminalia/editor/play-recording";
+import { replayPlay } from "../../../cli/src/play-replay.ts";
 import { loadProject } from "@liminalia/project";
 import { browserBuildName, runBuild } from "../../../cli/src/commands/build.ts";
-import { importFeedback, readReviews } from "../../../studio/src/server/reviews.ts";
+import { feedbackRecording, importFeedback, readReviews } from "../../../studio/src/server/reviews.ts";
 import { browsers, e2e } from "./harness.ts";
 
 /**
@@ -112,6 +114,15 @@ describe.skipIf(!e2e)("テスト版の指摘", { timeout: 900_000 }, () => {
         const errors: string[] = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.locator(".lm-feedback-button").click();
+        const shot = page.locator(".lm-feedback-shot");
+        await page.waitForFunction(() => (document.querySelector<HTMLImageElement>(".lm-feedback-shot")?.naturalWidth ?? 0) > 0);
+        const originalShot = await shot.getAttribute("src");
+        const bounds = (await shot.boundingBox())!;
+        await page.mouse.move(bounds.x + bounds.width * 0.2, bounds.y + bounds.height * 0.3);
+        await page.mouse.down();
+        await page.mouse.move(bounds.x + bounds.width * 0.7, bounds.y + bounds.height * 0.75);
+        await page.mouse.up();
+        await expect.poll(() => page.locator(".lm-feedback-mark-outline").isVisible()).toBe(true);
         await page.locator(".lm-feedback textarea").fill("背景が暗すぎる");
         // 書いている途中の Enter と空白で本文を送らない
         await page.locator(".lm-feedback textarea").press("Enter");
@@ -125,6 +136,7 @@ describe.skipIf(!e2e)("テスト版の指摘", { timeout: 900_000 }, () => {
         expect(r, name).toMatchObject({ kind: "liminalia-feedback", project: "hoshi_wo_matsu_oka", at: { file: "a", line: 3 }, body: "背景が暗すぎる", author: "テスター" });
         expect(typeof r.at.key, name).toBe("string");
         expect(r.shot?.startsWith("data:image/jpeg;base64,"), name).toBe(true);
+        expect(r.shot, name).not.toBe(originalShot);
         // F8 でも開く
         await page.keyboard.press("F8");
         await page.locator(".lm-feedback").waitFor();
@@ -149,10 +161,21 @@ describe.skipIf(!e2e)("テスト版の指摘", { timeout: 900_000 }, () => {
       await page.waitForFunction(() => document.querySelector(".message .text")?.textContent?.includes("二つ目"), null, { timeout: 30_000 });
       await page.locator(".lm-feedback-button").click();
       await page.locator(".lm-feedback textarea").fill("ここの言い回しを直したい");
+      await page.getByRole("checkbox", { name: "操作記録を添付" }).check();
       const [download] = await Promise.all([page.waitForEvent("download"), page.locator(".lm-feedback .lm-primary").click()]);
       expect(download.suggestedFilename()).toMatch(/^hoshi_wo_matsu_oka-\d{8}-\d{6}\.liminalia-feedback\.json$/);
       const data = JSON.parse(readFileSync((await download.path())!, "utf8")) as unknown;
       await page.close();
+
+      const recording = readPlayRecording(data);
+      expect(recording?.steps.length).toBeGreaterThan(1);
+      const replay = await browser.newPage({ viewport: recording!.viewport });
+      try {
+        const r = await replayPlay(replay, url, recording!, { timeout: 15_000, stuck: 5000 });
+        expect(r).toMatchObject({ ok: true, state: { pages: 2 } });
+      } finally {
+        await replay.close();
+      }
 
       // 指摘のあとで、台本の頭に行を足した
       const dir = join(root, "file");
@@ -163,6 +186,7 @@ describe.skipIf(!e2e)("テスト版の指摘", { timeout: 900_000 }, () => {
       const [thread] = readReviews(project);
       expect(thread).toMatchObject({ file: "a", line: 6, text: "二つ目のページ。", comments: [{ body: "ここの言い回しを直したい", image: expect.stringMatching(/^shots\//) }] });
       expect(existsSync(join(dir, "reviews", thread!.comments[0]!.image!))).toBe(true);
+      expect(feedbackRecording(project, thread!.id)).toEqual(recording);
       // 二度目は取り込まない。別のプロジェクトの指摘も取り込まない
       expect(importFeedback(project, [{ name: "again", data }]).skipped).toEqual([{ name: "again", reason: "duplicate" }]);
       expect(importFeedback(project, [{ name: "other", data: { ...(data as object), project: "other", time: new Date().toISOString() } }]).skipped).toEqual([{ name: "other", reason: "project" }]);

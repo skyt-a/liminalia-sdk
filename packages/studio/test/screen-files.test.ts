@@ -79,7 +79,7 @@ describe("画面のテンプレートの欄", () => {
     }
     expect(messages.length).toBe(3);
     for (const m of messages) expect(m).not.toMatch(/--force|--part|lim screens/);
-    expect(messages[0]).toBe("ui/screens/confirm/confirm.html はもうあります（今のファイルに部品を足すなら、コピーする範囲で部品を選びます）");
+    expect(messages[0]).toBe("ui/screens/confirm/confirm.html はもうあります（今のファイルにパーツを追加するなら、コピーする範囲でパーツを選びます）");
   });
 
   it("プラグインの screens.confirm が先に差し替えていれば、そのプラグインと口を返す", () => {

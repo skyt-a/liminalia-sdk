@@ -295,13 +295,13 @@ describe("lim new --ci", () => {
     expect(made.out).toContain(".github/workflows/liminalia-check.yml");
     expect(made.out).not.toContain("OWNER");
     const workflow = readFileSync(join(sample, ".github/workflows/liminalia-check.yml"), "utf8");
-    expect(workflow).toContain("lim.mjs test . --github");
-    // エンジンのリポジトリの名前は書き換えなくてよい（OWNER を書き換えるようには言わない）
-    expect(workflow).toContain("repository: skyt-a/liminalia");
+    expect(workflow).toContain("lim test . --github");
+    // 公開 npm の @liminalia/cli を使う（非公開リポジトリは参照しない）
+    expect(workflow).toContain('"@liminalia/cli@$LIMINALIA_ENGINE_VERSION"');
+    expect(workflow).not.toContain("skyt-a/liminalia");
     expect(workflow).toContain("lfs: true");
-    // エンジンは main ではなく、作ったときの lim の版のタグで取る（エンジンの変更で作品の CI が予告なく落ちない）
-    expect(workflow).toContain(`LIMINALIA_ENGINE_REF: v${engineVersion()}`);
-    expect(workflow).not.toContain("ref: main");
+    // エンジンは作ったときの lim の版で固定する（エンジンの変更で作品の CI が予告なく落ちない）
+    expect(workflow).toContain(`LIMINALIA_ENGINE_VERSION: "${engineVersion()}"`);
     expect(existsSync(join(sample, "tests/start.limtest"))).toBe(true);
     expect(readFileSync(join(blank, "tests/start.limtest"), "utf8")).toContain("expect end");
     expect(existsSync(join(dir, "plain", "tests"))).toBe(false);

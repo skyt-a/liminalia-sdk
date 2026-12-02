@@ -249,6 +249,16 @@ describe("点検", () => {
     expect(r.diagnostics).toEqual([]);
   });
 
+  it("作品の開始ラベルから状態を引き継ぎ、ファイル単独の結果と区別する", async () => {
+    writeFileSync(join(dir, "liminalia.json"), JSON.stringify({ ...ws.readConfig(), entry: "start#entry" }));
+    writeFileSync(scenario("start"), "@stop\n# entry\n@set game.key = true\n@jump epilogue");
+    writeFileSync(scenario("epilogue"), "@if game.key\n鍵を持っている。\n@else\n鍵を持っていない。\n@end");
+    const r = await ws.coverage();
+    expect(r.route).toEqual({ entry: "start#entry", runs: 1, complete: true });
+    expect(r.files.find((file) => file.file === "epilogue")?.unreached).toEqual([4]);
+    expect(r.fileCheck?.files.find((file) => file.file === "epilogue")?.unreached).toEqual([2]);
+  });
+
   it("覚えた全ルートテストの結果は、エンジンの版か設定が変わっていれば古い結果として返す", async () => {
     const path = join(dir, ".liminalia", "coverage.json");
     const r = await ws.coverage();
@@ -261,6 +271,9 @@ describe("点検", () => {
     expect(ws.lastCoverage()).toMatchObject({ at: r.at, outdated: "engine" });
     writeFileSync(path, JSON.stringify({ ...r, engine: "0.0.1" }));
     expect(ws.lastCoverage()!.outdated).toBe("engine");
+    const { route: _route, fileCheck: _fileCheck, ...withoutRoute } = r;
+    writeFileSync(path, JSON.stringify(withoutRoute));
+    expect(ws.lastCoverage()!.outdated).toBe("scope");
     // 書いてある outdated は信じない（今と比べ直す）
     writeFileSync(path, JSON.stringify({ ...r, outdated: "engine" }));
     expect(ws.lastCoverage()!.outdated).toBeUndefined();
@@ -289,17 +302,20 @@ describe("点検", () => {
     try {
       cpSync(resolve(import.meta.dirname, "../../runtime/test/fixtures/branching"), own, { recursive: true });
       const branching = await StudioWorkspace.open(loadProject(own));
-      const progress: number[] = [];
-      const r = await branching.coverage(undefined, (p) => progress.push(p.done));
+      const routeProgress: number[] = [];
+      const fileProgress: number[] = [];
+      const r = await branching.coverage(undefined, (p) => (p.phase === "route" ? routeProgress : fileProgress).push(p.done));
       expect(r.files.map((f) => [f.file, f.reached, f.lines, f.unreached])).toEqual([
         ["epilogue", 1, 1, []],
         ["start", 11, 11, []],
       ]);
       expect(r.diagnostics).toEqual([]);
       // 選び方を試し終えたら上限（ファイルごとに 8 回）より前に止める（epilogue は 1 回、start は 7 通り）。経過の数は上限の分まで進める
-      expect(progress).toHaveLength(8);
-      expect(progress.every((d, i) => i === 0 || d > progress[i - 1]!)).toBe(true);
-      expect(progress.at(-1)).toBeLessThanOrEqual(16);
+      expect(r.route).toMatchObject({ runs: 7, complete: true });
+      expect(routeProgress).toEqual([1, 2, 3, 4, 5, 6, 7]);
+      expect(fileProgress).toHaveLength(8);
+      expect(fileProgress.every((d, i) => i === 0 || d > fileProgress[i - 1]!)).toBe(true);
+      expect(fileProgress.at(-1)).toBeLessThanOrEqual(16);
     } finally {
       rmSync(own, { recursive: true, force: true });
     }

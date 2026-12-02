@@ -19,6 +19,8 @@ export interface Settings {
   bgm: number;
   /** 効果音の音量 0〜100。 */
   se: number;
+  /** 環境音の音量 0〜100。 */
+  ambience: number;
   /** スキップで未読も飛ばすか（false なら既読のページだけ飛ばし、未読で止まる）。 */
   skipUnread: boolean;
   /** スキップの速さ（fast は一ページずつ見える速さ、fastest は最速）。 */
@@ -135,6 +137,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   mute: false,
   bgm: 80,
   se: 80,
+  ambience: 80,
   skipUnread: false,
   skipSpeed: "fastest",
   readColor: "",
@@ -192,13 +195,14 @@ export const WINDOW_SCALES: readonly number[] = [0, 0.5, 0.75, 1, 1.25, 1.5, 2];
 export const DUCK_LEVEL = 0.4;
 
 type Range = { min: number; max: number; step: number };
-type RangedKey = "textSpeed" | "autoWait" | "master" | "bgm" | "se" | "voice" | "windowOpacity" | "textScale";
+type RangedKey = "textSpeed" | "autoWait" | "master" | "bgm" | "se" | "ambience" | "voice" | "windowOpacity" | "textScale";
 const BASE_RANGES: Readonly<Record<RangedKey, Readonly<Range>>> = {
   textSpeed: { min: 0, max: 80, step: 5 },
   autoWait: { min: 500, max: 5000, step: 100 },
   master: { min: 0, max: 100, step: 5 },
   bgm: { min: 0, max: 100, step: 5 },
   se: { min: 0, max: 100, step: 5 },
+  ambience: { min: 0, max: 100, step: 5 },
   voice: { min: 0, max: 100, step: 5 },
   windowOpacity: { min: 0, max: 100, step: 5 },
   textScale: { min: 80, max: 200, step: 10 },

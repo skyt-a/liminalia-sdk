@@ -2,7 +2,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HeadMark } from "@liminalia/lang";
 import type { Project } from "@liminalia/project";
-import { CAST_NOTE_MAX, FAVORITES_MAX, STUDIO_SHARED_KEYS, type FaceCrop, type StoredBreakpoint, type StudioBookmark, type StudioFavorite, type StudioState } from "../protocol.ts";
+import { AI_INSTRUCTIONS_MAX, CAST_NOTE_MAX, FAVORITES_MAX, STUDIO_SHARED_KEYS, type FaceCrop, type StoredBreakpoint, type StudioBookmark, type StudioFavorite, type StudioState } from "../protocol.ts";
+import { cleanAgentPrefs, cleanCommentAsks, cleanNotify, cleanRecipes, cleanRules, cleanThingAsks } from "../model/ai-settings.ts";
+import { cleanReferences } from "../model/ai-references.ts";
+import { cleanRoutines } from "../model/ai-routines.ts";
 import { cleanMarks } from "../model/scene-marks.ts";
 import { StudioError, writeAtomic } from "./workspace.ts";
 
@@ -14,6 +17,8 @@ export const STUDIO_STATE_FILE = join(".liminalia", "studio.json");
  * どちらも .liminalia/ の下なので、ゲームの書き出しには入らない。
  */
 export const STUDIO_SHARED_FILE = join(".liminalia", "shared.json");
+/** 公式プラグイン「AI 相談」が覚えていた設定（接続先、モデル、正本の資料）。開いたときに一度だけ、本体の置き場へ移す（元は変えない）。 */
+export const LEGACY_AI_SETTINGS = join(".liminalia", "plugins", "ai", "settings.json");
 
 const SHARED: ReadonlySet<string> = new Set(STUDIO_SHARED_KEYS);
 
@@ -42,30 +47,63 @@ function mergeShared(old: StudioState, now: StudioState): StudioState {
   const out: Record<string, unknown> = { ...old };
   for (const [k, v] of Object.entries(now)) {
     const was = out[k];
-    out[k] = was && typeof was === "object" && v && typeof v === "object" ? { ...(was as object), ...(v as object) } : v;
+    // 並び（AI の資料の一覧）は混ぜず、shared.json の値にする
+    const objects = was && typeof was === "object" && !Array.isArray(was) && v && typeof v === "object" && !Array.isArray(v);
+    out[k] = objects ? { ...(was as object), ...(v as object) } : v;
   }
   return out as StudioState;
 }
 
 /**
+ * 公式プラグイン「AI 相談」の設定（LEGACY_AI_SETTINGS）を、本体の置き場の形にする。
+ * 正本の資料の一覧は共有する置き場（aiReferences）へ、接続先とモデルなどは手元だけの置き場（aiConsult）へ。
+ * 読めない、形の違う、エンジンのエージェントではない接続先（プラグインが自前で起こす CLI）は移さない。
+ */
+function legacyAiSettings(project: Project): { references?: string[]; consult?: NonNullable<StudioState["aiConsult"]> } {
+  const raw = readObject(join(project.root, LEGACY_AI_SETTINGS));
+  if (!raw) return {};
+  const references = cleanReferences(raw.references);
+  const provider = typeof raw.provider === "string" ? raw.provider : "";
+  const options: Record<string, string> = {};
+  for (const key of ["model", "effort", "serviceTier"]) if (typeof raw[key] === "string" && raw[key] !== "") options[key] = raw[key] as string;
+  const consult = provider.startsWith("engine:") ? cleanConsult({ agent: provider.slice("engine:".length), options }) : undefined;
+  return { ...(references ? { references } : {}), ...(consult ? { consult } : {}) };
+}
+
+/**
  * 制作画面のデータを読む（studio.json と shared.json を合わせたもの）。無い、読めないときは空（壊れていても制作画面は止めない）。
  * 前の版の studio.json に共有するものがあれば、shared.json へ移す（開いたときに一度。shared.json にある値を先にする）。
+ * 公式プラグイン「AI 相談」の設定は、本体にまだ無い項目だけ、一度に限って移す（本体に値があれば、空の並びも含めて上書きしない。元のファイルは変えない）。
  */
 export function readStudioState(project: Project): StudioState {
   const personalPath = join(project.root, STUDIO_STATE_FILE);
   const sharedPath = join(project.root, STUDIO_SHARED_FILE);
   const rawPersonal = readObject(personalPath);
-  const personal = split(cleanState(rawPersonal ?? {}));
-  const shared = split(cleanState(readObject(sharedPath) ?? {})).shared;
-  if (!rawPersonal || !Object.keys(rawPersonal).some((k) => SHARED.has(k))) return { ...personal.personal, ...shared };
-  const merged = mergeShared(personal.shared, shared);
-  try {
-    writeShared(sharedPath, merged);
-    writeAtomic(personalPath, `${JSON.stringify(personal.personal, null, 2)}\n`);
-  } catch {
-    // 移せなければ（書き込めないフォルダなど）、合わせたものを返すだけにする。次に読んだときにまた移す
+  const split0 = split(cleanState(rawPersonal ?? {}));
+  let personal = split0.personal;
+  let shared = split(cleanState(readObject(sharedPath) ?? {})).shared;
+  const moveShared = !!rawPersonal && Object.keys(rawPersonal).some((k) => SHARED.has(k));
+  if (moveShared) shared = mergeShared(split0.shared, shared);
+  let writeSharedNow = moveShared;
+  let writePersonalNow = moveShared;
+  const old = legacyAiSettings(project);
+  if (old.references && shared.aiReferences === undefined) {
+    shared = { ...shared, aiReferences: old.references };
+    writeSharedNow = true;
   }
-  return { ...personal.personal, ...merged };
+  if (old.consult && personal.aiConsult === undefined) {
+    personal = { ...personal, aiConsult: old.consult };
+    writePersonalNow = true;
+  }
+  if (writeSharedNow || writePersonalNow) {
+    try {
+      if (writeSharedNow) writeShared(sharedPath, shared);
+      if (writePersonalNow) writeAtomic(personalPath, `${JSON.stringify(personal, null, 2)}\n`);
+    } catch {
+      // 移せなければ（書き込めないフォルダなど）、合わせたものを返すだけにする。次に読んだときにまた移す
+    }
+  }
+  return { ...personal, ...shared };
 }
 
 /**
@@ -110,11 +148,48 @@ const finite = (v: unknown): v is number => typeof v === "number" && Number.isFi
 /** 日ごとの文字数を覚えておく日数（画面の model/text-progress.ts の DAILY_KEEP と同じ）。 */
 const DAILY_DAYS = 400;
 
+/** 相談で最後に使ったエージェントと設定。エージェントの名前が文字でなければ無し。設定は、名前も値も空でない文字の組だけを（20 組まで）残す。 */
+function cleanConsult(raw: unknown): StudioState["aiConsult"] | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const { agent, options } = raw as { agent?: unknown; options?: unknown };
+  if (typeof agent !== "string" || agent.trim() === "" || agent.length > 100) return undefined;
+  const kept: Record<string, string> = {};
+  if (options && typeof options === "object" && !Array.isArray(options))
+    for (const [k, v] of Object.entries(options).slice(0, 20)) if (k !== "" && k.length <= 60 && typeof v === "string" && v !== "" && v.length <= 200) kept[k] = v;
+  return { agent: agent.trim(), ...(Object.keys(kept).length > 0 ? { options: kept } : {}) };
+}
+
 /** 知っている項目の、形の合うものだけを残す。 */
 function cleanState(raw: unknown): StudioState {
   const out: StudioState = {};
   if (!raw || typeof raw !== "object") return out;
-  const { faces, heads, mapPositions, reviewer, lastOpen, favorites, textGoal, textDaily, bookmarks, breakpoints, castNotes, todoWords, sceneMarks } = raw as Record<string, unknown>;
+  const { faces, heads, mapPositions, reviewer, lastOpen, favorites, textGoal, textDaily, bookmarks, breakpoints, castNotes, todoWords, sceneMarks, ai, aiInstructions, aiReferences, aiConsult, aiReferencesOff, aiRecipes, aiInstructionsInTasks, aiApprovalRules, aiAgents, aiNotify, aiApprovalDefault, aiCommentAsks, aiThingAsks } = raw as Record<string, unknown>;
+  // 「AI を使う」は切のときだけ残す（無ければ入）
+  if (ai && typeof ai === "object" && !Array.isArray(ai) && (ai as { enabled?: unknown }).enabled === false) out.ai = { enabled: false };
+  if (typeof aiInstructions === "string" && aiInstructions.trim() !== "") out.aiInstructions = aiInstructions.trim().slice(0, AI_INSTRUCTIONS_MAX);
+  // 資料の空の並びは「資料なし」の選びとして残す（無いのとは違う。移行を一度で終えるしるしにもなる）
+  const references = cleanReferences(aiReferences);
+  if (references) out.aiReferences = references;
+  // 渡さない資料は、資料の一覧にあるものだけ（一覧が無ければ持たない）
+  const off = (cleanReferences(aiReferencesOff) ?? []).filter((p) => references?.includes(p));
+  if (off.length > 0) out.aiReferencesOff = off;
+  const recipes = cleanRecipes(aiRecipes);
+  if (recipes && recipes.length > 0) out.aiRecipes = recipes;
+  // 手元だけのもの（真のとき、空でないときだけ書く）
+  if (aiInstructionsInTasks === true) out.aiInstructionsInTasks = true;
+  const rules = cleanRules(aiApprovalRules);
+  if (rules && rules.length > 0) out.aiApprovalRules = rules;
+  const prefs = cleanAgentPrefs(aiAgents);
+  if (prefs) out.aiAgents = prefs;
+  if (aiApprovalDefault === "ask" || aiApprovalDefault === "all") out.aiApprovalDefault = aiApprovalDefault;
+  const notify = cleanNotify(aiNotify);
+  if (notify) out.aiNotify = notify;
+  const commentAsks = cleanCommentAsks(aiCommentAsks);
+  if (commentAsks) out.aiCommentAsks = commentAsks;
+  const thingAsks = cleanThingAsks(aiThingAsks);
+  if (thingAsks) out.aiThingAsks = thingAsks;
+  const consult = cleanConsult(aiConsult);
+  if (consult) out.aiConsult = consult;
   const marks = cleanMarks(sceneMarks);
   if (Object.keys(marks).length > 0) out.sceneMarks = marks;
   if (bookmarks && typeof bookmarks === "object" && !Array.isArray(bookmarks)) {
@@ -193,5 +268,8 @@ function cleanState(raw: unknown): StudioState {
     }
     if (kept.length > 0) out.breakpoints = kept;
   }
+  // 定期実行（手元だけ。形の合う並びだけ残し、空なら持たない）。ほかの鍵と別の文で読む
+  const routines = cleanRoutines((raw as { aiRoutines?: unknown }).aiRoutines);
+  if (routines && routines.length > 0) out.aiRoutines = routines;
   return out;
 }

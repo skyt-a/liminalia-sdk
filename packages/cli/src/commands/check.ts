@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { CORE_COMMANDS, createRegistry, englishDiagnostic, parse, type Diagnostic, type Script } from "@liminalia/lang";
-import { assetHeads, assetNames, CONFIG_FILE, ConfigError, configSchema, engineVersionDiagnostics, listPackSources, listScenarioFiles, projectDataReader, projectFileReader, readScenarioFile } from "@liminalia/project";
+import { assetHeads, assetNames, assetSvgTexts, CONFIG_FILE, ConfigError, configSchema, engineVersionDiagnostics, listPackSources, listScenarioFiles, projectDataReader, projectFileReader, readScenarioFile } from "@liminalia/project";
 import { pluginScreens } from "@liminalia/project/screen-templates";
 import { projectDiagnostics } from "@liminalia/plugin-host";
 import { screenTemplateRules } from "@liminalia/web/screen-rules";
@@ -116,8 +116,8 @@ export function projectCheck(ctx: Context, o: { hide?: (folder: string, path: st
     dataText: (name) => read(join(ctx.project.paths.data, ...name.split("/"))) ?? undefined,
     dataFolder: relative(ctx.project.root, ctx.project.paths.data).split(sep).join("/") || "data",
     translations: (ctx.project.config.languages ?? []).slice(1).map((language) => ({ language, text: read(join(ctx.project.paths.lang, `${language}.json`)) })),
-    // 大文字と小文字の違い（asset-case-mismatch）も見る
-    assets: { exists, actual, head: assetHeads(ctx.project.paths.assets) },
+    // 大文字と小文字の違い（asset-case-mismatch）や SVG 内の外部画像参照（svg-external-image）も見る
+    assets: { exists, actual, head: assetHeads(ctx.project.paths.assets), svgText: assetSvgTexts(ctx.project.paths.assets) },
     voiceLockText: read(ctx.project.paths.voiceLock),
     // パックの台本と訳（パックだけが使う訳とボイスの鍵、パックの訳）
     packs: listPackSources(ctx.project.root),

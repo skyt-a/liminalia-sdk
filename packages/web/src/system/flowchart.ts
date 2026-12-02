@@ -145,7 +145,7 @@ export function createFlowchart(api: FlowchartScreenApi): { el: HTMLElement; bac
       Object.assign(b.style, { left: `${p.x}px`, top: `${p.y}px`, width: `${BOX_W}px`, height: `${BOX_H}px` });
       // 読んだ場面から出る選択肢の文は、箱の下に小さく出す（読む前の選択肢は伏せる）
       const choices = api.reached(s) ? api.flow.links.filter((l) => l.from === s.id && l.choice).map((l) => l.choice!) : [];
-      if (choices.length > 0) b.title = `${b.title}\n${choices.map((c) => `・${c}`).join("\n")}`;
+      if (choices.length > 0) b.title = `${b.title}\n${choices.map((c) => `- ${c}`).join("\n")}`;
       canvas.append(b);
     }
     const scroll = el("div", "lm-flow-scroll", canvas);

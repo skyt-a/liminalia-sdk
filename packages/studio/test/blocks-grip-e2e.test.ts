@@ -7,7 +7,7 @@ import type { Browser, Page } from "playwright-core";
 import { browsers, e2e } from "../../web/test/e2e/harness.ts";
 
 /**
- * ブロック表示の札のつまみ（blocks.ts の grip と pressGrip）を、lim studio を立ててブラウザで確かめる。
+ * ブロック表示の札のつまみ（blocks.tsx の grip と pressGrip）を、lim studio を立ててブラウザで確かめる。
  * 同じ段に並んだ札のつまみは、左の札の×（札の右へはみ出す 24px の押せる所）の下に隠れ、真ん中を押すと左の札が消えていた。
  * - 札のつまみは、どれも真ん中で自分のつまみに当たる（左の札の×に取られない）
  * - つまみを押しただけでは台本は変わらない

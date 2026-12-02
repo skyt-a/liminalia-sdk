@@ -6,6 +6,16 @@ import { HeadlessHost, migrateSave, migrateWith, Runtime, SAVE_VERSION, saveProb
 const sample = (version: number) => JSON.parse(readFileSync(new URL(`./fixtures/save-v${version}.json`, import.meta.url), "utf8")) as SaveData;
 const SOURCE = '@bg room\n@chara ユイ smile at=left\n@set game.n = 1\n@set game.name = "ゆい"\n一\n@set game.n += 1\n二\n三は{= game.n}';
 
+it("セーブの辞書は組み込みの名前も自分の項目として複製する", () => {
+  const rt = new Runtime(new HeadlessHost({ loadSource: async () => "" }));
+  rt.state.game.data = JSON.parse('{"__proto__":{"x":1},"toString":2,"plain":3}');
+  const copy = rt.save().game.data;
+  expect(Object.keys(copy as object)).toEqual(["__proto__", "toString", "plain"]);
+  expect(Object.getPrototypeOf(copy)).toBe(Object.prototype);
+  expect(copy).toEqual(rt.state.game.data);
+  expect(copy).not.toBe(rt.state.game.data);
+});
+
 describe("NVL の読み終えた段落", () => {
   const SCRIPT = "@nvl on\n一の{r 段|だん}\n二\n三\n@clear\n四\n";
   /** clicks 回目のクリック待ちの時点のセーブ（遊んでいてセーブするのと同じ）。 */
@@ -91,6 +101,21 @@ describe("セーブの版", () => {
     expect(() => migrateWith(raw, migrations.slice(0, 1), 3)).toThrow("変換する処理がありません");
     expect(migrateSave(sample(1))).toEqual(sample(1));
   });
+});
+
+it("旧版のゲーム変数をデータで移し、旧セーブの値を変えない", async () => {
+  const host = new HeadlessHost({ loadSource: async () => "再開。" });
+  const runtime = new Runtime(host, { gameVersion: "1.2.0", saveMigrations: [
+    { from: "", to: "1.1.0", rename: { affection: "love" } },
+    { from: "1.1.0", to: "1.2.0", defaults: { love: 0, kindness: 1 } },
+  ] });
+  await runtime.start("a");
+  const old: SaveData = { ...runtime.save(), position: { unit: "a", index: 0 }, game: { affection: 3 } };
+  delete old.gameVersion;
+  await runtime.load(old);
+  expect(runtime.state).toMatchObject({ gameVersion: "1.2.0", game: { love: 3, kindness: 1 } });
+  expect(runtime.state.game).not.toHaveProperty("affection");
+  expect(old.game).toStrictEqual({ affection: 3 });
 });
 
 describe("状態の写し（clonePlain）", () => {

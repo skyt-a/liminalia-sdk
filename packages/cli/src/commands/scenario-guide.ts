@@ -93,7 +93,7 @@ const GUIDE = `# シナリオ（.lim）の書き方
 - **既定値と同じ値は書かない**
 - どのコマンドの行にも、\`@jump\` \`@call\` \`@set\` \`@let\` \`@return\` にも \`if=(式)\` を書ける。偽ならその行を飛ばす（\`@bg room_night.jpg if=(game.night)\`。\`@if\` で一行囲むのと同じ）
 - 演出を待つかの既定はコマンドで決まる（背景や画面全体は待つ、立ち絵と音は待たない）。\`wait=true\` \`wait=false\` で変える
-- 表示だけの HTML は \`@html 名前\` 〜 \`@end\`（JS は書けない）。\`@script\` は liminalia.json の \`allowScript\` がある作品だけ
+- 表示用には \`@html 名前\` 〜 \`@end\`。計算は台本の式、作品固有の操作はプラグインの命令。
 
 ## 立ち絵
 

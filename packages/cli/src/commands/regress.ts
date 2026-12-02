@@ -39,7 +39,7 @@ export async function runRegress(dirArg: string, o: RegressOptions): Promise<boo
   for (const d of [current, baseline, diff]) mkdirSync(d, { recursive: true });
   const fileOf = (id: string) => `${id.replace(/[#/\\:*?"<>|]/g, "_")}.png`;
 
-  const { server, url } = await startPlayerServer(project, 0, true);
+  const { server, gameUrl: url } = await startPlayerServer(project, 0, true);
   const browser = await chromium.launch({ executablePath: findChromium(), args: ["--mute-audio"] });
   const changed: { id: string; ratio: number }[] = [];
   const added: string[] = [];

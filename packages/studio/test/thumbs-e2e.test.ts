@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -27,6 +27,9 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("一覧の縮小画像（lim
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "liminalia-thumbs-"));
     cpSync(TEMPLATE, dir, { recursive: true });
+    const backgrounds = join(dir, "assets", "bgimage");
+    mkdirSync(join(backgrounds, "album", "empty"), { recursive: true });
+    cpSync(join(backgrounds, "hill_dusk.webp"), join(backgrounds, "album", "scene.webp"));
     server = spawn(process.execPath, [LIM, "studio", dir, "--port", "0"], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LIMINALIA_EXIT_WITH_PARENT: "1" } });
     const url = await new Promise<string>((resolve, reject) => {
       let out = "";
@@ -51,6 +54,40 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("一覧の縮小画像（lim
     await browser?.close();
     server?.kill();
     if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("全素材の詳細と使用箇所がまだ届かなくてもフォルダと画像を開ける", async () => {
+    const preview = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "ja-JP" });
+    let sendList!: () => void;
+    let sendUsage!: () => void;
+    const list = new Promise<void>((resolve) => { sendList = resolve; });
+    const usage = new Promise<void>((resolve) => { sendUsage = resolve; });
+    try {
+      await preview.addInitScript(() => localStorage.setItem("liminalia.studio.tourDone", "1"));
+      await preview.goto(page.url());
+      await preview.waitForSelector(".cm-content", { state: "attached" });
+      await preview.route("**/api/assets/list", async (r) => { await list; await r.continue(); });
+      await preview.route("**/api/assets/usage", async (r) => { await usage; await r.continue(); });
+      await preview.evaluate(() => (window as unknown as { __liminaliaStudio: { showView(id: string): void } }).__liminaliaStudio.showView("assets"));
+      const assets = preview.locator('.view-surface[data-view="assets"]');
+      await assets.locator('.asset-tile.is-dir[data-path="album"]').click();
+      const tile = assets.locator('.asset-tile[data-path="album/scene.webp"]');
+      await expect.poll(() => tile.locator("img").evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+      await tile.click();
+      await expect.poll(() => assets.locator(".assets-detail .assets-title").textContent()).toBe("scene.webp");
+      sendList();
+      await assets.locator('.asset-tile.is-dir[data-path="album/empty"]').waitFor();
+      expect(await tile.getAttribute("class")).toContain("on");
+      await assets.locator('[data-filter="unused"]').click();
+      await assets.getByText("使用箇所を確認しています…", { exact: true }).first().waitFor();
+      expect(await assets.locator(".assets-grid .asset-tile").count()).toBe(0);
+      sendUsage();
+      await tile.waitFor();
+    } finally {
+      sendList();
+      sendUsage();
+      await preview.close();
+    }
   });
 
   it("背景の素材の一覧は、長辺 256px 以下の縮小画像を出す", async () => {

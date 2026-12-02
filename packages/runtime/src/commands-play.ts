@@ -86,13 +86,23 @@ export const PLAY_HANDLERS: Record<string, (args: Args, ctx: CommandContext) => 
   describe: (a, ctx) => ctx.present(a, false),
 
   // ---- 音 ----
-  "pause-bgm": (a, ctx) => {
-    if (ctx.state.stage.bgm) ctx.state.stage.bgm.paused = true;
-    return ctx.present(a, false);
+  "pause-bgm": async (a, ctx) => {
+    const bgm = ctx.state.stage.bgm;
+    if (bgm) {
+      bgm.paused = true;
+      if (bgm.position !== undefined) {
+        bgm.pausedAt = bgm.position;
+        delete bgm.position;
+      }
+    }
+    const position = await ctx.present(a, false);
+    if (bgm && typeof position === "number" && Number.isFinite(position) && position >= 0) bgm.pausedAt = position;
   },
-  "resume-bgm": (a, ctx) => {
-    if (ctx.state.stage.bgm) delete ctx.state.stage.bgm.paused;
-    return ctx.present(a, false);
+  "resume-bgm": async (a, ctx) => {
+    const bgm = ctx.state.stage.bgm;
+    if (bgm) delete bgm.paused;
+    await ctx.present(a, false);
+    if (bgm) delete bgm.pausedAt;
   },
   "pause-se": (a, ctx) => {
     for (const c of channels(ctx.state.stage, a.channel)) {
@@ -251,7 +261,7 @@ export const PLAY_HANDLERS: Record<string, (args: Args, ctx: CommandContext) => 
     const unlocked = (ctx.runtime.system.achievements ??= {}) as Record<string, string>;
     // はじめて解放したときだけ描画側（システム画面）へ知らせる
     if (unlocked[s(a.id)]) return;
-    unlocked[s(a.id)] = new Date().toISOString();
+    unlocked[s(a.id)] = new Date(ctx.state.clock.ms).toISOString();
     return ctx.present(a, false);
   },
   // 数を数える実績。数をシステム変数 achievement_progress に残し、目標（extra.achievements の goal）に届いたら解除する。
@@ -267,7 +277,7 @@ export const PLAY_HANDLERS: Record<string, (args: Args, ctx: CommandContext) => 
     const unlocked = (ctx.runtime.system.achievements ??= {}) as Record<string, string>;
     let reached = false;
     if (goal !== undefined && next >= goal && !unlocked[id]) {
-      unlocked[id] = new Date().toISOString();
+      unlocked[id] = new Date(ctx.state.clock.ms).toISOString();
       reached = true;
     }
     return ctx.present({ id, value: next, ...(goal !== undefined ? { goal } : {}), unlocked: reached }, false);

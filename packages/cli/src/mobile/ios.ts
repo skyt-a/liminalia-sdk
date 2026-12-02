@@ -28,6 +28,7 @@ export interface IosOptions {
   version: string;
   build: number;
   landscape: boolean;
+  portraitReader?: boolean;
   /** アイコン（PNG）。1024×1024 の透明の無い PNG にして入れる（正方形でなければ引き伸ばさずに収める）。 */
   icon: string | null;
   /** アイコンの余白と透明な所を埋める色（"#rrggbb"。build.iconBackground。省くとアイコンの縁の色、透明なら白）。 */
@@ -120,7 +121,7 @@ export function iosTeam(configured?: string): string {
   throw new Error(
     teams.size === 0
       ? "署名に使う開発チームが見つかりません。Xcode の Settings → Accounts で Apple ID を追加し、証明書（Apple Development）を作成してください"
-      : `開発チームが複数あります（${[...teams].join("、")}）。liminalia.json の build.ios.team に指定してください`,
+      : `開発チームが複数見つかりました（${[...teams].join("、")}）。プロジェクト設定の iOS 開発チームを指定してください`,
   );
 }
 
@@ -259,7 +260,7 @@ export function pickIosDevice(want: string | null): IosDevice {
   }
   const ready = all.filter((d) => d.available);
   if (ready.length === 1) return ready[0]!;
-  throw new Error(ready.length === 0 ? `インストールできる端末がありません（USB か同じネットワークで接続し、ペアリングしてください）。検出された端末: ${list(all)}` : `端末が複数あります。--device に名前か ID を指定してください: ${list(ready)}`);
+  throw new Error(ready.length === 0 ? `インストールできる端末がありません（USB か同じネットワークで接続し、ペアリングしてください）。検出された端末: ${list(all)}` : `端末が複数見つかりました。対象の端末名または ID を指定してください: ${list(ready)}`);
 }
 
 /** 端末にアプリを入れる（失敗したら投げる）。 */
@@ -292,6 +293,7 @@ const q = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 
 function infoPlist(o: IosOptions): string {
   const orientations = o.landscape ? ["UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"] : ["UIInterfaceOrientationPortrait"];
+  if (o.landscape && o.portraitReader) orientations.push("UIInterfaceOrientationPortrait");
   const list = orientations.map((x) => `\t\t<string>${x}</string>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -679,7 +681,7 @@ final class GameViewController: UIViewController, WKURLSchemeHandler, WKNavigati
     setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
     setNeedsUpdateOfHomeIndicatorAutoHidden()
   }
-  override var supportedInterfaceOrientations: UIInterfaceOrientationMask { ${o.landscape ? ".landscape" : ".portrait"} }
+  override var supportedInterfaceOrientations: UIInterfaceOrientationMask { ${o.landscape ? (o.portraitReader ? ".allButUpsideDown" : ".landscape") : ".portrait"} }
 
   func run(_ script: String) {
     web?.evaluateJavaScript(script, completionHandler: nil)

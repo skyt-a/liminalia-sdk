@@ -23,7 +23,7 @@ describe("TyranoScript の作品から作る", { timeout: 90_000 }, () => {
     const dir = join(work, "rainy");
     const r = lim(["new", dir, "--from-tyrano", BUILDER]);
     expect(r.code, r.out + r.err).toBe(0);
-    expect(r.out).toContain("シナリオ 1 ファイルを取り込みました（本文の一致 1 / 1 ファイル）");
+    expect(r.out).toContain("シナリオ 1 ファイルをインポートしました（本文の一致 1 / 1 ファイル）");
     expect(r.out).toContain("「はじめから」: room.lim");
     const config = JSON.parse(readFileSync(join(dir, "liminalia.json"), "utf8")) as { title: string; entry: string; screen: { width: number; height: number }; import?: unknown };
     // 題名と画面の大きさは TyranoScript の設定から。一度だけの取り込みなので import.tyrano は書かない
@@ -51,7 +51,9 @@ describe("TyranoScript の作品から作る", { timeout: 90_000 }, () => {
     const r = lim(["new", dir, "--from-tyrano", BUILDER, "--ci"]);
     expect(r.code, r.out + r.err).toBe(0);
     expect(r.out).toContain(".github/workflows/liminalia-check.yml");
-    expect(readFileSync(join(dir, ".github/workflows/liminalia-check.yml"), "utf8")).toContain("lim.mjs test . --github");
+    const workflow = readFileSync(join(dir, ".github/workflows/liminalia-check.yml"), "utf8");
+    expect(workflow).toContain("lim test . --github");
+    expect(workflow).toContain('"@liminalia/cli@$LIMINALIA_ENGINE_VERSION"');
     expect(readFileSync(join(dir, "tests/start.limtest"), "utf8")).toContain("expect end");
     // 取り込んだシナリオ（entry は room）で流れる
     const test = lim(["test", dir]);
@@ -66,7 +68,7 @@ describe("TyranoScript の作品から作る", { timeout: 90_000 }, () => {
   it("TyranoScript の作品でないフォルダは理由を言って止まる", () => {
     const r = lim(["new", join(work, "none"), "--from-tyrano", TEMPLATE]);
     expect(r.code).not.toBe(0);
-    expect(r.err).toContain("TyranoScript の作品のフォルダではありません");
+    expect(r.err).toContain("TyranoScript のプロジェクトフォルダではありません");
   });
 
   it("lim import --assets は、取り込みのあとに素材も写す（写す先にあるものは上書きしない）", () => {

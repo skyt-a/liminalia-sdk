@@ -35,7 +35,7 @@ export {
 export { applyFix, applyLinesFix, commandShape, squeezeLine } from "./fix.ts";
 export { sceneChangeCandidates } from "./scene-change.ts";
 export { aozoraToRuby, applyProse, proseDocument, proseEntries, proseLineHash, readProseDocument, rubyToAozora, scriptExportHtml, scriptExportLines, scriptExportText, type ProseApplyResult, type ProseEntry, type ProseRuby, type ScriptExportFormat, type ScriptExportLine } from "./proofread.ts";
-export { parse, NAME_PATTERN, speakerWithName, takeGuard, isDraftSource, setDraftSource, DRAFT_LINE, type ParseOptions } from "./parser.ts";
+export { parse, NAME_PATTERN, speakerWithName, takeGuard, isDraftSource, setDraftSource, DRAFT_LINE, splitSetOp, type ParseOptions } from "./parser.ts";
 export { isSpeechOpener, isSpeechQuote, SPEECH_BRACKETS, SPEECH_CLOSE, SPEECH_OPENERS, SPEECH_QUOTES, speechLine, speechOpenAt, stripSpeechQuotes, unquoteSpeech } from "./speech.ts";
 export { booleanShorthandConflicts, normalizeBooleanArgs, parseArgs, parseLiteral, parseTargetText, printLiteral, replaceArgumentValue, paramLocalName, VARIABLE_PATH, type ArgError } from "./args.ts";
 export { childExprs, formatExpr, parseExpr, rootNames, ExprError, FORBIDDEN_PROPERTIES, forbiddenProperties } from "./expr.ts";
@@ -62,7 +62,7 @@ export { checkSpriteFlicker, FLICKER_CHAIN, FLICKER_CHAIN_LINES, FLICKER_RESHOW_
 export { isSuggestion, SUGGESTION_CODES } from "./suggestions.ts";
 export { BOM, encodingDiagnostic, notUtf8StopMessage, scenarioEncoding, splitBom, stripBom } from "./encoding.ts";
 export { configValueProblems, jsonSyntaxError, lineColumn, placeConfigLines, PROJECT_ID_SHAPE, readConfigJson, unknownConfigKeys, VARIABLE_KEY, type JsonSchema } from "./config-check.ts";
-export { assetNameResolver, dynamicAssetUses, isLfsPointer, LFS_HEAD_BYTES, missingAssets, referencedAssetKeys, unexportedAssets, type AssetSources, type MissingAssetSources, missingAssetHint, nearestAsset } from "./missing-assets.ts";
+export { assetNameResolver, dynamicAssetUses, isLfsPointer, LFS_HEAD_BYTES, missingAssets, referencedAssetKeys, svgExternalImages, unexportedAssets, type AssetSources, type MissingAssetSources, missingAssetHint, nearestAsset } from "./missing-assets.ts";
 export { extensionOf, MEDIA_EXTENSIONS, MEDIA_TYPES, mediaKindOf, type MediaKind } from "./media.ts";
 export { escapeHtml, fillHtml, htmlPosition, HTML_ATTRIBUTES, HTML_TAGS, HTML_VOID_TAGS, scanHtml, type HtmlIssue, type HtmlJump, type HtmlScan, type HtmlSource, type HtmlValue } from "./html.ts";
 export {
@@ -135,6 +135,7 @@ export {
   type UiTitleMenu,
   type UiChoice,
   type UiConfig,
+  type UiAudioMix,
   type UiAutosave,
   type UiDefaults,
   type UiRollback,

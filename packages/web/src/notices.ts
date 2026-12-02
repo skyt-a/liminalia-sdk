@@ -1,3 +1,5 @@
+import { TEXT } from "./system/strings.ts";
+
 /**
  * 積み上げる通知（RenderContext.notify と std の @notify）。
  * - 上限（max）を超えたら、いちばん古いものを早めに下げる
@@ -140,7 +142,9 @@ export class Notices {
     p.className = "lm-notice-text";
     p.textContent = text;
     el.append(p);
-    el.setAttribute("aria-label", kind === "info" ? text : `${kind}: ${text}`);
+    const label = kind === "info" ? "" : (TEXT.a11y.noticeKinds[kind] ?? "");
+    const body = title ? `${title} ${text}` : text;
+    el.setAttribute("aria-label", label ? TEXT.a11y.notice(label, body) : body);
     return el;
   }
 

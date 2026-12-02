@@ -1,15 +1,17 @@
-import { autoLayoutRules, COMMAND_META, mergePackExtra, previewLine, parseExpr, sortPacks, type CommandDefaults, type ExtraConfig, type ItemsConfig, type PackManifest, type UiConfig } from "@liminalia/lang";
+import { autoLayoutRules, COMMAND_META, mediaKindOf, mergePackExtra, previewLine, parseExpr, sortPacks, type CommandDefaults, type ExtraConfig, type ItemsConfig, type PackManifest, type UiConfig } from "@liminalia/lang";
 import { CrashTrail, installCrashRecorder, playPlatform } from "./crash.ts";
 // プラグインの約束（@liminalia/sdk/web）が呼ぶ描画の実装を登録する
 import "./sdk-host.ts";
 import type { Runtime, SaveData, StageState, Value } from "@liminalia/runtime";
 import { combinePlugins } from "@liminalia/plugin-host";
-import type { LayoutMessage, Origin, RouteStep, StageMessage, StagePlayed, StageReply, UiReport } from "@liminalia/studio/protocol";
+import { imageRevision, updateImageRevisions, type ImageRevisions } from "@liminalia/editor/image-revisions";
+import type { PlayOffered } from "@liminalia/editor/pick";
+import type { LayoutMessage, Origin, PlayMessage, RouteStep, StageDraft, StageInputMessage, StageMessage, StagePlayed, StageReply, UiReport } from "@liminalia/studio/protocol";
 import { commandPlugins, project, webPlugins as installedPlugins } from "virtual:liminalia/project";
 import { DomHost, type AssetKind, type CastEntry, type DomHostOptions, type Extensions } from "./dom-host.ts";
 import { newerWebPlugins, PLUGIN_API_VERSION, renderSystem, themeRootClasses, withActiveTheme, type SeedSave, type SystemController, type Transitions } from "./plugin.ts";
 import { blockInputWhilePaused, StageFreeze, StageMute, TimerGate, windowTimers } from "./studio-stage.ts";
-import { readPlayFrom } from "./studio-play-from.ts";
+import { fetchPlayFrom } from "./studio-play-from.ts";
 import { StageVariables } from "./studio-vars.ts";
 import { createDefaultSystem } from "./system/default.ts";
 import { TEXT } from "./system/strings.ts";
@@ -63,12 +65,34 @@ async function fetchJson<T>(url: string, fallback: T): Promise<T> {
 declare const __LIMINALIA_EXPORT__: boolean | undefined;
 const params = new URLSearchParams(location.search);
 // 位置調整画面ではプレイヤーのメッセージ画面だけを透明な iframe に描く。
-if (import.meta.hot && params.get("ui-preview") === "page" && params.get("cast-overlay") === "1") document.documentElement.classList.add("lm-cast-overlay");
+if (import.meta.hot && params.get("ui-preview") === "page" && params.get("cast-overlay") === "1") {
+  document.documentElement.classList.add("lm-cast-overlay");
+  // iframe の要素と同じ配色にすると、ブラウザが背景の透明を保つ。
+  document.documentElement.style.setProperty("color-scheme", "light", "important");
+}
 /**
  * 制作画面の舞台として開かれた（開発サーバーのときだけ）。立ち絵の位置調整画面と同じく import.meta.hot で見る
  * （import.meta.env.DEV は NODE_ENV が production でない書き出しでも true になるため）。
  */
 const studio = !!import.meta.hot && params.get("studio") === "1";
+/** AI の案（作業コピー）の台本で遊ぶときの仕事の id（開発サーバーのときだけ）。 */
+const draftId = import.meta.hot && /^[\w-]{1,64}$/.test(params.get("draft") ?? "") ? params.get("draft") : null;
+/**
+ * 制作画面のオリジン（開発サーバーは制作画面とゲームを別の番号で出す。M-1。番号は開発サーバーが head に置く meta の liminalia-origins）。
+ * 無ければ（LAN 共有、スマホ版）同じオリジン。制作画面への知らせはこのオリジンにだけ送り、このオリジンからの頼みだけを受ける。
+ */
+const studioOrigin = ((): string => {
+  // 書き出したゲームには制作画面がいない（この下は開発サーバーのときだけ）
+  if (!import.meta.hot) return location.origin;
+  try {
+    const o = JSON.parse(document.querySelector<HTMLMetaElement>('meta[name="liminalia-origins"]')?.content ?? "null") as { studio?: number; game?: number } | null;
+    // 上に制作画面がいない（このページを直に開いた）なら、知らせは自分に届く
+    if (o && Number.isInteger(o.studio) && location.port === String(o.game) && (window.parent !== window || window.opener)) return `${location.protocol}//${location.hostname}:${o.studio}`;
+  } catch {
+    // 読めなければ同じオリジン
+  }
+  return location.origin;
+})();
 /**
  * スマホの見え方を真似る（?device=phone。Studio のプレビューの「端末」から。開発サーバーのときだけ）。
  * 指で触れる端末の UI（メニューのボタン・帯を隠す・縦向きの知らせ）と、ノッチの安全な表示領域を出す。
@@ -334,7 +358,43 @@ function assetKey(kind: AssetKind, rawPath: string): string {
   return `${kind}/${path}`;
 }
 
+let previewImages: ImageRevisions | null = null;
+const assetsRoot = new URL("assets/", document.baseURI).href;
+
+/** 表示中の img と次に使う画像を同じ版で引く。言語別素材も実際に読んだパスで照合する。 */
+function previewImageUrl(src: string): string {
+  if (!previewImages || src.startsWith("blob:") || src.startsWith("data:")) return src;
+  let url: URL;
+  let path: string;
+  try {
+    url = new URL(src, document.baseURI);
+    if (!url.href.startsWith(assetsRoot)) return src;
+    path = decodeURIComponent(url.href.slice(assetsRoot.length).split(/[?#]/, 1)[0]!);
+  } catch {
+    // プラグインが使う独自の URL は元のまま渡す。
+    return src;
+  }
+  const rev = imageRevision(previewImages, path);
+  if (!rev) return src;
+  url.searchParams.set("studioImage", String(rev));
+  return url.href;
+}
+
+let stageDraft: StageDraft | undefined;
+/** Studio プレビューでの台本テキストキャッシュ（ファイル → { text, hash }）。シナリオ更新 HMR と source 版で無効化する。 */
+const studioSourceCache = new Map<string, { text: string; hash: string }>();
+let stageSourceFile = "";
+let stageSourceHash = "";
+/** shownAt() を即座に起こすための通知口（ページ表示・終了・選択肢表示で呼ぶ）。 */
+let notifyShown: (() => void) | null = null;
+const wakeShown = () => {
+  const fn = notifyShown;
+  notifyShown = null;
+  fn?.();
+};
 const hostOptions: DomHostOptions = {
+  // 台本の行の印（開発サーバーのときだけ。data-lim-source）
+  ...(import.meta.hot ? { sourceAt: () => system.runtime?.at ?? null } : {}),
   screen: project.screen,
   root: viewport,
   cast: cast.cast,
@@ -342,11 +402,21 @@ const hostOptions: DomHostOptions = {
   extensions,
   studio,
   loadSource: async (file) => {
+    if (studio && stageDraft?.file === file) return stageDraft.text;
     if (uiPreview && file === PREVIEW_FILE) return screenPreview ? screenPreview.script() : previewScript();
     const pack = packScenario.get(file);
-    const r = await fetch(pack ? packUrl(pack, `scenario/${file}.lim`) : `project/scenario/${file.split("/").map(encodeURIComponent).join("/")}.lim`);
+    if (studio && !draftId && !pack) {
+      const cached = studioSourceCache.get(file);
+      if (cached && (file !== stageSourceFile || !stageSourceHash || cached.hash === stageSourceHash)) return cached.text;
+    }
+    // AI の案で遊ぶ（?draft=<仕事の id>。開発サーバーのときだけ）: 台本はその作業コピーから読む
+    const r = await fetch(draftId ? `/__liminalia/studio/api/agents/draft?id=${encodeURIComponent(draftId)}&file=${encodeURIComponent(file)}` : pack ? packUrl(pack, `scenario/${file}.lim`) : `project/scenario/${file.split("/").map(encodeURIComponent).join("/")}.lim`);
     if (!r.ok) throw new Error(`${file}.lim を読み込めません（${r.status}）`);
-    return r.text();
+    const text = await r.text();
+    if (studio && !draftId && !pack) {
+      studioSourceCache.set(file, { text, hash: file === stageSourceFile ? stageSourceHash : "" });
+    }
+    return text;
   },
   loadData: async (name) => {
     // ゲームの画面の見本の作り物のデータ（図鑑、調べる場所）
@@ -360,18 +430,23 @@ const hostOptions: DomHostOptions = {
     if (!pack && !import.meta.hot && project.dataFiles && !project.dataFiles.includes(file)) throw new Error(`data/${name} がありません`);
     const r = await fetch(pack ? packUrl(pack, `data/${file}`) : `project/data/${file.split("/").map(encodeURIComponent).join("/")}`);
     if (!r.ok) throw new Error(`data/${name} を読み込めません（${r.status}）`);
-    return r.json();
+    const data: unknown = await r.json();
+    return data;
   },
   asset: (kind: AssetKind, rawPath: string) => {
     // ゲームの画面の見本の作り物の絵と音、見本で当てたテーマの素材
     const sample = screenPreview?.asset(kind, rawPath);
     if (sample) return sample;
     const key = assetKey(kind, rawPath);
+    if (draftId && mediaKindOf(rawPath) === "image") {
+      return `/__liminalia/studio/api/agents/draft-image?${new URLSearchParams({ id: draftId, path: key })}`;
+    }
     const pack = packAssets.get(key);
     if (pack) return packUrl(pack, `assets/${key}`);
     const url = `assets/${(assetRenamed[key] ?? key).split("/").map(encodeURIComponent).join("/")}`;
     const hash = assetHashes[key];
-    const full = hash ? `${url}?v=${hash}` : url;
+    const base = hash ? `${url}?v=${hash}` : url;
+    const full = previewImages && (kind === "bgimage" || kind === "fgimage" || kind === "image") ? previewImageUrl(base) : base;
     const scaled = assetScale[key];
     if (scaled) registerScaledAsset(full, scaled);
     return full;
@@ -398,6 +473,7 @@ const hostOptions: DomHostOptions = {
   onPage: (at, key) => {
     lastPage = at;
     lastPageKey = key;
+    wakeShown();
     crashTrail.page(at);
     onStudioPage?.(at);
     status.textContent = `${at.file}:${at.line}${diagnostics ? `\n${devText(`エラーと警告 ${diagnostics} 件`, `${diagnostics} ${diagnostics === 1 ? "error or warning" : "errors and warnings"}`)}` : ""}`;
@@ -442,6 +518,7 @@ await savesReady;
 const factory = [...webPlugins].reverse().find((p) => p.system)?.system ?? createDefaultSystem;
 const title = [...webPlugins].reverse().find((p) => p.title)?.title;
 const system: SystemController = factory({
+  preview: studio,
   host,
   project,
   // URL で決めた言語（?lang=…。制作画面のプレビューで選んだ言語と、サイトの英語のページから開くときなど）。
@@ -515,6 +592,7 @@ const system: SystemController = factory({
   onEnd: (result) => {
     ended = true;
     window.__liminalia!.ended = true;
+    wakeShown();
     // 最後に動かした行（result.at は次に動かす命令の番号で、行ではない）
     const at = system.runtime?.at;
     console.info(`終了: ${result.reason} (${at ? `${at.file}:${at.line}` : result.at.unit})`);
@@ -586,13 +664,22 @@ if (typeof __LIMINALIA_ANALYTICS__ !== "undefined" && __LIMINALIA_ANALYTICS__ &&
 }
 // テスト版の指摘の口（lim build --feedback。製品の書き出しでは __LIMINALIA_FEEDBACK__ が false になり、この部品は束に入らない）
 if (typeof __LIMINALIA_FEEDBACK__ !== "undefined" && __LIMINALIA_FEEDBACK__ && project.feedback && !studio && !uiPreview) {
-  void import("./feedback.ts").then((m) => m.installFeedback({ stage: host.stage, project, build: buildInfo, where: () => (lastPage ? { ...lastPage, ...(lastPageKey ? { key: lastPageKey } : {}) } : null) }));
+  const { installFeedback } = await import("./feedback.ts");
+  installFeedback({
+    stage: host.stage, project, build: buildInfo,
+    where: () => (lastPage ? { ...lastPage, ...(lastPageKey ? { key: lastPageKey } : {}) } : null),
+    playState: () => {
+      const at = system.runtime?.at;
+      return { mode: system.mode, screen: system.screen, pages: system.pages, at: at ? `${at.file}:${at.line}` : null, waiting: host.waiting, choosing: host.choosing, background: system.runtime?.state.stage.background ?? null };
+    },
+  });
 }
 // 変数の監視（開発サーバーだけ。F9）。書き出しには入れない
 if (import.meta.hot && !studio && !uiPreview) void import("./var-watch.ts").then((m) => m.installVarWatch(host.stage, system));
 // 重さの計測（開発サーバーだけ。F10。lim profile も読む）。書き出しには入れない
 if (import.meta.hot && !studio && !uiPreview) void import("./perf-watch.ts").then((m) => m.installPerfWatch(host.stage));
-// テストプレイの道具（開発サーバーだけ）: シナリオが変わったら「この場所から読み直す」（⇧R）、このページをシナリオで開く（⇧E）、実行時の問題を隅に。
+// テストプレイの道具（開発サーバーだけ）: シナリオが変わったら「この場所から読み直す」（⇧R）、このページをシナリオで開く（⇧E）、実行時の問題を隅に、
+// この場面にコメント（M）。
 // 書き出しには入れない
 if (import.meta.hot && !studio && !uiPreview) {
   const hot = import.meta.hot;
@@ -605,6 +692,9 @@ if (import.meta.hot && !studio && !uiPreview) {
       hot,
       corner: params.get("autostart") !== "1",
       belowStatus: !play,
+      // コメントの道具は、プロジェクトの台本で遊ぶ、独立したテストプレイのウィンドウ（タブ）だけ。AI の案で遊ぶときは、台本が作業コピーのもので、
+      // 行がプロジェクトの行と合わない。制作画面の中に並べた枠（案の比較）は小さく、M もゲームのキーのままにする
+      comment: !draftId && window.parent === window,
     });
     for (const d of early.splice(0)) playDev.diagnostic(d);
   });
@@ -629,6 +719,11 @@ if (import.meta.hot) {
   }
   // 作品のデータやプラグインのコードが変わった（vite.config.ts の playerOnlyReload）。プレイヤーだけ読み直す
   import.meta.hot.on("liminalia:player-reload", () => location.reload());
+  // シナリオが保存されたらキャッシュを消す
+  import.meta.hot.on("liminalia:scenario-changed", (data?: { file?: string }) => {
+    if (data?.file) studioSourceCache.delete(data.file);
+    else studioSourceCache.clear();
+  });
   // 変数の初期値とコマンドの既定値（次の「はじめから」・ロードから効く）と見た目と操作の設定（すぐ効く）が変わった
   import.meta.hot.on("liminalia:live-config", (sent: { variables?: Record<string, Value>; ui?: UiConfig; templates?: Record<string, string>; extra?: ExtraConfig; items?: ItemsConfig; languages?: string[]; commandDefaults?: CommandDefaults; autoLayout?: unknown; version?: string }) => {
     // ゲームの画面の見本は、見本の上書き（テーマ、言語、作り物のおまけと持ち物）を重ね直す
@@ -736,15 +831,24 @@ const SHOWN_TIMEOUT = 3000;
  * システム画面によっては loadSave がページを出す前に解決する（ロードの幕を下ろしてから組み立て直すものなど）ので、
  * ページが出るか、実行器が選択肢で止まるまで待つ（上限 SHOWN_TIMEOUT。過ぎたら実行器の今の位置）。
  */
-async function shownAt(): Promise<{ file: string; line: number } | null> {
+async function shownAt(stale?: () => boolean): Promise<{ file: string; line: number } | null> {
   const deadline = performance.now() + SHOWN_TIMEOUT;
   for (;;) {
+    if (stale?.()) return null;
     if (lastPage) return lastPage;
     if (ended) return null;
     const at = system.runtime?.at ?? null;
     if ((at && host.choosing) || performance.now() > deadline) return at;
-    // 隠れた iframe では requestAnimationFrame が止まるので、時間で待つ
-    await wait(16);
+    // ページ・終了・選択肢の通知で即座に起き、万一イベントを逃しても短い間隔で確かめる
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        if (notifyShown === done) notifyShown = null;
+        resolve();
+      };
+      notifyShown = done;
+      const timer = setTimeout(done, 16);
+    });
   }
 }
 
@@ -762,7 +866,7 @@ let shows = 0;
 let stageTurn: Promise<unknown> = Promise.resolve();
 function connectStudio(timers: TimerGate): void {
   const studioWindow: Window = window.parent !== window ? window.parent : (window.opener ?? window.parent);
-  const reply = (m: StageReply) => studioWindow.postMessage(m, location.origin);
+  const reply = (m: StageReply) => studioWindow.postMessage(m, studioOrigin);
   const freeze = new StageFreeze(timers, host.audio);
   const mute = new StageMute(host.audio);
   const controlled = () => reply({ type: "liminalia:stage-controlled", paused: freeze.paused, muted: mute.isMuted });
@@ -777,10 +881,13 @@ function connectStudio(timers: TimerGate): void {
     assigned[path] = { file: at.file, line: at.line };
   };
   // 値を変えて試す（stage-set-var）と、プレビューが今出している行と、実行器が動いているか（命令の行の画面や終わったプレイには実行器が無い）
-  const stageVars = new StageVariables();
+  let stageVars = new StageVariables();
   let stageAt: { file: string; line: number } | null = null;
   let live = false;
   let stillNext: SaveData | null = null;
+  /** 別ウィンドウで開いたプレビュー（popup）の中だけで出す、コメント追加 UI。 */
+  const stageComment: Promise<import("./stage-comment.ts").StageCommentHandle> | null =
+    window.parent === window && window.opener ? import("./stage-comment.ts").then((m) => m.installStageComment({ reply, currentAt: () => stageAt })) : null;
   const played = (): StagePlayed | null => {
     const rt = system.runtime;
     // ページ（選択肢）を出し始めた時点の save() は、そのページから再開するセーブ（現在地の行の状態と同じ時点）
@@ -829,6 +936,8 @@ function connectStudio(timers: TimerGate): void {
   host.choose = async (...args) => {
     const at = system.runtime?.at ?? null;
     progress(at);
+    // choose() が host.choosing = true を立てた直後に shownAt() を起こす
+    queueMicrotask(wakeShown);
     const picked = await choose(...args);
     const [texts, , looks] = args;
     if (at && picked !== null) choices.push({ file: at.file, line: at.line, option: picked, text: texts[picked] || looks?.[picked]?.image || "" });
@@ -839,24 +948,41 @@ function connectStudio(timers: TimerGate): void {
     const turn = stageTurn.then(() => (seq === shows ? work() : undefined));
     stageTurn = Promise.race([turn, wait(STAGE_TURN_TIMEOUT)]).catch((e: unknown) => console.warn(e));
   };
-  const showSave = (save: SaveData) => {
+  async function playSequence(seq: number, sequence: NonNullable<Extract<StageMessage, { type: "liminalia:stage-show" }>["sequence"]>): Promise<void> {
+    const timeout = performance.now() + 10 * 60_000;
+    while (seq === shows && !ended && !freeze.paused && performance.now() < timeout) {
+      const at = lastPage as { file: string; line: number } | null;
+      if (host.choosing || !at || at.file !== sequence.file || at.line >= sequence.through) return;
+      if (host.waiting) {
+        await wait(sequence.hold);
+        if (seq === shows && !freeze.paused && !ended && host.waiting && lastPage === at) host.advance();
+      } else await wait(25);
+    }
+  }
+  const showSave = (save: SaveData, draft?: StageDraft, sequence?: Extract<StageMessage, { type: "liminalia:stage-show" }>["sequence"], source?: string) => {
     if (!system.loadSave) return;
     const loadSave = system.loadSave.bind(system);
     const seq = ++shows;
+    wakeShown();
     progressing = false;
     enqueue(seq, async () => {
       lastPage = null;
       ended = false;
       assigned = {};
       choices = [];
-      await loadSave(save);
-      const at = await shownAt();
+      const instant = !!draft || !!stageDraft;
+      stageDraft = draft;
+      stageSourceFile = save.position.unit.split("::")[0] ?? "";
+      stageSourceHash = source ?? "";
+      await loadSave(save, { instant });
+      const at = await shownAt(() => seq !== shows);
       if (seq === shows) {
         stageAt = at;
         live = at !== null;
         const rt = system.runtime;
         reply({ type: "liminalia:stage-shown", at, ...(rt ? { system: rt.system } : {}) });
         progressing = true;
+        if (sequence) void playSequence(seq, sequence);
       }
     });
   };
@@ -864,10 +990,10 @@ function connectStudio(timers: TimerGate): void {
     if (!stillNext || freeze.paused || (event.target instanceof Element && event.target.closest("button, a, input, select, textarea"))) return;
     const next = stillNext;
     stillNext = null;
-    showSave(next);
+    showSave(next, stageDraft);
   }, { capture: true });
   window.addEventListener("message", (e: MessageEvent<StageMessage>) => {
-    if (e.origin !== location.origin || e.source !== studioWindow) return;
+    if (e.origin !== studioOrigin || e.source !== studioWindow) return;
     const m = e.data;
     if (m?.type === "liminalia:stage-show" || m?.type === "liminalia:stage-still") {
       // 止めて待っていた実行器は、新しい頼みで捨てる（進めない）
@@ -875,24 +1001,29 @@ function connectStudio(timers: TimerGate): void {
       // 変えて試した値は組み立て直すと元に戻す
       live = false;
       stillNext = null;
-      stageVars.restore();
+      stageVars = new StageVariables();
     }
     if (m?.type === "liminalia:stage-show") {
       if (!system.loadSave) {
         console.warn("このシステム画面は loadSave を持たないため、Studio のプレビューに使えません");
         return;
       }
-      showSave(m.save);
+      showSave(m.save, m.draft, m.sequence, m.source);
     } else if (m?.type === "liminalia:stage-still") {
       const seq = ++shows;
+      wakeShown();
       progressing = false;
       enqueue(seq, async () => {
+        stageDraft = m.draft;
         await showStill(m.stage);
         if (seq === shows) {
           stillNext = m.next ?? null;
           reply({ type: "liminalia:stage-still-shown" });
         }
       });
+    } else if (m?.type === "liminalia:stage-images") {
+      updateImageRevisions(previewImages ??= {}, m.paths);
+      host.refreshPreviewImages(previewImageUrl, !m.paths || m.paths.some(path => path.startsWith("fgimage/")));
     } else if (m?.type === "liminalia:stage-cast") {
       void host.replaceCast(m.cast, system.runtime?.state.stage ?? null);
     } else if (m?.type === "liminalia:stage-pause") {
@@ -925,6 +1056,9 @@ function connectStudio(timers: TimerGate): void {
     } else if (m?.type === "liminalia:stage-mute") {
       mute.set(m.muted);
       controlled();
+    } else if (m?.type === "liminalia:stage-resize") {
+      // 別ウィンドウの舞台: 中身をその大きさにする（resizeTo は外枠の大きさなので、いまの枠の厚みを足す）
+      if (window.opener && window.parent === window) window.resizeTo(m.width + window.outerWidth - window.innerWidth, m.height + window.outerHeight - window.innerHeight);
     } else if (m?.type === "liminalia:stage-set-var") {
       // 頼みの順番の後ろで行う（組み立て直しの途中の実行器に入れない）。止めていても効く
       const { path, value } = m;
@@ -933,11 +1067,75 @@ function connectStudio(timers: TimerGate): void {
         const error = rt && live && !ended ? stageVars.set(rt, path, value) : "no-play";
         reply({ type: "liminalia:stage-var-set", path, value, at: stageAt, played: played(), ...(error ? { error } : {}) });
       });
+    } else if (m?.type === "liminalia:stage-comment-state" || m?.type === "liminalia:stage-comment-mode" || m?.type === "liminalia:stage-comment-ack") {
+      void stageComment?.then((h) => h.handle(m));
     }
   });
-  // 閉じるときも、変えて試した system の変数を残さない（システム画面が書き残す前に戻す）
-  window.addEventListener("pagehide", () => stageVars.restore(), { capture: true });
+  forwardStudioInput(studioWindow);
+  installPick(studioWindow);
   reply({ type: "liminalia:stage-ready" });
+}
+
+/**
+ * 制作画面の「プレビューの要素を指す」（pick.ts。指すを始めるまで読み込まない。開発サーバーのときだけ呼ぶ）。親の画面（制作画面のオリジン）の窓からだけ受ける。
+ * 入力は制作画面が受け持ち、座標だけが届くので、ゲームは入力を受けない（指しても本文は進まず、止めていても指せる）。
+ */
+function installPick(studioWindow: Window): void {
+  let picker: Promise<import("./pick.ts").Picker> | null = null;
+  window.addEventListener("message", (e: MessageEvent<unknown>) => {
+    if (e.origin !== studioOrigin || e.source !== studioWindow) return;
+    const type = (e.data as { type?: unknown } | null)?.type;
+    if (typeof type !== "string" || !type.startsWith("liminalia:pick-")) return;
+    picker ??= import("./pick.ts").then((m) => m.createPicker({ reply: (r) => studioWindow.postMessage(r, studioOrigin) }));
+    void picker.then((p) => p.handle(e.data));
+  });
+}
+
+/**
+ * 舞台が入力を持っていても、制作画面のキー（⌘・Ctrl との組み合わせ、F2・F6・F12）とマウスの戻る・進むは制作画面で効くように、
+ * 既定の動き（ページの保存・印刷など）を止めて制作画面へ送る（StageInputMessage。制作画面の panes/stage.tsx が受け直す）。
+ * 本文を送る・選ぶキー（Enter、Space、矢印など）は舞台のまま。
+ */
+/**
+ * 制作画面のショートカット（@liminalia/studio の client/app/keys.ts と model/stage-controls.ts）か。舞台に入力欄があれば
+ * 打ち込みとクリップボード（⌘C・⌘V など）は舞台のまま。修飾キーだけの押し下げと、ブラウザの再読み込み・開発者ツールは送らない。
+ */
+function studioShortcut(e: KeyboardEvent): boolean {
+  if (["Meta", "Control", "Shift", "Alt"].includes(e.key)) return false;
+  const typing = e.target instanceof HTMLElement && !!e.target.closest("input, textarea, select, [contenteditable]");
+  const mod = e.metaKey || e.ctrlKey;
+  if (!mod) return !e.altKey && (e.key === "F2" || e.key === "F6" || e.key === "F12" || (e.key === "?" && !typing));
+  const key = e.key.toLowerCase();
+  if (e.altKey) return !e.shiftKey && ["KeyK", "KeyR", "KeyP"].includes(e.code);
+  // ⌘⇧: 舞台の操作（止める・音・大きく・全画面・追従）と、すべてのファイルから探す
+  if (e.shiftKey) return ["p", "m", "b", "enter", "j", "f", "z", "+", ";"].includes(key) || /^Digit[1-9]$/.test(e.code);
+  if (typing && ["a", "c", "v", "x", "z", "y"].includes(key)) return false;
+  return ["k", "p", "[", "]", "s", "f", "=", "+", "-", "0", "e", "z", "y", "/"].includes(key) || /^Digit[1-9]$/.test(e.code);
+}
+
+function forwardStudioInput(studioWindow: Window): void {
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (!studioShortcut(e)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      studioWindow.postMessage({ type: "liminalia:stage-key", key: e.key, code: e.code, metaKey: e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, repeat: e.repeat } satisfies StageInputMessage, studioOrigin);
+    },
+    true,
+  );
+  for (const type of ["mousedown", "mouseup"] as const) {
+    window.addEventListener(
+      type,
+      (e) => {
+        if (e.button !== 3 && e.button !== 4) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (type === "mouseup") studioWindow.postMessage({ type: "liminalia:stage-mouse", button: e.button } satisfies StageInputMessage, studioOrigin);
+      },
+      true,
+    );
+  }
 }
 
 /**
@@ -948,13 +1146,13 @@ function connectStudio(timers: TimerGate): void {
 async function showStill(stage: StageState): Promise<void> {
   system.runtime?.dispose();
   lastPage = null;
-  await host.present({ type: "command", name: "restore", args: {}, wait: false, stage });
+  await host.reconcile({ stage });
 }
 
 const start = params.get("start") ?? (project.titleScreen ? null : project.entry);
 const autostart = params.get("autostart") === "1";
 /** 制作画面の「ここから遊ぶ」が置いたセーブ（?play=1&from=。開発サーバーのときだけ。読めなければ一緒に付いてくる ?start= から始める）。 */
-const playFrom = import.meta.hot && play ? readPlayFrom(params.get("from")) : null;
+const playFrom = import.meta.hot && play ? await fetchPlayFrom(params.get("from")) : null;
 
 /** 開発用の開始位置から始める。?autostart=1 でなければ「クリックで開始」を挟む（音を鳴らすには押す操作が要るため）。 */
 function startOnClick(run: () => void): void {
@@ -989,7 +1187,7 @@ if (screenPreview) {
     window.addEventListener("resize", () => reportLayout());
     // 制作画面の頼みで今の配置を知らせ、引いている間の見た目を当てる（保存はしない。保存したら live-config と cast で当て直す）
     window.addEventListener("message", (e: MessageEvent<LayoutMessage>) => {
-      if (e.source !== window.parent || e.origin !== location.origin) return;
+      if (e.source !== window.parent || e.origin !== studioOrigin) return;
       const msg = e.data;
       if (msg?.type === "liminalia:layout-probe") reportLayout();
       else if (msg?.type === "liminalia:layout-draft") {
@@ -1051,13 +1249,42 @@ if (screenPreview) {
 // 読み込みの表示（index.html）を外す（ここからはゲームの画面が出る）
 document.getElementById("lm-boot")?.remove();
 
+// 案の比較: 制作画面の中に並べた枠（?play=1）を、制作画面の頼みで一回進める（枠を一つずつ押さなくてよい。開発サーバーのときだけ）
+if (import.meta.hot && play && window.parent !== window) {
+  // 案の比較のプレビュー（これも ?play=1 の枠）の「指す」
+  installPick(window.parent);
+  // 今出している選択肢の文を、親の画面（案の比較）へ知らせる（変わったときだけ。出ていなければ空の並び）。選ぶのは親の頼み（play-step の choose）
+  let offeredKey = "";
+  setInterval(() => {
+    const options = (host.offered()?.options ?? []).filter((x): x is string => typeof x === "string" && x !== "").slice(0, 12);
+    const key = JSON.stringify(options);
+    if (key === offeredKey) return;
+    offeredKey = key;
+    window.parent.postMessage({ type: "liminalia:play-offered", options: options.map((x) => x.slice(0, 120)) } satisfies PlayOffered, studioOrigin);
+  }, 300);
+  window.addEventListener("message", (e: MessageEvent<PlayMessage>) => {
+    if (e.source !== window.parent || e.origin !== studioOrigin || e.data?.type !== "liminalia:play-step") return;
+    const offered = host.offered();
+    if (offered) {
+      // 選択肢などが出ている: 指した文と同じ選択肢（なければ、文を含むもの）を選ぶ。当てはまるものがなければ、書き手が選ぶ
+      const want = (e.data.choose ?? "").trim();
+      if (!want) return;
+      const at = offered.options.findIndex((o) => o === want);
+      const near = at >= 0 ? at : offered.options.findIndex((o) => o !== null && o.includes(want));
+      if (near >= 0) host.chooseOffered(offered.id, near);
+    } else if (host.waiting) {
+      host.advance();
+    }
+  });
+}
+
 /** 見本で、プラグインが差し替えた画面と、効かない項目を制作画面（ゲームの設定）へ知らせる（ui-probe.ts）。 */
 function reportUi(): void {
   // 描き終えてから測る（設定を当てた直後の配置も入るように）
   requestAnimationFrame(() => {
     const probe = uiPreview === "page" || uiPreview === "choice" ? probeUi(host.context) : { probed: [], ignored: [] };
     const report: UiReport = { type: "liminalia:ui-report", replaced: replacedScreens(webPlugins), ...probe };
-    window.parent.postMessage(report, location.origin);
+    window.parent.postMessage(report, studioOrigin);
     reportLayout();
   });
 }
@@ -1071,6 +1298,6 @@ function layoutProbe(): Promise<typeof import("./layout-probe.ts")> {
 function reportLayout(): void {
   if (!layoutMode) return;
   void Promise.all([layoutProbe(), host.context.spriteReady()]).then(([probe]) =>
-    requestAnimationFrame(() => window.parent.postMessage(probe.layoutReport(host.context, system.runtime?.state.stage, host.context.cast), location.origin)),
+    requestAnimationFrame(() => window.parent.postMessage(probe.layoutReport(host.context, system.runtime?.state.stage, host.context.cast), studioOrigin)),
   );
 }

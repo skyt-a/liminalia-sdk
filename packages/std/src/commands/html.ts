@@ -1,6 +1,6 @@
 import { fillHtml, scanHtml } from "@liminalia/lang";
-import { display, type Args } from "@liminalia/runtime";
-import { t, type CommandDefinition } from "@liminalia/plugin-host";
+import { display, EvalError, type Args, type PluginContext, type PluginContract } from "@liminalia/runtime";
+import { nativeInteraction, t, type CommandDefinition } from "@liminalia/plugin-host";
 import { IMAGE_LAYERS, num, readExtra, text, writeExtra, type ImageLayer, type LayerItem } from "./image.ts";
 
 /**
@@ -41,7 +41,35 @@ function removeHtml(images: Partial<Record<ImageLayer, LayerItem[]>>, name: stri
   }
 }
 
-const htmlCommand: CommandDefinition = {
+const PLUGIN_ID = "std.html";
+
+function htmlOptions({ args }: PluginContext) {
+  const routes = args.routes as unknown as { id: string; label: string; target: string }[];
+  return routes;
+}
+
+const htmlContract: PluginContract = Object.freeze<PluginContract>({
+  id: PLUGIN_ID,
+  version: 1,
+  schema: { type: "null" },
+  initial: () => ({ screen: PLUGIN_ID, value: null }),
+  validate(state) {
+    if (!state || (state.screen !== PLUGIN_ID && state.screen !== null) || state.value !== null) throw new EvalError("Invalid HTML screen");
+  },
+  render: (context) => ({ options: htmlOptions(context), presentation: { ...context.args } }),
+  enumerateEvents: (context) => htmlOptions(context).map(({ id }) => id),
+  reduce(context, event) {
+    const choice = htmlOptions(context).find(({ id }) => id === event);
+    if (!choice) throw new EvalError("Unavailable HTML event");
+    return {
+      nextState: { screen: null, value: null },
+      effects: [{ type: "plugin-result", pluginId: PLUGIN_ID, value: choice.target }],
+      gamePatches: [],
+    };
+  },
+});
+
+const htmlCommand = nativeInteraction({
   name: "html",
   summary: "JS なしの HTML（カード・表・押して飛ぶボタンなど）を前景レイヤーに置く。@html の行と @end の行のあいだに HTML を書く。@html-hide で消すまで残る",
   positional: ["name"],
@@ -58,6 +86,11 @@ const htmlCommand: CommandDefinition = {
   },
   example: '@html notice x=100 y=80 width=600 time=300ms wait=true\n<div class="card">今日は {= game.day} 日目</div>\n<button data-jump="#market">市場へ</button>\n@end',
   async run(args, ctx) {
+    if (ctx.state.interaction?.pluginId === PLUGIN_ID) {
+      const target = await ctx.interact({});
+      if (typeof target === "string") await ctx.runtime.jump(target);
+      return;
+    }
     const body = ctx.body ?? "";
     const scan = scanHtml(body);
     const html = fillHtml(body, scan.values, (v) => display(ctx.runtime.eval(v.expr)));
@@ -75,20 +108,13 @@ const htmlCommand: CommandDefinition = {
       await ctx.present(presented, args.wait === true);
       return;
     }
-    ctx.resumeHere();
     const file = ctx.state.position.unit.split("::")[0]!;
-    const outcomes = scan.jumps.map((j) => ({ label: j.label, target: j.target.startsWith("#") ? `${file}${j.target}` : j.target, value: j.target }));
-    // 描画側は押した要素の data-jump を返す。画面なしなら一覧を選択肢として選ばせる
-    const answer = await ctx.present(presented, true);
-    const target = await ctx.pick(outcomes, typeof answer === "string" && outcomes.some((o) => o.value === answer) ? answer : null);
-    if (target === null) {
-      ctx.runtime.stop();
-      return;
-    }
-    await ctx.runtime.jump(target);
+    const routes = scan.jumps.map((j) => ({ label: j.label, target: j.target.startsWith("#") ? `${file}${j.target}` : j.target, id: j.target }));
+    const target = await ctx.interact({ ...presented, routes });
+    if (typeof target === "string") await ctx.runtime.jump(target);
   },
   // 押して飛ぶ先は引数ではなく中身にあるので、地図には lang の story-map が中身から読んで矢印を引く
-};
+}, { id: PLUGIN_ID, load: async () => htmlContract });
 
 const htmlHideCommand: CommandDefinition = {
   name: "html-hide",

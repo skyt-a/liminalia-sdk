@@ -1,5 +1,5 @@
 import type { Diagnostic } from "@liminalia/lang";
-import type { Position, StageState, VoiceCue } from "./state.ts";
+import type { RuntimeSnapshot, StageState, VoiceCue } from "./state.ts";
 import type { PrefetchItem } from "./prefetch.ts";
 import type { Value } from "./value.ts";
 
@@ -55,7 +55,7 @@ export type PresentEvent =
    * key はページの鍵（@liminalia/lang の pageKeys。行を足しても変わらない。既読を覚えるのに使う）。
    * with は同じページで同時に話すほかの話者（二つ目のボイスの who。話者と同じ人は入れない）。label はその人の名前欄の名前（話者名と違うときだけ）。
    */
-  | { type: "page"; speaker: string | null; label?: string; at: { file: string; line: number }; key?: string; voice?: VoiceCue; with?: CoSpeaker[] }
+  | { type: "page"; speaker: string | null; label?: string; at: { file: string; line: number }; key?: string; voice?: VoiceCue; with?: CoSpeaker[]; revealed?: boolean }
   | { type: "text"; text: string; ruby: string | null; style: TextStyle }
   | { type: "br" }
   /**
@@ -71,6 +71,8 @@ export type PresentEvent =
   | { type: "command"; name: string; args: Record<string, Value>; wait: boolean; stage: StageState; skip?: boolean; autoplay?: boolean; interactive?: boolean; afterPage?: boolean };
 
 export interface Host {
+  /** 実時間を使うプレイヤーは、今の時刻を入力値として渡す。 */
+  clock?(): { ms: number; offsetMinutes: number };
   /** ファイル名（拡張子なし）から .lim の中身を返す。 */
   loadSource(file: string): Promise<string>;
   /**
@@ -80,6 +82,8 @@ export interface Host {
   loadData?(name: string): Promise<unknown>;
   /** 命令によっては結果（選ばれた行き先など）を返す。 */
   present(event: PresentEvent, signal: AbortSignal): Promise<Value | void>;
+  /** スナップショットを現在の画面として適用する。 */
+  reconcile?(snapshot: Pick<RuntimeSnapshot, "stage" | "dialogue">, signal: AbortSignal): Promise<void>;
   /** クリック（本文の送り）を待つ。 */
   waitClick(signal: AbortSignal): Promise<void>;
   /**
@@ -104,9 +108,9 @@ export interface Host {
    * 同じものが何度も来るので、描画側で重複を除く。
    */
   prefetch?(items: PrefetchItem[]): void;
-  /** @script を実行する。省略時は実行せず診断を出す。 */
-  runScript?(code: string, at: Position): Promise<void>;
   onDiagnostic?(diagnostic: Diagnostic): void;
+  /** 画面なしの探索が、式から読まれた訪問回数を状態の比較に使う。 */
+  onVisitCountRead?(key: string): void;
   /**
    * 自動確認（lim playtest・lim shot・全ルートテストなど、人が操作せずに流す）で動いているか。true なら、autoplay を持つ命令
    * （遊ぶ人の操作を待つ画面や動画）は描かずに、命令の autoplay の答えで進める。画面なしの Host（HeadlessHost）は常に true。

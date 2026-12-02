@@ -65,7 +65,7 @@ function titleJump(pm: Readonly<Record<string, string | undefined>>): { name: st
  */
 export async function createFromTyrano(dir: string, o: TyranoNewOptions): Promise<TyranoNewResult> {
   const source = resolve(o.source);
-  if (!isTyranoProject(source)) throw new Error(`${o.source} は TyranoScript の作品のフォルダではありません（data/scenario に .ks がありません）`);
+  if (!isTyranoProject(source)) throw new Error(`${o.source} は TyranoScript のプロジェクトフォルダではありません（data/scenario に .ks ファイルがありません）`);
   const info = readTyranoConfig(source);
   const size = { width: Math.round(info.width), height: Math.round(info.height) };
   const usable = Number.isInteger(size.width) && Number.isInteger(size.height) && size.width >= 320 && size.height >= 320 && size.width <= 7680 && size.height <= 7680;
@@ -108,10 +108,10 @@ export async function createFromTyrano(dir: string, o: TyranoNewOptions): Promis
       "",
       "## 新しいプロジェクト",
       "",
-      `- 取り込み元: ${source}`,
-      `- 「はじめから」: ${entry}.lim${start ? `（title_screen.ks か first.ks の飛び先）` : "（飛び先が分からないため、最初の台本）"}`,
-      `- first.ks と title_screen.ks は取り込んでいません（起動とタイトル画面は Liminalia のものを使います）`,
-      "- 一度だけの取り込みです。TyranoScript の側で書き続けて取り込み直すときは、プロジェクトの設定の「インポート元」に TyranoScript の作品を書きます",
+      `- インポート元: ${source}`,
+      `- 「はじめから」: ${entry}.lim${start ? `（title_screen.ks または first.ks のジャンプ先）` : "（ジャンプ先が分からないため、最初のシナリオ）"}`,
+      `- first.ks と title_screen.ks はインポートしていません（起動とタイトル画面は Liminalia のものを使います）`,
+      "- 一度だけのインポートです。TyranoScript 側で書き続けて再インポートする場合は、プロジェクト設定の「インポート元」に TyranoScript のプロジェクトを指定してください",
       "",
     ].join("\n") + assetCopyReport(assets),
   );
@@ -154,7 +154,7 @@ export function tyranoSummary(c: TyranoImportCounts, language: "ja" | "en" = "ja
     ];
   }
   return [
-    `シナリオ ${c.files} ファイルを取り込みました（本文の一致 ${c.matched} / ${c.checked} ファイル）`,
+    `シナリオ ${c.files} ファイルをインポートしました（本文の一致 ${c.matched} / ${c.checked} ファイル）`,
     c.issues > 0 ? `手作業が必要な箇所とエラーが ${c.issues} 件あります` : "手作業が必要な箇所はありません",
     `素材 ${c.copied} 件をコピーしました（${mb} MB）`,
   ];

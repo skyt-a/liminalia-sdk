@@ -30,8 +30,7 @@ export interface PlayStart {
 }
 
 /** 行の中の、始める命令の行（選択肢・@script の中なら、そのまとまりの頭）。始められなければ null。 */
-export function startLine(lines: readonly string[], speakers: readonly string[], line: number): number | null {
-  const table = classifyLines(lines, speakers);
+export function startLine(lines: readonly string[], speakers: readonly string[], line: number, table = classifyLines(lines, speakers)): number | null {
   let at = Math.min(Math.max(line, 1), lines.length);
   if (table[at - 1]?.inDefine) return null;
   while (at > 1 && (table[at - 1]?.kind === "option" || table[at - 1]?.kind === "script" || (table[at - 1]?.kind === "comment" && table[at - 2]?.kind === "option"))) at--;
@@ -71,6 +70,13 @@ export function playStart(sweep: Pick<Sweep, "file" | "base" | "lines" | "after"
   // 本文・選択肢の行は、その行の状態のセーブ（現在地のプレビューと同じ）
   const own = sweep.lines[at];
   if (own) return { save: lineSave(sweep, own), line: at, basis: "line" };
+  const beforeCommand = sweep.after[at]?.before;
+  const exactStage = beforeCommand ? sweep.stages[beforeCommand.stage] : undefined;
+  if (beforeCommand && exactStage) {
+    const game = { ...sweep.base.game, ...beforeCommand.save.game };
+    for (const key of beforeCommand.unset ?? []) delete game[key];
+    return { save: { ...beforeCommand.save, game, stage: exactStage }, line: at, basis: "line" };
+  }
   // 骨組みにするページ（このファイルの外側の流れのもの）。その行より後の最初のもの、無ければ前の最後のもの
   const pages = Object.keys(sweep.lines)
     .map(Number)
@@ -87,9 +93,9 @@ export function playStart(sweep: Pick<Sweep, "file" | "base" | "lines" | "after"
     position: { unit: sweep.file, index },
     stage: structuredClone(before?.stage ?? sweep.base.stage ?? initialStage()),
     game: structuredClone(before?.game ?? sweep.base.game),
+    ...(sweep.base.temp ? { temp: structuredClone(sweep.base.temp) } : {}),
+    ...(sweep.base.system ? { system: structuredClone(sweep.base.system) } : {}),
   };
-  // createState が持つ temp はセーブに入れない
-  delete (save as Partial<{ temp: unknown }>).temp;
   return { save, line: at, basis: label || sweep.after[at] ? "line" : before ? "before" : "entry" };
 }
 

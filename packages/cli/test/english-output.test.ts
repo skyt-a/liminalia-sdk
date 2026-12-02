@@ -48,7 +48,7 @@ const ALL_OUTPUT_FUNCTIONS = new Set(["stopText", "formatDuration"]);
  * 一行を組み立てる途中の部品（組み立てた行は、書き出しの経過の表 @liminalia/project の build-lines-en.ts にある。
  * packages/project/test/build-lines-en.test.ts が組み立てた形を確かめる）。
  */
-const PARTS = new Set(["（公証して staple する）", "（公証の認証情報が無いため署名だけ。ダウンロードして開くと Gatekeeper に止められます）", "外部のコマンド（X）", "。開発用の鍵で署名しました。ストアで公開するときは build.android に署名の鍵を指定してください", "版 X の本体に入れる", "前の書き出しの版が分からないため、どの版にも入る", "。前の書き出しと同じ鍵で暗号化", "、キャスト", "、訳 X"]);
+const PARTS = new Set(["（公証まで実施）", "（公証の設定がないため署名のみ。ダウンロードして開くと警告が出る場合があります）", "外部の署名ツール（X）", "証明書（X）", "。開発用の鍵で署名しました。ストアで公開するときは Android の署名設定で鍵を指定してください", "版 X の本体に入れる", "前の書き出しの版が分からないため、どの版にも入る", "。前の書き出しと同じ鍵で暗号化", "、キャラクター", "、翻訳 X"]);
 
 function sourceFiles(dir = join(CLI, "src")): string[] {
   return readdirSync(dir).flatMap((n) => {
@@ -190,8 +190,8 @@ describe("文言の表", () => {
     expect(englishText("    good「The Way Home」（start:39）: 2 回")).toBe('    good "The Way Home" (start:39): 2 times');
     expect(englishText("    bad「沈黙」: 1 回")).toBe('    bad "沈黙": 1 time');
     expect(englishText("    good: 3 回")).toBe("    good: 3 times");
-    // lim clean のソースマップの控えの数（差し込みは空のときもある）
-    expect(englishText("片付ける書き出しはありません（dist の中で、名前ごとに新しい 1 件（ソースマップの控えは 3 件）を残します）")).toBe("No exports to clean up (in dist, the newest 1 for each name are kept (3 for the source map backups))");
+    // lim clean のソースマップの数（差し込みは空のときもある）
+    expect(englishText("片付ける書き出しはありません（dist の中で、名前ごとに新しい 1 件（ソースマップは 3 件）を残します）")).toBe("No exports to clean up (in dist, the newest 1 for each name are kept (3 for the source map backups))");
     expect(englishText("片付ける書き出しはありません（dist の中で、名前ごとに新しい 2 件を残します）")).toBe("No exports to clean up (in dist, the newest 2 for each name are kept)");
     // lim publish steam --dry-run の steamcmd の行（アカウント名の場所。planSteamPublish の command を publish-steam.ts と同じに並べたもの）
     expect(englishText('/opt/steam/steamcmd.sh +login "<Steam のアカウント名>" +run_app_build /p/out/steam/app_build_0.vdf +quit')).toBe('/opt/steam/steamcmd.sh +login "<Steam account name>" +run_app_build /p/out/steam/app_build_0.vdf +quit');

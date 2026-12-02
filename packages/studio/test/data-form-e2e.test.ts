@@ -7,7 +7,7 @@ import { chromium, type Browser, type Page } from "playwright-core";
 import { findChromium } from "../../cli/src/chromium.ts";
 
 /**
- * 制作画面のデータの欄（data-form.ts）を、lim studio を立てて Chromium で確かめる。
+ * 制作画面のデータの欄（data-form.tsx）を、lim studio を立てて Chromium で確かめる。
  * - 素材の欄は、前の置き場所（d.asset の also）の素材も一覧に出し、その絵を出す
  * - 絵の上の点（d.point）は、絵を出して、押した所と引きずった所に点を置く
  * Chrome が要るので、LIMINALIA_E2E_BROWSER=1 のときだけ動かす。

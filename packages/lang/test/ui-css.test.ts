@@ -11,13 +11,13 @@ const project = (files: Record<string, string>): ProjectFiles => ({
 describe("作品の CSS（ui.css）", () => {
   it("ui.css は作品のフォルダの中の .css のファイルの並び", () => {
     expect(checkUi({ css: ["ui/screens.css", "ui/more.css"] })).toEqual([]);
-    expect(checkUi({ css: "ui/screens.css" }).map((d) => d.message)).toEqual(["ui.css は作品のフォルダからの CSS のファイルのパスの配列で書きます"]);
+    expect(checkUi({ css: "ui/screens.css" }).map((d) => d.message)).toEqual(["ui.css はプロジェクトフォルダからの CSS ファイルのパスの配列で書きます"]);
     expect(checkUi({ css: ["ui/screens.txt", "../outside.css", "/abs.css", "https://example.com/a.css", 3] }).map((d) => d.message)).toEqual([
       "ui.css[0] は .css のファイルを書きます",
-      "ui.css[1] は作品のフォルダの中のファイルを、作品のフォルダからの相対のパスで書きます",
-      "ui.css[2] は作品のフォルダの中のファイルを、作品のフォルダからの相対のパスで書きます",
-      "ui.css[3] は作品のフォルダの中のファイルを、作品のフォルダからの相対のパスで書きます",
-      "ui.css[4] は作品のフォルダの中のファイルを、作品のフォルダからの相対のパスで書きます",
+      "ui.css[1] はプロジェクトフォルダの中のファイルを、プロジェクトフォルダからの相対パスで書きます",
+      "ui.css[2] はプロジェクトフォルダの中のファイルを、プロジェクトフォルダからの相対パスで書きます",
+      "ui.css[3] はプロジェクトフォルダの中のファイルを、プロジェクトフォルダからの相対パスで書きます",
+      "ui.css[4] はプロジェクトフォルダの中のファイルを、プロジェクトフォルダからの相対パスで書きます",
     ]);
     expect(uiCssFiles({ css: ["ui/a.css", "../b.css", 3] })).toEqual(["ui/a.css"]);
     expect(uiCssFiles(undefined)).toEqual([]);

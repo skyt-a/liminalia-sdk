@@ -10,7 +10,7 @@ import { screenTemplateRules } from "@liminalia/web/screen-rules";
 import { screenDiffText, screenOverriddenBy } from "./screens.ts";
 import type { ScreenSampleState } from "@liminalia/studio/protocol";
 import { planScreenShot, SCREEN_STATES, screenList, type ScreenShotOptions, type ScreenShotResult } from "./shot-screen.ts";
-import { both, need, PROJECT_PARAM as project, str, text, ToolError, type Tool, type ToolResult } from "./mcp-tools.ts";
+import { both, flag, need, PROJECT_PARAM as project, str, text, ToolError, type Tool, type ToolResult } from "./mcp-tools.ts";
 import { engineVersion } from "../version.ts";
 
 /**
@@ -152,16 +152,15 @@ export function screenTools(host: ScreensHost): Tool[] {
         const tmp = mkdtempSync(join(tmpdir(), "liminalia-mcp-screen-"));
         const out = join(tmp, "screen.png");
         try {
+          // 値は --旗=値 の一語で渡す（lang に "--eval=…" を入れても別の旗にならない。N-H4）
           const flags = [
-            "--screen",
-            o.screen,
-            "--state",
-            o.state,
+            flag("screen", o.screen),
+            flag("state", o.state),
             ...(o.orientation === "portrait" ? ["--portrait"] : o.orientation === "landscape" ? ["--landscape"] : []),
-            ...(o.language ? ["--lang", o.language] : []),
-            ...(o.theme ? ["--theme", o.theme] : []),
+            ...(o.language ? [flag("lang", o.language)] : []),
+            ...(o.theme ? [flag("theme", o.theme)] : []),
           ];
-          const r = await host.lim(["shot", dir, ...flags, "--out", out, "--json"], 180_000);
+          const r = await host.lim(["shot", dir, ...flags, flag("out", out), "--json"], 180_000);
           const result = shotJson(r.out);
           if (!result) return text(r.out || "撮れませんでした", true);
           // 画像のファイルは返したら消すので、パスは返さない

@@ -62,7 +62,7 @@ describe("図鑑", () => {
     const d = runPluginChecks([std], { root: "/", config: {}, scripts, text: () => src, cast: {}, speakers: [], registry, data: (name) => (name === "codex.json" ? DATA : undefined), assetExists: () => true });
     expect(d.filter((x) => x.code.startsWith("unknown-")).map((x) => `${x.code}:${x.line}`)).toEqual(["unknown-data-key:4", "unknown-codex-entry:1", "unknown-codex-entry:2"]);
     // データの条件が読むのに、どの台本も立てないフラグ
-    expect(d.filter((x) => x.code === "data-flag-unset").map((x) => x.message)).toEqual(["data/codex.json が読むフラグ game.n_haru を、どの台本の @set もデータも立てません", "data/codex.json が読むフラグ game.past を、どの台本の @set もデータも立てません"]);
+    expect(d.filter((x) => x.code === "data-flag-unset").map((x) => x.message)).toEqual(["data/codex.json が読むフラグ game.n_haru を、どのシナリオの @set もデータも立てません", "data/codex.json が読むフラグ game.past を、どのシナリオの @set もデータも立てません"]);
   });
 });
 

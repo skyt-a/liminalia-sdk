@@ -94,7 +94,7 @@ export interface PlayerInputOptions {
    * 縦に持って収まる舞台の幅が ROTATE_FIT_WIDTH より狭ければ画面全体を覆い（onCover(true)。止めるのはシステム画面）、
    * 広ければ（タブレットなど）上に知らせだけを出して keep のボタン（このまま遊ぶ）で閉じられる（このプレイの間は出し直さない）。
    */
-  rotateHint?: { text: string; keep?: string; onCover?(covering: boolean): void };
+  rotateHint?: { enabled?(): boolean; text: string; keep?: string; onCover?(covering: boolean): void };
   /** 標準の配置でないゲームパッドをつないだとき（はじめて見たときに一度）。 */
   onNonstandardPad?(id: string): void;
 }
@@ -230,7 +230,7 @@ export function bindPlayerInput(o: PlayerInputOptions): PlayerInput {
     const update = () => {
       const touch = matchMedia("(pointer: coarse)").matches || document.documentElement.classList.contains("lm-emulate-touch");
       const portrait = matchMedia("(orientation: portrait)").matches;
-      const on = touch && portrait;
+      const on = touch && portrait && hint.enabled?.() !== false;
       // 縦に持ったときに収まる舞台の幅（舞台の縦横比で、画面の幅か高さのどちらかに合わせる）
       const aspect = stage.offsetWidth > 0 && stage.offsetHeight > 0 ? stage.offsetWidth / stage.offsetHeight : 16 / 9;
       const fit = Math.min(window.innerWidth, window.innerHeight * aspect);

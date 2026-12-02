@@ -63,9 +63,9 @@ describe("章の扉と章末に出すものが無い", () => {
   it("番号も題も書かず、どの章にも入らないシナリオの @chapter-card と @chapter-end を警告する", () => {
     const d = project({ start: "@chapter-card\n@chapter-end\n@chapter-card number=第一章\n本文" }, { chapters });
     expect(show(d, "chapter-card-empty")).toEqual(["start:1 warning", "start:2 warning"]);
-    expect(d.find((x) => x.code === "chapter-card-empty")!.message).toBe("@chapter-card に番号も題も無く、start はどの章（liminalia.json の chapters）にも入っていないため、何も書かれていない扉が出ます");
+    expect(d.find((x) => x.code === "chapter-card-empty")!.message).toBe("@chapter-card に番号も題も無く、start はどの章（liminalia.json の chapters）にも入っていないため、何も書かれていない章タイトル画面が出ます");
     expect(englishDiagnostic(d.find((x) => x.code === "chapter-card-empty")!).message).toBe(
-      "@chapter-card has no number or title, and start isn't in any chapter (chapters in liminalia.json), so a blank card appears",
+      "@chapter-card has no number or title, and start isn't in any chapter (chapters in liminalia.json), so a blank chapter title screen appears",
     );
   });
 
@@ -82,7 +82,7 @@ describe("章に入っていないシナリオ", () => {
     expect(show(d, "not-in-chapter")).toEqual(["radio:1 info", "episode4:1 info"]);
     const one = d.find((x) => x.code === "not-in-chapter" && x.file === "episode4")!;
     expect(one.message).toBe("シナリオ episode4 はどの章（liminalia.json の chapters）にも入っていません（このシナリオのあいだ、セーブスロットの章の見出しと式の chapter() が空になります）");
-    expect(one.hint).toBe("liminalia.json の chapters のどれかの files に episode4 を足します。章に入れないなら、このファイルの先頭に // lim-ignore-file not-in-chapter を書きます");
+    expect(one.hint).toBe("liminalia.json の chapters のどれかの files に episode4 を追加します。章に入れないなら、このファイルの先頭に // lim-ignore-file not-in-chapter を書きます");
     expect(englishDiagnostic(one).message).toBe(
       "The script file episode4 isn't in any chapter (chapters in liminalia.json), so the chapter heading in save slots and chapter() in expressions are empty while it plays",
     );

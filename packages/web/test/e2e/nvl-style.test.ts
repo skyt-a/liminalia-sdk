@@ -63,7 +63,8 @@ describe.skipIf(!e2e)("NVL の見た目を場面ごとに切り替える（ブ�
         nvl: m.classList.contains("nvl"),
         bg: cs.backgroundColor,
         align: getComputedStyle(t).textAlign,
-        justify: getComputedStyle(t).justifyContent,
+        // ブラウザーによって flex の端を flow-start / flow-end と返す。
+        justify: getComputedStyle(t).justifyContent.replace(/^flow-/, "flex-"),
         color: getComputedStyle(t).color,
         font: getComputedStyle(t).fontFamily,
         size: parseFloat(cs.fontSize),

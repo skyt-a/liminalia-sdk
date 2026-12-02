@@ -1,21 +1,5 @@
-import { h } from "./dom.ts";
+import type { SplitterOptions } from "./api.ts";
 import { PS } from "./strings.ts";
-
-export interface SplitterOptions {
-  /** つまみを置く欄の入れ物（position: relative）。 */
-  host: HTMLElement;
-  /** 幅を持つ欄が入れ物の左端か右端か（つまみはその欄の内側の境目に置く）。 */
-  side: "left" | "right";
-  /** 幅を入れる CSS の変数（その時に効いているもの。「拡大」で替わる欄のため関数）。 */
-  variable: () => string;
-  min: number;
-  /** 入れ物の幅から、欄に使ってよい最大の幅。 */
-  max: (hostWidth: number) => number;
-  /** 幅を覚えるキー（変数ごと）。 */
-  storageKey: (variable: string) => string;
-  /** 幅が変わったとき（台本の測り直しなど）。 */
-  onChange?: () => void;
-}
 
 /**
  * 欄の境目をドラッグして幅を変えるつまみ。幅は入れ物の CSS の変数（px）に入れ、localStorage に覚える。ダブルクリックで既定の幅に戻す。
@@ -28,7 +12,11 @@ export class Splitter {
   private wanted = 0;
 
   constructor(private readonly o: SplitterOptions) {
-    this.el = h("div", { class: `splitter splitter-${o.side}`, role: "separator", "aria-orientation": "vertical", title: PS.splitterTitle });
+    this.el = document.createElement("div");
+    this.el.className = `splitter splitter-${o.side}`;
+    this.el.setAttribute("role", "separator");
+    this.el.setAttribute("aria-orientation", "vertical");
+    this.el.title = PS.splitterTitle;
     this.el.addEventListener("pointerdown", (e) => this.drag(e));
     this.el.addEventListener("dblclick", () => this.reset());
     o.host.append(this.el);

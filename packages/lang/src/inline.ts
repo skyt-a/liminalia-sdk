@@ -34,6 +34,7 @@ export interface InlineError {
  * column は src の頭の字の、行の中の桁（1 から）。本文の中の命令の桁と引数の桁（Argument.column）を行の桁にする（診断と直し方が指す所）。
  */
 export function parseInline(src: string, column = 1): { content: Inline[]; errors: InlineError[] } {
+  if (!/[{}\\]/.test(src)) return { content: src ? [{ kind: "text", text: src }] : [], errors: [] };
   const errors: InlineError[] = [];
   let i = 0;
 

@@ -368,6 +368,8 @@ select:focus-visible {
 }
 .stage.game-preview .grid { display: none; }
 .stage .game-overlay {
+  /* iframe と中の文書の配色が違うと、Chromium が透明な背景を白で埋める。 */
+  color-scheme: light;
   position: absolute;
   inset: 0;
   z-index: 4;

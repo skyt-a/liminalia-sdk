@@ -16,6 +16,18 @@
   zoom: var(--lm-ui-scale);
 }
 
+/* 横長のプロジェクトの縦持ち。絵の座標は横長のまま保ち、文字と標準画面は縦長に並べる。 */
+.stage.lm-portrait-reader > .lm-scene-frame {
+  top: 17%;
+  bottom: auto;
+  height: var(--lm-scene-height);
+}
+
+.stage.lm-portrait-reader > .message:not(.balloon, .vertical, .nvl) {
+  min-height: 36%;
+  box-sizing: border-box;
+}
+
 /* ---- メッセージ枠・本文・選択肢 ---- */
 
 .stage.lm-portrait {

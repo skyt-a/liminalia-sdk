@@ -8,7 +8,7 @@ import { findChromium } from "../../cli/src/chromium.ts";
 import { CONFIRM_TEMPLATE } from "@liminalia/screens/confirm";
 
 /**
- * 制作画面の「ゲームの画面」のテンプレートの欄（client/screen-template.ts）を、lim studio を立てて Chromium で確かめる。
+ * 制作画面の「ゲームの画面」のテンプレートの欄（client/screen-template.tsx）を、lim studio を立てて Chromium で確かめる。
  * - 「この画面を自分で作る」で標準のテンプレートを写して登録し、プレビューはそのテンプレートで開く
  * - テンプレートの欄で書くと、保存する前にプレビューが変わる。属性の値を補完し、テンプレートの検査の誤りに波線を出す
  * - 画面の JS の雛形を置いて欄で開く。標準が変わった部品を一行で知らせ、押すと標準との違いを出す

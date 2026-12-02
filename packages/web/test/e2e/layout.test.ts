@@ -1,3 +1,4 @@
+import { createState } from "@liminalia/runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Browser, Page } from "playwright-core";
 import { browsers, e2e, openPlayer, startProject, TEST_FONT, type TestProject } from "./harness.ts";
@@ -51,6 +52,51 @@ describe.skipIf(!e2e)("本文の組み方（Chromium と WebKit）", { timeout: 
     projects.push(project);
     return project;
   };
+
+  it("フォント待ちでもクリックで送った台詞の一字目をすぐ表示し、続きは指定の文字間隔で出す", async () => {
+    const project = await open("前の台詞。\n{speed 35ms 　送り先}\n@stop");
+    for (const { name, browser } of list) {
+      const p = await browser.newPage();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      await p.route("**/test-font.ttf", async (route) => {
+        await held;
+        await route.continue();
+      });
+      try {
+        const request = p.waitForRequest("**/test-font.ttf");
+        await p.goto(project.url + "?studio=1", { waitUntil: "domcontentloaded" });
+        await p.waitForFunction(() => !!window.__liminalia?.system);
+        await request;
+        await p.evaluate((json) => window.postMessage({ type: "liminalia:stage-show", save: JSON.parse(json) }, location.origin), JSON.stringify(createState("a")));
+        await p.waitForFunction(() => window.__liminalia?.host.waiting);
+        // DOM に文字が入った時点で測る。Playwright のポーリング中にフェードが終わってしまうのを避ける。
+        await p.evaluate(() => {
+          const text = document.querySelector(".message .text")!;
+          const observer = new MutationObserver(() => {
+            const chars = text.querySelectorAll(".ch");
+            if (!text.textContent?.includes("送り先")) return;
+            const first = getComputedStyle(chars[1]!);
+            const second = getComputedStyle(chars[2]!);
+            text.setAttribute("data-first-frame", [first.opacity, second.opacity, second.animationDuration].join(","));
+            observer.disconnect();
+          });
+          observer.observe(text, { childList: true, subtree: true });
+        });
+        await p.locator(".stage").click({ position: { x: 30, y: 30 } });
+        await p.waitForSelector("[data-first-frame]");
+        expect(await p.locator(".message .text").getAttribute("data-first-frame"), name).toBe("1,0,0.035s");
+        release();
+        await p.evaluate(() => document.fonts.ready.then(() => true));
+        expect(await p.evaluate(() => document.fonts.check('1em "liminalia-ui-text"')), name).toBe(true);
+        await p.waitForFunction(() => window.__liminalia?.host.waiting);
+        expect(await p.locator(".message .text .ch.shown").allTextContents(), name).toEqual([..."　送り先"]);
+      } finally {
+        release();
+        await p.close();
+      }
+    }
+  });
 
   it("横書き: ルビは親文字の上の中央、文字送りの途中で行が動かない", async () => {
     const project = await open(`@window show\n${LINE}\n`);

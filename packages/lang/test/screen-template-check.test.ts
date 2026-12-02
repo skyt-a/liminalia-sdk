@@ -89,7 +89,7 @@ describe("画面のテンプレートの検査", () => {
 
   it("コンフィグの data-setting は、設定の名前と作品独自の設定（custom.名前）だけを通す", () => {
     const file = "ui/screens/config/config.html";
-    const html = `<template data-part="screen" data-version="1">
+    const html = `<template data-part="screen" data-version="2">
 <div class="lm-screen lm-config">
   <button data-role="close"></button>
   <div class="lm-config-row" data-setting="bgm"><input></div>

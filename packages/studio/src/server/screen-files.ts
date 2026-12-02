@@ -41,7 +41,7 @@ const readText = (path: string): string | null => (existsSync(path) && statSync(
  */
 export function studioScreenMessage(message: string): string {
   return message
-    .replace("（書き直すなら --force を付けます。部品だけを足すなら --part で選びます）", "（今のファイルに部品を足すなら、コピーする範囲で部品を選びます）")
+    .replace(/（書き直すなら --force を付けます。(?:部品|パーツ)だけを(?:足す|追加する)なら --part で選びます）/, "（今のファイルにパーツを追加するなら、コピーする範囲でパーツを選びます）")
     .replace("（書き直すなら --force を付けます）", "")
     .replace(/。コピーするなら lim screens copy \S+）/, "）");
 }

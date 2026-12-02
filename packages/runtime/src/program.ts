@@ -18,6 +18,25 @@ export interface Unit {
   params?: Param[];
 }
 
+/** コンパイル済みのラベルを位置順に引く。台詞や選択肢のたびにファイルの全ラベルを走査しない。 */
+const labelsByPosition = new WeakMap<Unit, [string, number][]>();
+
+export function unitContextAt(unit: Unit, index: number): string {
+  let labels = labelsByPosition.get(unit);
+  if (!labels) {
+    labels = Object.entries(unit.labels).sort((a, b) => a[1] - b[1]);
+    labelsByPosition.set(unit, labels);
+  }
+  let lo = 0;
+  let hi = labels.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (labels[mid]![1] <= index) lo = mid + 1;
+    else hi = mid;
+  }
+  return labels[lo - 1]?.[0] ?? "";
+}
+
 export type Instruction =
   /** name はこの行だけ名前欄に出す名前（話者{name …}）。id は行末の固定の行 ID（#line:ID。訳の鍵）。 */
   | { op: "say"; speaker: string | null; name?: Inline[]; content: Inline[]; line: number; id?: string }
@@ -33,7 +52,7 @@ export type Instruction =
   | { op: "return"; value?: Expr; line: number }
   /** @with で渡された中身を実行する（@define の中の @content）。 */
   | { op: "content"; line: number }
-  | { op: "script"; code: string; line: number }
+  | { op: "script"; line: number }
   | { op: "label"; name: string; line: number };
 
 export interface Program {
@@ -58,7 +77,7 @@ export interface UserFunction {
 }
 
 export function buildProgram(script: Script): Program {
-  const main: Unit = { id: script.file, file: script.file, instructions: [], labels: {} };
+  const main: Unit = { id: script.file, file: script.file, instructions: [], labels: Object.create(null) };
   const defines = new Map<string, Unit>();
   emitBlock(script.body, main, defines, false, { withs: 0, loops: 0 });
   const uses = script.body.flatMap((s) => (s.kind === "use" ? [s.file] : []));
@@ -92,7 +111,7 @@ function emitBlock(body: Statement[], unit: Unit, defines: Map<string, Unit>, in
         if (s.with) {
           // @with: 中身を別の実行単位にして、マクロの呼び出しに渡す（マクロの中の @content がそこへ入る）
           const key = `@with:${++counter.withs}`;
-          const child: Unit = { id: `${unit.file}::${key}`, file: unit.file, instructions: [], labels: {} };
+          const child: Unit = { id: `${unit.file}::${key}`, file: unit.file, instructions: [], labels: Object.create(null) };
           emitBlock(s.branches[0]?.body ?? [], child, defines, true, counter);
           child.instructions.push({ op: "return", line: s.line });
           defines.set(key, child);
@@ -150,14 +169,14 @@ function emitBlock(body: Statement[], unit: Unit, defines: Map<string, Unit>, in
         break;
       case "define": {
         const id = `${unit.file}::${s.name}`;
-        const child: Unit = { id, file: unit.file, instructions: [], labels: {}, params: s.params };
+        const child: Unit = { id, file: unit.file, instructions: [], labels: Object.create(null), params: s.params };
         emitBlock(s.body, child, defines, false, counter);
         child.instructions.push({ op: "return", line: s.line });
         defines.set(s.name, child);
         break;
       }
       case "script":
-        out.push({ op: "script", code: s.code, line: s.line });
+        out.push({ op: "script", line: s.line });
         break;
       case "set":
         out.push({ op: "set", target: s.target, operator: s.op, value: s.value, line: s.line });

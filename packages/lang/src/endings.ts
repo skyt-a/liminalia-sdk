@@ -380,18 +380,18 @@ export function checkEndings(input: EndingCheckInput): Diagnostic[] {
       const fix: DiagnosticFix = { kind: "replace", find: written, with: now };
       const column = site.ending!.arg.column;
       if (format < 3) {
-        out.push({ severity: "warning", code: "legacy-ending", message: `ending= に文言（${value}）を書いた前の書き方です。ending= には種類を、名前は title= に書きます`, file, line: site.line, column, hint: `${now} と書きます（作品全体は lim migrate で移せます）`, fix, fixes: [fix] });
+        out.push({ severity: "warning", code: "legacy-ending", message: `ending= に文言（${value}）を書いた前の書き方です。ending= には種類を、名前は title= に書きます`, file, line: site.line, column, hint: `${now} と書きます（プロジェクト全体は lim migrate で移せます）`, fix, fixes: [fix] });
         continue;
       }
       // 種類の名前の形なら、近い種類の名前を案に出す
       const near = ENDING_KIND_NAME.test(value) ? nearest(value, kinds.names) : null;
       if (near) {
         const f: DiagnosticFix = { kind: "replace", find: `ending=${value}`, with: `ending=${near}` };
-        out.push({ severity: "error", code: "unknown-ending-kind", message: `エンディングの種類 ${value} はありません`, file, line: site.line, column, hint: `${near} のことですか？（種類を足すなら liminalia.json の endingKinds に書きます）`, fix: f, fixes: [f] });
+        out.push({ severity: "error", code: "unknown-ending-kind", message: `エンディングの種類 ${value} はありません`, file, line: site.line, column, hint: `${near} のことですか？（種類を追加するなら liminalia.json の endingKinds に書きます）`, fix: f, fixes: [f] });
       } else if (ENDING_KIND_NAME.test(value)) {
-        out.push({ severity: "error", code: "unknown-ending-kind", message: `エンディングの種類 ${value} はありません`, file, line: site.line, column, hint: `種類は ${kindList(kinds)} のどれかです（種類を足すなら liminalia.json の endingKinds に書きます）` });
+        out.push({ severity: "error", code: "unknown-ending-kind", message: `エンディングの種類 ${value} はありません`, file, line: site.line, column, hint: `種類は ${kindList(kinds)} のどれかです（種類を追加するなら liminalia.json の endingKinds に書きます）` });
       } else {
-        out.push({ severity: "error", code: "unknown-ending-kind", message: `ending= には種類を書きます（${value} は種類ではありません）`, file, line: site.line, column, hint: `${now} と書きます（作品全体は lim migrate で移せます）`, fix, fixes: [fix] });
+        out.push({ severity: "error", code: "unknown-ending-kind", message: `ending= には種類を書きます（${value} は種類ではありません）`, file, line: site.line, column, hint: `${now} と書きます（プロジェクト全体は lim migrate で移せます）`, fix, fixes: [fix] });
       }
     }
   }

@@ -103,7 +103,7 @@ describe.skipIf(!e2e)("書き出したエンジンの標準の命令の描画を
         const all = readdirSync(join(web, "engine")).filter((f) => f.endsWith(".js"));
         const unused = all.filter((f) => !loaded.includes(f));
         expect(loaded.filter((f) => /^(index|core)-/.test(f)).length, `${name} ${loaded}`).toBeGreaterThanOrEqual(2);
-        expect(unused.filter((f) => featureOf(f)).length, `${name} ${unused}`).toBe(STD_WEB_FEATURE_NAMES.length - 2);
+        expect(new Set(unused.flatMap((f) => featureOf(f) ?? [])).size, `${name} ${unused}`).toBe(STD_WEB_FEATURE_NAMES.length - 2);
         expect(unused.some((f) => /^(index|core)-/.test(f)), `${name} ${unused}`).toBe(false);
         expect([...new Set(loaded)].reduce((n, f) => n + size(f), 0), name).toBeLessThan(all.reduce((n, f) => n + size(f), 0));
         // 文字を出し終えてから送る（出している途中に押すと、出し切るだけで進まない）

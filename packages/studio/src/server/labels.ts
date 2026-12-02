@@ -12,6 +12,7 @@ import { renameInTests } from "./test-rename.ts";
 import { rollback, type Remember } from "./undo.ts";
 import { textStep } from "./file-undo.ts";
 import { StudioError, writeAtomic, type StudioWorkspace } from "./workspace.ts";
+import { storeDir } from "./store-dir.ts";
 
 export { rollback };
 
@@ -226,8 +227,9 @@ export function moveVoiceLockKeys(ws: StudioWorkspace, before: ReadonlyMap<strin
 
 /** lim regress の基準の画像の名前を付け替える（名前の付け方は cli の regress.ts の fileOf と同じ）。 */
 export function renameBaselines(ws: StudioWorkspace, t: LabelTarget, remember: (name: string, undo: () => void) => void): void {
-  const dir = join(ws.project.root, ".liminalia", "regress", "baseline");
-  if (!existsSync(dir)) return;
+  // 置き場がリンクなら付け替えない（リンク先のファイルの名前を変えない。./store-dir.ts）
+  const dir = storeDir(ws.project.root, ".liminalia", "regress", "baseline");
+  if (dir === null || !existsSync(dir)) return;
   for (const [f, to] of baselineRenames(readdirSync(dir), t)) {
     const dest = join(dir, to);
     if (existsSync(dest)) continue;

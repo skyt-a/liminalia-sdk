@@ -3,6 +3,8 @@ import { renameInDeclaredData } from "./data-rename.ts";
 import { assetRenameLeft, isRenamedCss, renameCssAssets } from "./asset-rename.ts";
 import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
+import { containedPath, within } from "@liminalia/project/contained-path";
+import { isRealDir, removeStoreEntry, requireStoreDir, storeDir } from "./store-dir.ts";
 import {
   normalizeBooleanArgs,
   appearanceKey,
@@ -41,6 +43,7 @@ import { packTranslationScope, parsePacks } from "@liminalia/plugin-host";
 import type { Value } from "@liminalia/runtime";
 import type {
   AssetRenameResult,
+  AssetReplaceResult,
   AssetTrashResult,
   CastRenameRequest,
   CastRenameResult,
@@ -70,7 +73,9 @@ import { moveVoiceLockKeys, renameBaselines, specLookup } from "./labels.ts";
 import { renameReviewFile } from "./reviews.ts";
 import { readStudioState, STUDIO_SHARED_FILE, STUDIO_STATE_FILE, writeStudioState } from "./studio-state.ts";
 import { withRollback, type Remember } from "./undo.ts";
-import { moveStep, putFile, removeEmptyDir, textStep, writeOrRemove, type Step } from "./file-undo.ts";
+import { moveFile, moveStep, putFile, removeEmptyDir, textStep, writeOrRemove, type Step } from "./file-undo.ts";
+import { assetProblem } from "./data-store.ts";
+import { imageHeadSize } from "./image-head.ts";
 import { targetVariables } from "@liminalia/editor/label-rename";
 import { translationMoves } from "@liminalia/editor/label-follow";
 import {
@@ -119,6 +124,8 @@ import { renameInTests } from "./test-rename.ts";
 
 const TRASH_DIR = join(".liminalia", "trash");
 const TRASH_KEEP = 100;
+/** ごみ箱の id の形（入れた日時。同じ時刻なら -番号）。 */
+const TRASH_ID = /^[0-9]{8}-[0-9]{6}-[0-9]{3}(-[0-9]+)?$/;
 /** ごみ箱の中の、シナリオのファイルを入れるところ（素材の種類の名前と重ならないよう @ で始める）。 */
 export const SCENARIO_TRASH = "@scenario";
 /** ごみ箱の一つの id の中の、入れたものの一覧（. で始めるので、戻すときの種類には数えない）。 */
@@ -130,9 +137,66 @@ export const THEME_TRASH = "@themes";
 const BACKUP_KEEP = 20;
 
 export { configPartHash, configStep, refuseNotUtf8, updateConfig, updateConfigPart, writeConfigText } from "./manage-shared.ts";
-export { catalogPlugins, createPlugin, installPlugin, listPlugins, localPluginDir, setPlugins, updatePlugin } from "./manage-plugins.ts";
+export { createPlugin, listPlugins, localPluginDir, setPlugins, updatePlugin } from "./manage-plugins.ts";
 
 // ---- 素材 ----
+
+/** 素材のパス変更（moves）に合わせて、シナリオ・翻訳・キャラクター・設定・データ・CSS の参照を書き換える。 */
+function rewriteAssetReferences(ws: StudioWorkspace, kind: string, moves: Map<string, string>, remember: Remember) {
+  const scriptLeft: { file: string; line: number }[] = [];
+  const files: string[] = [];
+  const before = scriptMap(ws);
+  // マクロ（@define）の素材の型の引数も書き換える
+  const macros = projectMacros(ws.files().map((file) => [file, ws.script(file).script] as const));
+  for (const file of ws.files()) {
+    const { text, hash, script } = ws.script(file);
+    const r = rewriteAssetInScript(text, script, ws.commands, kind, moves, macros);
+    for (const line of r.left) scriptLeft.push({ file, line });
+    if (r.changed.length === 0) continue;
+    writeScriptUndoable(ws, file, r.text, hash, text, remember);
+    files.push(file);
+  }
+  // 本文の中の {img …} と {@…} を書き換えた行は、原文から作る訳の鍵が変わる（訳文の中の {img …} と {@…} も替える）
+  followLineKeys(ws, before, (t) => rewriteInlineAssets(t, ws.commands, kind, moves, macros) ?? t, remember);
+
+  let cast = false;
+  if (kind === "fgimage") {
+    cast = updateCastUndoable(ws, (c) => moveCastImages(c, moves), false, remember);
+    // 頭の印（立ち絵の画像のパスで覚えている）
+    updateStudioStateUndoable(ws, (s) => renameStateAssets(s, moves), remember);
+  }
+  const config: string[] = [];
+  updateConfigUndoable(
+    ws,
+    (raw) => {
+      config.push(...rewriteConfigAssets(raw, kind, moves));
+      if (config.length === 0) return false;
+    },
+    remember,
+  );
+  // プラグインが形を宣言した作品のデータの中の素材
+  const data = new Set<string>();
+  for (const [a, b] of moves) for (const f of renameInDeclaredData(ws, { kind: "asset", folder: kind, from: a, to: b }, remember)) data.add(f);
+  // 作品の CSS（ui.css とそのフォルダ）の url() と @import
+  const css: string[] = [];
+  const kindDir = `${relative(ws.project.root, ws.project.paths.assets).split(sep).join("/")}/${kind}`;
+  for (const { source, file } of assetTextFiles(ws.project)) {
+    if (!isRenamedCss(source, file)) continue;
+    const rel = relative(ws.project.root, file).split(sep).join("/");
+    const text = readFileSync(file, "utf8");
+    const next = renameCssAssets(text, rel, kindDir, moves);
+    if (next === text) continue;
+    writeTextUndoable(file, next, rel, remember);
+    css.push(rel);
+  }
+  // 手で直す所（書き換えたあとの中身で探す。VS Code の F2 も同じもの）: 台本と設定に残った参照と、前の名前が文字として出てくる所（式に渡す文字、データ、訳、テンプレート、プラグインなど）
+  const scenarios = ws.files().map((file) => {
+    const { text, script } = ws.script(file);
+    return { file, text, script };
+  });
+  const left = assetRenameLeft({ scenarios, scriptLeft, config: ws.readConfig(), texts: readAssetTextFiles(ws.project) }, ws.commands, kind, moves);
+  return { files, cast, left, ...(config.length > 0 ? { config } : {}), ...(data.size > 0 ? { data: [...data] } : {}), ...(css.length > 0 ? { css } : {}) };
+}
 
 /**
  * 素材の名前を変える（フォルダごとでもよい）。参照している台本の行と、キャストの立ち絵（fgimage のとき）、
@@ -167,62 +231,71 @@ export function renameAsset(ws: StudioWorkspace, kind: string, from: string, to:
       },
       moved,
     );
-
-    const scriptLeft: { file: string; line: number }[] = [];
-    const files: string[] = [];
-    const before = scriptMap(ws);
-    // マクロ（@define）の素材の型の引数も書き換える
-    const macros = projectMacros(ws.files().map((file) => [file, ws.script(file).script] as const));
-    for (const file of ws.files()) {
-      const { text, hash, script } = ws.script(file);
-      const r = rewriteAssetInScript(text, script, ws.commands, kind, moves, macros);
-      for (const line of r.left) scriptLeft.push({ file, line });
-      if (r.changed.length === 0) continue;
-      writeScriptUndoable(ws, file, r.text, hash, text, remember);
-      files.push(file);
-    }
-    // 本文の中の {img …} と {@…} を書き換えた行は、原文から作る訳の鍵が変わる（訳文の中の {img …} と {@…} も替える）
-    followLineKeys(ws, before, (t) => rewriteInlineAssets(t, ws.commands, kind, moves, macros) ?? t, remember);
-
-    let cast = false;
-    if (kind === "fgimage") {
-      cast = updateCastUndoable(ws, (c) => moveCastImages(c, moves), false, remember);
-      // 頭の印（立ち絵の画像のパスで覚えている）
-      updateStudioStateUndoable(ws, (s) => renameStateAssets(s, moves), remember);
-    }
-    const config: string[] = [];
-    updateConfigUndoable(
-      ws,
-      (raw) => {
-        config.push(...rewriteConfigAssets(raw, kind, moves));
-        if (config.length === 0) return false;
-      },
-      remember,
-    );
-    // プラグインが形を宣言した作品のデータの中の素材
-    const data = new Set<string>();
-    for (const [a, b] of moves) for (const f of renameInDeclaredData(ws, { kind: "asset", folder: kind, from: a, to: b }, remember)) data.add(f);
-    // 作品の CSS（ui.css とそのフォルダ）の url() と @import
-    const css: string[] = [];
-    const kindDir = `${relative(ws.project.root, ws.project.paths.assets).split(sep).join("/")}/${kind}`;
-    for (const { source, file } of assetTextFiles(ws.project)) {
-      if (!isRenamedCss(source, file)) continue;
-      const rel = relative(ws.project.root, file).split(sep).join("/");
-      const text = readFileSync(file, "utf8");
-      const next = renameCssAssets(text, rel, kindDir, moves);
-      if (next === text) continue;
-      writeTextUndoable(file, next, rel, remember);
-      css.push(rel);
-    }
-    // 手で直す所（書き換えたあとの中身で探す。VS Code の F2 も同じもの）: 台本と設定に残った参照と、前の名前が文字として出てくる所（式に渡す文字、データ、訳、テンプレート、プラグインなど）
-    const scenarios = ws.files().map((file) => {
-      const { text, script } = ws.script(file);
-      return { file, text, script };
-    });
-    const left = assetRenameLeft({ scenarios, scriptLeft, config: ws.readConfig(), texts: readAssetTextFiles(ws.project) }, ws.commands, kind, moves);
-    return { moved: [...moves.values()], files, cast, left, ...(config.length > 0 ? { config } : {}), ...(data.size > 0 ? { data: [...data] } : {}), ...(css.length > 0 ? { css } : {}) };
+    return { moved: [...moves.values()], ...rewriteAssetReferences(ws, kind, moves, remember) };
   }, (steps) => (undo = steps ? ws.journals.add(steps, () => ws.forgetAssets()) : null));
   return undo ? { ...out, undo } : out;
+}
+
+/**
+ * 素材を新しい中身（圧縮後など）で差し替える。to が from と異なる場合（例: .png → .webp）は、元のファイルを控えへ移して
+ * 新しいファイルを置き、シナリオ・キャラクター・設定・データ・CSS の参照も一つの操作として書き換える（⌘Z で元に戻せる）。
+ */
+export function replaceAsset(ws: StudioWorkspace, kind: string, from: string, to: string, body: Buffer): AssetReplaceResult {
+  const bad = assetProblem(ws.project.paths.assets, kind, to, body.length);
+  if (bad) throw new StudioError(bad.status, bad.message);
+  const root = kindRoot(ws, kind);
+  const src = managedPath(root, from, "素材");
+  const dest = managedPath(root, to, "素材");
+  if (!existsSync(src)) throw new StudioError(404, `${kind}/${from} がありません`);
+  if (!statSync(src).isFile()) throw new StudioError(400, `${kind}/${from} はファイルではありません`);
+  const relFrom = relative(root, src).split(sep).join("/");
+  const relTo = relative(root, dest).split(sep).join("/");
+
+  if (relFrom === relTo) {
+    const steps = putFile(ws.journals, `${kind}/${relTo}`, dest, body, root);
+    const undo = ws.journals.add(steps, () => ws.forgetAssets());
+    ws.forgetAssets();
+    const st = statSync(dest);
+    const size = imageHeadSize(dest, st.mtimeMs, st.size);
+    return { kind, from: relFrom, to: relTo, bytes: st.size, ...(size ?? {}), files: [], cast: false, left: [], ...(undo ? { undo } : {}) };
+  }
+
+  if (existsSync(dest)) throw new StudioError(409, `${kind}/${relTo} はすでにあります`);
+  refuseNotUtf8(ws);
+  const moves = new Map<string, string>([[relFrom, relTo]]);
+  let undo: string | null = null;
+  const refs = withRollback(
+    RENAME_FAILED,
+    (remember) => {
+      const wrote = putFile(ws.journals, `${kind}/${relTo}`, dest, body, root);
+      for (const s of wrote) {
+        remember(
+          s.name,
+          () => {
+            s.undo();
+            ws.forgetAssets();
+          },
+          s,
+        );
+      }
+      const stash = ws.journals.stashPath();
+      const removed = moveFile(`${kind}/${relFrom}`, src, stash, null);
+      remember(
+        `${kind}/${relFrom}`,
+        () => {
+          removed.undo();
+          ws.forgetAssets();
+        },
+        removed,
+      );
+      ws.forgetAssets();
+      return rewriteAssetReferences(ws, kind, moves, remember);
+    },
+    (steps) => (undo = steps ? ws.journals.add(steps, () => ws.forgetAssets()) : null),
+  );
+  const st = statSync(dest);
+  const size = imageHeadSize(dest, st.mtimeMs, st.size);
+  return { kind, from: relFrom, to: relTo, bytes: st.size, ...(size ?? {}), ...refs, ...(undo ? { undo } : {}) };
 }
 
 /** 素材をごみ箱へ（フォルダごとでもよい）。⌘Z で戻すための控え（undo）も返す。 */
@@ -293,7 +366,8 @@ export function moveToTrash(ws: StudioWorkspace, src: string, kind: string, path
  * やり直すと同じ id へ動かし直す（ごみ箱の古いものを減らして、その id が消えていれば戻さない）。
  */
 function moveAllToTrash(ws: StudioWorkspace, moves: readonly { src: string; kind: string; path: string }[]): { id: string; step: Step } {
-  const trash = join(ws.project.root, TRASH_DIR);
+  // ごみ箱（.liminalia/trash）がリンクなら、何も動かさずに断る（作品のファイルをリンク先へ出さない）
+  const trash = requireStoreDir(ws.project.root, TRASH_DIR);
   const base = versionStamp(new Date());
   let id = base;
   for (let i = 1; existsSync(join(trash, id)); i++) id = `${base}-${i}`;
@@ -309,8 +383,12 @@ function moveAllToTrash(ws: StudioWorkspace, moves: readonly { src: string; kind
   }
   const list = `${JSON.stringify(items)}\n`;
   writeAtomic(join(trash, id, TRASH_ITEMS), list);
-  const ids = readdirSync(trash).sort().reverse();
-  for (const old of ids.slice(TRASH_KEEP)) rmSync(join(trash, old), { recursive: true, force: true });
+  // 古いものを減らす。ごみ箱の id の形の名前だけを数え、リンクはリンクそのものだけを外す
+  const ids = readdirSync(trash)
+    .filter((name) => TRASH_ID.test(name))
+    .sort()
+    .reverse();
+  for (const old of ids.slice(TRASH_KEEP)) removeStoreEntry(join(trash, old));
   const dir = join(trash, id);
   const step: Step = {
     name: `.liminalia/trash/${id}`,
@@ -320,7 +398,7 @@ function moveAllToTrash(ws: StudioWorkspace, moves: readonly { src: string; kind
         mkdirSync(dirname(p.src), { recursive: true });
         moveAcross(p.dest, p.src);
       }
-      rmSync(dir, { recursive: true, force: true });
+      removeStoreEntry(dir);
     },
     redo: () => {
       for (const p of placed) {
@@ -337,32 +415,42 @@ function moveAllToTrash(ws: StudioWorkspace, moves: readonly { src: string; kind
 
 /** ごみ箱から戻す。戻す先に同じ名前があれば何も戻さない。 */
 export function restoreTrash(ws: StudioWorkspace, id: string): { restored: string[] } {
-  if (!/^[0-9]{8}-[0-9]{6}-[0-9]{3}(-[0-9]+)?$/.test(id)) throw new StudioError(400, `ごみ箱の ID として使えません: ${id}`);
-  const dir = join(ws.project.root, TRASH_DIR, id);
+  if (!TRASH_ID.test(id)) throw new StudioError(400, `ごみ箱の ID として使えません: ${id}`);
+  // ごみ箱とその id がリンクなら使わない（リンク先のファイルを作品へ持ち込まない）
+  const dir = requireStoreDir(ws.project.root, TRASH_DIR, id);
   if (!existsSync(dir)) throw new StudioError(404, `ごみ箱に ${id} はありません`);
-  // ごみ箱の中は <種類>/<パス>（シナリオは @scenario/<パス>）。いちばん上（種類の中の、消したファイルかフォルダ）ごと戻す
-  const tops: { from: string; to: string; rel: string }[] = [];
-  for (const kind of readdirSync(dir)) {
-    if (kind.startsWith(".")) continue;
-    const base = kind === SCENARIO_TRASH ? ws.project.paths.scenario : kind === THEME_TRASH ? join(ws.project.root, "themes") : join(ws.project.paths.assets, kind);
+  // ごみ箱の中は <種類>/<パス>（シナリオは @scenario/<パス>）。いちばん上（種類の中の、消したファイルかフォルダ）ごと戻す。
+  // ごみ箱の中のリンクは戻さない（作品の外のファイルを指すことがある。ごみ箱を消すときにリンクそのものだけを外す）
+  const tops: { from: string; to: string; rel: string; limit: string }[] = [];
+  const { root, paths } = ws.project;
+  for (const k of readdirSync(dir, { withFileTypes: true })) {
+    const kind = k.name;
+    if (kind.startsWith(".") || !k.isDirectory()) continue;
+    const base = kind === SCENARIO_TRASH ? paths.scenario : kind === THEME_TRASH ? join(root, "themes") : join(paths.assets, kind);
+    // 戻す先の囲い。種類のフォルダそのものがリンクでも外へ出ないよう、作品で見る（作者が作品の外に置いた素材・シナリオのフォルダは、そのフォルダで見る）
+    const limit = kind === THEME_TRASH ? root : outerLimit(root, kind === SCENARIO_TRASH ? paths.scenario : paths.assets);
     const walk = (d: string): void => {
       for (const e of readdirSync(d, { withFileTypes: true })) {
+        if (e.isSymbolicLink()) continue;
         const p = join(d, e.name);
         const rel = relative(join(dir, kind), p);
         const to = join(base, rel);
-        if (e.isDirectory() && existsSync(to) && statSync(to).isDirectory()) walk(p);
-        else tops.push({ from: p, to, rel: `${kind}/${rel.split(sep).join("/")}` });
+        if (e.isDirectory() && isRealDir(to)) walk(p);
+        else tops.push({ from: p, to, rel: `${kind}/${rel.split(sep).join("/")}`, limit });
       }
     };
     walk(join(dir, kind));
   }
-  const taken = tops.filter((t) => existsSync(t.to));
+  // 戻す先が、リンクを通って作品や素材のフォルダの外にならないか
+  const outside = tops.filter((t) => !containedPath(t.limit, t.to));
+  if (outside.length > 0) throw new StudioError(409, `復元先がフォルダの外を指すリンクを通るので戻せません: ${outside.map((t) => t.rel).join("、")}`);
+  const taken = tops.filter((t) => lstatSync(t.to, { throwIfNoEntry: false }) !== undefined);
   if (taken.length > 0) throw new StudioError(409, `復元先に同じ名前のものがあります: ${taken.map((t) => t.rel).join("、")}`);
   for (const t of tops) {
     mkdirSync(dirname(t.to), { recursive: true });
     moveAcross(t.from, t.to);
   }
-  rmSync(dir, { recursive: true, force: true });
+  removeStoreEntry(dir);
   ws.forgetAssets();
   return { restored: tops.map((t) => t.rel) };
 }
@@ -372,10 +460,11 @@ export function restoreTrash(ws: StudioWorkspace, id: string): { restored: strin
  * 入れたものの一覧（.items.json）の無い古いものは、中のいちばん上のファイルとフォルダを出す。
  */
 export function listTrash(ws: StudioWorkspace): TrashEntry[] {
-  const trash = join(ws.project.root, TRASH_DIR);
-  if (!existsSync(trash)) return [];
+  // ごみ箱がリンクなら空とみなす（リンク先の中身を並べない）。id がリンクのものも出さない
+  const trash = storeDir(ws.project.root, TRASH_DIR);
+  if (trash === null || !existsSync(trash)) return [];
   const ids = readdirSync(trash)
-    .filter((id) => /^[0-9]{8}-[0-9]{6}-[0-9]{3}(-[0-9]+)?$/.test(id) && statSync(join(trash, id)).isDirectory())
+    .filter((id) => TRASH_ID.test(id) && isRealDir(join(trash, id)))
     .sort()
     .reverse();
   return ids.map((id) => {
@@ -386,7 +475,7 @@ export function listTrash(ws: StudioWorkspace): TrashEntry[] {
     } catch {
       // ごみ箱の目録が読めなければ、フォルダの中身から並べ直す
       items = readdirSync(dir)
-        .filter((kind) => !kind.startsWith(".") && statSync(join(dir, kind)).isDirectory())
+        .filter((kind) => !kind.startsWith(".") && isRealDir(join(dir, kind)))
         .flatMap((kind) => readdirSync(join(dir, kind), { withFileTypes: true }).map((e): TrashItem => ({ kind, path: e.name, ...(e.isDirectory() ? { folder: true } : {}) })));
     }
     const shown = items.slice(0, TRASH_LIST_ITEMS).map((item) => {
@@ -410,6 +499,7 @@ export function makeAssetFolder(ws: StudioWorkspace, kind: string, path: string)
   const dir = managedPath(kindRoot(ws, kind), path, "フォルダ");
   if (existsSync(dir)) throw new StudioError(409, `${kind}/${path} はすでにあります`);
   mkdirSync(dir, { recursive: true });
+  ws.forgetAssets();
 }
 
 /** 開く素材フォルダを用意する。リンクをたどって素材の外へ出ない。 */
@@ -514,10 +604,10 @@ export function renameScenario(ws: StudioWorkspace, from: string, to: string): S
       writeAtomic(src, before.text);
       ws.touched(src);
     });
-    const history = join(ws.project.root, ".liminalia", "history");
-    const oldHistory = join(history, ...from.split("/"));
-    const newHistory = join(history, ...to.split("/"));
-    if (existsSync(oldHistory) && !existsSync(newHistory)) {
+    // 変更履歴の置き場がリンクなら、履歴は動かさない（リンク先のものを動かさない。名前の変更そのものは進める）
+    const oldHistory = storeDir(ws.project.root, HISTORY_DIR, ...from.split("/"));
+    const newHistory = storeDir(ws.project.root, HISTORY_DIR, ...to.split("/"));
+    if (oldHistory !== null && newHistory !== null && existsSync(oldHistory) && !existsSync(newHistory)) {
       mkdirSync(dirname(newHistory), { recursive: true });
       renameSync(oldHistory, newHistory);
       remember(`.liminalia/history/${from}`, () => renameSync(newHistory, oldHistory));
@@ -780,100 +870,102 @@ function settingsProblems(ws: StudioWorkspace, s: Record<string, unknown>): stri
     if (!ws.files().includes(file)) return out.push(`${name} のファイル ${file} がありません`);
     if (label !== undefined && !ws.script(file).script.body.some((x) => x.kind === "label" && x.name === label)) out.push(`${name} のラベル #${label} が ${file} にありません`);
   };
-  for (const key of ["id", "title", "entry"] as const) if (typeof s[key] !== "string") out.push(`${key} は空にできません`);
-  if (!str(s.version) || !str(s.author)) out.push("version、author は文字列で指定します");
+  const requiredNames = { id: "プロジェクト ID", title: "タイトル", entry: "開始シナリオ" } as const;
+  for (const key of ["id", "title", "entry"] as const) if (typeof s[key] !== "string") out.push(`${requiredNames[key]} は空にできません`);
+  if (!str(s.version) || !str(s.author)) out.push("バージョンと作者は文字で入力してください");
   // id と version は書き出したフォルダとファイルの名前になる。id は変えるときだけ作る所と同じ形にする（手で書いた形の違う id の作品も設定を書ける）
-  if (typeof s.id === "string" && (unsafeProjectId(s.id) || (s.id !== ws.readConfig().id && !(PROJECT_ID_PATTERN.test(s.id) && s.id.length <= PROJECT_ID_MAX)))) out.push(`id は英数字、_、- で書き、英数字で始めて ${PROJECT_ID_MAX} 文字までにします`);
-  if (typeof s.version === "string" && !plainName(s.version)) out.push("version に / と \\ と制御文字は書けません（書き出したファイルの名前に入ります）");
-  if (s.screen !== undefined && !(isObj(s.screen) && int(s.screen.width, 1) && int(s.screen.height, 1) && s.screen.width !== undefined && s.screen.height !== undefined)) out.push("screen は幅と高さ（1 以上の整数）で指定します");
-  target("entry", s.entry);
-  if (s.afterLoad !== undefined) target("afterLoad", s.afterLoad);
-  if (!bool(s.titleScreen) || !bool(s.allowScript)) out.push("titleScreen、allowScript は true か false で指定します");
-  if (s.saves !== undefined && !(isObj(s.saves) && oneOf(s.saves.location, ["user", "portable"]) && bool(s.saves.protect) && (s.saves.carryFrom === undefined || (isObj(s.saves.carryFrom) && Object.values(s.saves.carryFrom).every((v) => typeof v === "string"))))) out.push('saves は location（"user" か "portable"）、protect、carryFrom（プロジェクト ID → タイトル）で指定します');
-  if (s.paths !== undefined && !(isObj(s.paths) && Object.entries(s.paths).every(([k, v]) => ["scenario", "assets", "data", "cast", "lang", "voiceLock", "out"].includes(k) && typeof v === "string"))) out.push("paths はフォルダの名前で指定します");
-  if (s.import !== undefined && !(isObj(s.import) && (s.import.tyrano === undefined || (isObj(s.import.tyrano) && typeof s.import.tyrano.source === "string" && str(s.import.tyrano.profile))))) out.push("import.tyrano には source（インポート元のフォルダ）を指定します");
+  if (typeof s.id === "string" && (unsafeProjectId(s.id) || (s.id !== ws.readConfig().id && !(PROJECT_ID_PATTERN.test(s.id) && s.id.length <= PROJECT_ID_MAX)))) out.push(`プロジェクト ID は英数字、_、- で入力し、英数字で始めて ${PROJECT_ID_MAX} 文字以内にしてください`);
+  if (typeof s.version === "string" && !plainName(s.version)) out.push("バージョンに / と \\ と制御文字は使えません（書き出したファイル名に入ります）");
+  if (s.screen !== undefined && !(isObj(s.screen) && int(s.screen.width, 1) && int(s.screen.height, 1) && s.screen.width !== undefined && s.screen.height !== undefined)) out.push("画面の幅と高さは 1 以上の整数で入力してください");
+  target("開始シナリオ", s.entry);
+  if (s.afterLoad !== undefined) target("ロード直後に呼ぶラベル", s.afterLoad);
+  if (!bool(s.titleScreen) || !bool(s.allowScript)) out.push("タイトル画面と @script の設定が正しくありません");
+  if (s.saves !== undefined && !(isObj(s.saves) && oneOf(s.saves.location, ["user", "portable"]) && bool(s.saves.protect) && (s.saves.carryFrom === undefined || (isObj(s.saves.carryFrom) && Object.values(s.saves.carryFrom).every((v) => typeof v === "string"))))) out.push("セーブデータの設定が正しくありません");
+  if (s.paths !== undefined && !(isObj(s.paths) && Object.entries(s.paths).every(([k, v]) => ["scenario", "assets", "data", "cast", "lang", "voiceLock", "out"].includes(k) && typeof v === "string"))) out.push("フォルダ構成にはフォルダ名を入力してください");
+  if (s.import !== undefined && !(isObj(s.import) && (s.import.tyrano === undefined || (isObj(s.import.tyrano) && typeof s.import.tyrano.source === "string" && str(s.import.tyrano.profile))))) out.push("インポート元（TyranoScript）のフォルダを指定してください");
   const c = s.check;
   if (c !== undefined) {
-    if (!isObj(c)) out.push("check はオブジェクトで指定します");
+    if (!isObj(c)) out.push("構文チェックの設定が正しくありません");
     else {
-      if (c.punctuation !== undefined && c.punctuation !== false && !(isObj(c.punctuation) && strings(c.punctuation.off))) out.push('check.punctuation は false か { "off": [外す検査の名前] } で指定します');
-      if (c.rules !== undefined && !(Array.isArray(c.rules) && c.rules.every((r) => isObj(r) && typeof r.rule === "string"))) out.push("check.rules は { rule: ルール名 } の配列で指定します");
+      if (c.punctuation !== undefined && c.punctuation !== false && !(isObj(c.punctuation) && strings(c.punctuation.off))) out.push("句読点と括弧のチェック設定が正しくありません（オフにするか、外すチェック名の一覧を入力してください）");
+      if (c.rules !== undefined && !(Array.isArray(c.rules) && c.rules.every((r) => isObj(r) && typeof r.rule === "string"))) out.push("演出チェックのルール設定が正しくありません");
       out.push(...checkSeverityConfig(c.severity).map((d) => d.message));
-      if (!oneOf(c.variables, ["declared"])) out.push('check.variables は "declared" か、書かないかです');
+      if (!oneOf(c.variables, ["declared"])) out.push("未定義の変数チェックの設定が正しくありません");
     }
   }
   const fmt = s.fmt;
-  if (fmt !== undefined && !(isObj(fmt) && (fmt.indent === undefined || fmt.indent === "tab" || (Number.isInteger(fmt.indent) && (fmt.indent as number) >= 0 && (fmt.indent as number) <= 8)))) out.push('fmt.indent は 0 から 8 の空白の数か "tab" で指定します');
-  if (isObj(fmt) && !bool(fmt.expressions)) out.push("fmt.expressions は true か false で指定します");
+  if (fmt !== undefined && !(isObj(fmt) && (fmt.indent === undefined || fmt.indent === "tab" || (Number.isInteger(fmt.indent) && (fmt.indent as number) >= 0 && (fmt.indent as number) <= 8)))) out.push("自動整形の字下げは 0 から 8 の空白数かタブを指定してください");
+  if (isObj(fmt) && !bool(fmt.expressions)) out.push("自動整形の設定が正しくありません");
   const b = s.build;
   if (b !== undefined) {
-    if (!isObj(b)) return [...out, "build はオブジェクトで指定します"];
-    if (!str(b.bundleId) || !str(b.icon) || !str(b.winIcon) || !str(b.executableName)) out.push("build の bundleId、icon、winIcon、executableName は文字列で指定します");
-    if (b.iconBackground !== undefined && !(typeof b.iconBackground === "string" && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(b.iconBackground))) out.push("build.iconBackground は #rrggbb の色で指定します");
+    if (!isObj(b)) return [...out, "書き出しの設定が正しくありません"];
+    if (!str(b.bundleId) || !str(b.icon) || !str(b.winIcon) || !str(b.executableName)) out.push("バンドル ID、アイコン、実行ファイル名は文字で入力してください");
+    if (b.iconBackground !== undefined && !(typeof b.iconBackground === "string" && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(b.iconBackground))) out.push("アイコンの背景色は #rrggbb の形式で入力してください");
     // 実行ファイル名は、どの OS に書き出しても使える名前だけ受け付ける
     if (typeof b.executableName === "string") {
       const problems = (["windows", "mac", "linux"] as const).flatMap((p) => fileNameProblems(b.executableName as string, p).filter((x) => x.level === "error").map((x) => x.message));
-      if (problems.length > 0) out.push(`build.executableName: ${[...new Set(problems)].join("、")}`);
+      if (problems.length > 0) out.push(`実行ファイル名: ${[...new Set(problems)].join("、")}`);
     }
-    if (b.crashReport !== undefined && !(isObj(b.crashReport) && typeof b.crashReport.url === "string" && /^https?:\/\//.test(b.crashReport.url))) out.push("build.crashReport の url は http(s):// の URL で指定します");
-    if (b.feedback !== undefined && !(isObj(b.feedback) && (b.feedback.url === undefined || (typeof b.feedback.url === "string" && /^https?:\/\//.test(b.feedback.url))))) out.push("build.feedback の url は http(s):// の URL で指定します");
-    if (!int(b.verifyWait, 0) || !int(b.buildNumber, 1)) out.push("build の verifyWait は 0 以上、buildNumber は 1 以上の整数で指定します");
-    if (!bool(b.asar) || !bool(b.resizable) || !bool(b.encrypt)) out.push("build の asar、encrypt、resizable は true か false で指定します");
-    if (!strings(b.exclude) || !strings(b.forbid)) out.push("build の exclude、forbid は文字列の配列で指定します");
-    if (b.variants !== undefined && !(isObj(b.variants) && Object.entries(b.variants).every(([k, v]) => /^[A-Za-z0-9_-]+$/.test(k) && isObj(v) && strings(v.forbid) && strings(v.exclude) && bool(v.contentFilter) && bool(v.feedback)))) out.push("build.variants はエディションの名前（英数字）→ { forbid, exclude, contentFilter, feedback } で指定します");
-    if (b.subsetFonts !== undefined && !(isObj(b.subsetFonts) && Array.isArray(b.subsetFonts.files) && strings(b.subsetFonts.files) && str(b.subsetFonts.text))) out.push("build.subsetFonts は files（フォントのパスの配列）と text で指定します");
-    if (!oneOf(b.gpu, ["high-performance", "default"])) out.push('build.gpu は "high-performance" か "default" です');
+    if (b.crashReport !== undefined && !(isObj(b.crashReport) && typeof b.crashReport.url === "string" && /^https?:\/\//.test(b.crashReport.url))) out.push("クラッシュレポートの送信先は http:// または https:// で始まる URL を入力してください");
+    if (b.feedback !== undefined && !(isObj(b.feedback) && (b.feedback.url === undefined || (typeof b.feedback.url === "string" && /^https?:\/\//.test(b.feedback.url))))) out.push("テスト版の指摘の送信先は http:// または https:// で始まる URL を入力してください");
+    if (!int(b.verifyWait, 0) || !int(b.buildNumber, 1)) out.push("確認の待ち時間は 0 以上、ビルド番号は 1 以上の整数で入力してください");
+    if (!bool(b.asar) || !bool(b.resizable) || !bool(b.encrypt)) out.push("書き出しの基本設定に正しくない値があります");
+    if (!strings(b.exclude) || !strings(b.forbid)) out.push("除外する素材と混入を禁止する素材は一覧で入力してください");
+    if (b.variants !== undefined && !(isObj(b.variants) && Object.entries(b.variants).every(([k, v]) => /^[A-Za-z0-9_-]+$/.test(k) && isObj(v) && strings(v.forbid) && strings(v.exclude) && bool(v.contentFilter) && bool(v.feedback)))) out.push("エディションの設定が正しくありません（エディション名は英数字、_、- で入力してください）");
+    if (b.subsetFonts !== undefined && !(isObj(b.subsetFonts) && Array.isArray(b.subsetFonts.files) && strings(b.subsetFonts.files) && str(b.subsetFonts.text))) out.push("サブセット化するフォントの設定が正しくありません");
+    if (!oneOf(b.gpu, ["high-performance", "default"])) out.push("使用する GPU の設定が正しくありません");
     const a = b.android;
     // 署名は三つ揃えるか、どれも書かない（targetSdk などだけを書いてもよい）
     const signing = isObj(a) ? [a.keystore, a.alias, a.storePasswordEnv] : [];
-    if (a !== undefined && !(isObj(a) && (signing.every((x) => typeof x === "string") || signing.every((x) => x === undefined)) && str(a.keyPasswordEnv))) out.push("Android の署名には、キーストアのファイル、キーのエイリアス、パスワードの環境変数の三つを指定します");
-    if (isObj(a) && !int(a.targetSdk, 24)) out.push("build.android.targetSdk は 24 以上の整数で指定します");
-    if (b.ios !== undefined && !(isObj(b.ios) && str(b.ios.team))) out.push("build.ios.team は文字列で指定します");
-    if (isObj(b.ios) && !oneOf(b.ios.audioSession, ["ambient", "playback"])) out.push('build.ios.audioSession は "ambient" か "playback" です');
+    if (a !== undefined && !(isObj(a) && (signing.every((x) => typeof x === "string") || signing.every((x) => x === undefined)) && str(a.keyPasswordEnv))) out.push("Android の署名には、署名用ファイル、署名キー名、パスワードの環境変数名の三つを入力してください");
+    if (isObj(a) && !int(a.targetSdk, 24)) out.push("Android の対象バージョンは 24 以上の整数で入力してください");
+    if (b.ios !== undefined && !(isObj(b.ios) && str(b.ios.team))) out.push("iOS の開発チーム ID は文字で入力してください");
+    if (isObj(b.ios) && !oneOf(b.ios.audioSession, ["ambient", "playback"])) out.push("iOS の音声設定が正しくありません");
     const m = b.mobile;
     if (m !== undefined) {
       const okAudio = m === undefined || !isObj(m) || m.audio === undefined || (isObj(m.audio) && oneOf(m.audio.format, ["m4a", "opus"]) && str(m.audio.bitrate) && strings(m.audio.folders));
       const okImages = !isObj(m) || m.images === undefined || (isObj(m.images) && oneOf(m.images.format, ["webp"]) && (m.images.quality === undefined || (typeof m.images.quality === "number" && m.images.quality >= 0 && m.images.quality <= 100)) && strings(m.images.folders));
-      if (!isObj(m) || !okAudio || !okImages) out.push("build.mobile の形式が正しくありません");
+      if (!isObj(m) || !okAudio || !okImages) out.push("モバイルアプリの設定が正しくありません");
     }
     const up = b.update;
-    if (up !== undefined && !(isObj(up) && typeof up.url === "string" && /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(up.url) && bool(up.checkOnStartup) && bool(up.steam))) out.push("build.update は url（https:// の URL）と checkOnStartup、steam（true か false）で指定します");
+    if (up !== undefined && !(isObj(up) && typeof up.url === "string" && /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(up.url) && bool(up.checkOnStartup) && bool(up.steam))) out.push("自動アップデートの設定が正しくありません（URL は https:// で始めてください）");
     const shop = b.store;
     if (shop !== undefined) {
-      if (!isObj(shop)) out.push("build.store はオブジェクトで指定します");
+      if (!isObj(shop)) out.push("ストア配信の設定が正しくありません");
       else {
         const p = shop.products;
         if (p !== undefined && !(isObj(p) && Object.entries(p).every(([k, v]) => /^[\p{ID_Start}_][\p{ID_Continue}_]*$/u.test(k) && isObj(v) && str(v.ios) && str(v.android) && int(v.steam, 1) && Object.values(v).every((x) => typeof x === "string" || typeof x === "number"))))
-          out.push("build.store.products は商品の名前（英数字で始める）→ { ios、android（商品 ID）、steam（DLC の App ID）、ほかのストアの ID } で指定します");
+          out.push("商品の設定が正しくありません（商品名は英数字で始め、各ストアの商品 ID を入力してください）");
         const d = shop.desktop;
-        if (d !== undefined && !(isObj(d) && typeof d.module === "string" && d.module !== "" && (d.options === undefined || isObj(d.options)))) out.push("build.store.desktop には module（ストアのプラグインのファイル）を指定します");
+        if (d !== undefined && !(isObj(d) && typeof d.module === "string" && d.module !== "" && (d.options === undefined || isObj(d.options)))) out.push("デスクトップ版のストアプラグインを指定してください");
         const a = shop.android;
-        if (a !== undefined && !(isObj(a) && Array.isArray(a.libraries) && strings(a.libraries))) out.push("build.store.android.libraries はファイルのパスの配列で指定します");
+        if (a !== undefined && !(isObj(a) && Array.isArray(a.libraries) && strings(a.libraries))) out.push("Google Play 課金用のライブラリファイルは一覧で入力してください");
       }
     }
     const mac = b.mac;
-    if (mac !== undefined && !(isObj(mac) && str(mac.signIdentity) && str(mac.entitlements) && str(mac.notaryProfile) && bool(mac.notarize))) out.push("build.mac は signIdentity、entitlements、notaryProfile（文字列）と notarize（true か false）で指定します");
+    if (mac !== undefined && !(isObj(mac) && str(mac.signIdentity) && str(mac.entitlements) && str(mac.notaryProfile) && bool(mac.notarize))) out.push("Mac の署名と公証の設定が正しくありません");
     const win = b.windows;
     if (win !== undefined) {
       const sign = isObj(win) ? win.sign : undefined;
-      if (!isObj(win) || (sign !== undefined && !(isObj(sign) && str(sign.pfx) && str(sign.passwordEnv) && str(sign.timestampUrl) && strings(sign.command) && oneOf(sign.ifMissing, ["fail", "skip"])))) out.push('build.windows.sign は pfx、passwordEnv、timestampUrl（文字列）、command（文字列の配列）、ifMissing（"fail" か "skip"）で指定します');
-      if (isObj(win) && win.installer !== undefined && !(typeof win.installer === "boolean" || (isObj(win.installer) && bool(win.installer.perMachine) && bool(win.installer.desktopShortcut) && (win.installer.languages === undefined || (Array.isArray(win.installer.languages) && win.installer.languages.every((l) => l === "ja" || l === "en")))))) out.push('build.windows.installer は true か、perMachine、desktopShortcut（true か false）と languages（"ja"、"en" の配列）で指定します');
-      if (isObj(sign) && Array.isArray(sign.command) && sign.command.length > 0 && !sign.command.some((a) => typeof a === "string" && a.includes("{file}"))) out.push('build.windows.sign.command には、署名するファイルの場所に "{file}" を書きます');
-      if (isObj(win) && win.wrap !== undefined && !(Array.isArray(win.wrap) && strings(win.wrap) && win.wrap.some((a) => String(a).includes("{file}")))) out.push('build.windows.wrap は文字列の配列で、実行ファイルの場所に "{file}" を書きます');
+      if (!isObj(win) || (sign !== undefined && !(isObj(sign) && str(sign.pfx) && str(sign.passwordEnv) && str(sign.timestampUrl) && strings(sign.command) && oneOf(sign.ifMissing, ["fail", "skip"])))) out.push("Windows の署名設定が正しくありません");
+      if (isObj(win) && win.installer !== undefined && !(typeof win.installer === "boolean" || (isObj(win.installer) && bool(win.installer.perMachine) && bool(win.installer.desktopShortcut) && (win.installer.languages === undefined || (Array.isArray(win.installer.languages) && win.installer.languages.every((l) => l === "ja" || l === "en")))))) out.push("Windows インストーラーの設定が正しくありません");
+      if (isObj(sign) && Array.isArray(sign.command) && sign.command.length > 0 && !sign.command.some((a) => typeof a === "string" && a.includes("{file}"))) out.push('Windows の署名コマンドには、署名するファイルの場所に "{file}" を入れてください');
+      if (isObj(win) && win.wrap !== undefined && !(Array.isArray(win.wrap) && strings(win.wrap) && win.wrap.some((a) => String(a).includes("{file}")))) out.push('Windows のラップコマンドには、実行ファイルの場所に "{file}" を入れてください');
     }
     const br = b.browser;
-    if (isObj(br) && !bool(br.encrypt)) out.push("build.browser の encrypt は true か false で指定します");
+    if (isObj(br) && !bool(br.encrypt)) out.push("ブラウザ版の暗号化設定が正しくありません");
+    if (isObj(br) && !strings(br.studioOnlyPlugins)) out.push("配布から外す制作専用プラグインは一覧で入力してください");
     const st = b.steam;
     if (st !== undefined) {
-      if (!isObj(st) || !int(st.appId, 1) || st.appId === undefined) out.push("Steam には App ID（1 以上の整数）を指定します");
+      if (!isObj(st) || !int(st.appId, 1) || st.appId === undefined) out.push("Steam には App ID（1 以上の整数）を入力してください");
       else {
-        if (st.achievements !== undefined && !(isObj(st.achievements) && Object.values(st.achievements).every((v) => typeof v === "string"))) out.push("Steam の実績は @achieve の名前 → 実績の API 名で指定します");
-        if (st.variants !== undefined && !(isObj(st.variants) && Object.values(st.variants).every((v) => int(v, 1)))) out.push("Steam のエディションごとの App ID は 1 以上の整数で指定します");
-        if (!bool(st.workshop)) out.push("Steam の workshop は true か false で指定します");
-        if (st.depots !== undefined && !(isObj(st.depots) && Object.entries(st.depots).every(([k, v]) => ["windows", "mac", "linux"].includes(k) && int(v, 1)))) out.push("Steam のデポは windows、mac、linux → 1 以上のデポ ID で指定します");
+        if (st.achievements !== undefined && !(isObj(st.achievements) && Object.values(st.achievements).every((v) => typeof v === "string"))) out.push("Steam の実績は @achieve の名前と実績の API 名の組で入力してください");
+        if (st.variants !== undefined && !(isObj(st.variants) && Object.values(st.variants).every((v) => int(v, 1)))) out.push("Steam のエディションごとの App ID は 1 以上の整数で入力してください");
+        if (!bool(st.workshop)) out.push("Steam ワークショップの設定が正しくありません");
+        if (st.depots !== undefined && !(isObj(st.depots) && Object.entries(st.depots).every(([k, v]) => ["windows", "mac", "linux"].includes(k) && int(v, 1)))) out.push("Steam のデポは windows、mac、linux ごとに 1 以上のデポ ID を入力してください");
         const input = st.input;
         if (input !== undefined && !(isObj(input) && str(input.actionSet) && isObj(input.actions) && Object.values(input.actions).every((v) => typeof v === "string" && STEAM_INPUT_TARGETS.includes(v))))
-          out.push(`Steam Input の actions は、アクションの名前 → ゲームの操作（${STEAM_INPUT_TARGETS.join("、")}）で指定します`);
+          out.push(`Steam Input のアクションには有効なゲーム操作（${STEAM_INPUT_TARGETS.join("、")}）を指定してください`);
       }
     }
   }
@@ -1121,7 +1213,7 @@ export function setUiCssRules(ws: StudioWorkspace, edits: unknown): { file: stri
   for (const e of edits as unknown[]) {
     const o = e as Partial<CssRuleEdit> | null;
     const ok = !!o && typeof o.selector === "string" && o.selector.trim() !== "" && !/[{}]/.test(o.selector) && typeof o.property === "string" && /^-?[a-z][a-z0-9-]*$/.test(o.property) && (o.value === undefined || o.value === null || (typeof o.value === "string" && !/[{};]/.test(o.value)));
-    if (!ok) throw new StudioError(400, "edits の形が誤っています（値に波括弧とセミコロンは書けません）");
+    if (!ok) throw new StudioError(400, "値に { } や ; は使えません");
     list.push({ selector: o.selector!, property: o.property!, value: typeof o.value === "string" && o.value.trim() !== "" ? o.value : undefined });
   }
   const { file, text: before } = readUiCss(ws);
@@ -1143,7 +1235,7 @@ export function applyThemeUndoable(ws: StudioWorkspace, id: string): { ui: UiCon
   const themes = listUiThemes(ws.project.root);
   const theme = themes.find((t) => t.id === id);
   if (!theme) throw new StudioError(404, `テーマがありません: ${id}`);
-  if (!themeFitsScreen(theme, ws.project.screen)) throw new StudioError(400, `テーマ「${theme.name}」は縦長の作品専用です（この作品の画面は ${ws.project.screen.width}×${ws.project.screen.height}）`);
+  if (!themeFitsScreen(theme, ws.project.screen)) throw new StudioError(400, `テーマ「${theme.name}」は縦長のプロジェクト専用です（このプロジェクトの画面は ${ws.project.screen.width}×${ws.project.screen.height}）`);
   const steps: Step[] = [];
   copyThemeAssets(ws, theme, steps);
   const ui = applyUiTheme(ws.readUi() ?? {}, theme, themes);
@@ -1209,11 +1301,18 @@ const themeAssetDir = (id: string) => `themes/${id}`;
 function copyThemeAssets(ws: StudioWorkspace, theme: UiThemePreset, steps: Step[]): void {
   const top = join(ws.project.paths.assets, "image");
   const to = join(top, themeAssetDir(theme.id));
-  for (const [name, content] of Object.entries(theme.assets ?? {})) steps.push(...putFile(ws.journals, `image/${themeAssetDir(theme.id)}/${name}`, join(to, name), content, top));
+  const puts: { name: string; dest: string; data: () => string | Uint8Array }[] = Object.entries(theme.assets ?? {}).map(([name, content]) => ({ name, dest: join(to, name), data: () => content }));
   const from = join(ws.project.root, "themes", theme.id, "assets");
   if (theme.local && existsSync(from)) {
-    for (const f of filesUnder(from)) steps.push(...putFile(ws.journals, `image/${themeAssetDir(theme.id)}/${f}`, join(to, ...f.split("/")), readFileSync(join(from, ...f.split("/"))), top));
+    // 作品のテーマの素材は、作品の中の実際のファイルだけを写す（リンクは写さない。作品の外のファイルの中身を素材へ持ち込まない）
+    if (!containedPath(ws.project.root, from)) throw new StudioError(409, `テーマの素材がフォルダの外を指すリンクを通るので写せません: themes/${theme.id}/assets`);
+    for (const f of realFilesUnder(from)) puts.push({ name: f, dest: join(to, ...f.split("/")), data: () => readFileSync(join(from, ...f.split("/"))) });
   }
+  // 写す先が、リンクを通って素材のフォルダの外にならないか（image そのものがリンクのときも。書く前にすべて確かめる）
+  const limit = outerLimit(ws.project.root, ws.project.paths.assets);
+  const outside = puts.filter((p) => !containedPath(limit, p.dest));
+  if (outside.length > 0) throw new StudioError(409, `テーマの素材がフォルダの外を指すリンクを通るので写せません: ${outside.map((p) => `image/${themeAssetDir(theme.id)}/${p.name}`).join("、")}`);
+  for (const p of puts) steps.push(...putFile(ws.journals, `image/${themeAssetDir(theme.id)}/${p.name}`, p.dest, p.data(), top));
 }
 
 // ---- 設定のファイルそのもの（元に戻すと変更履歴の欄。"@config" は liminalia.json、"@lang/<言語>" は訳） ----
@@ -1256,7 +1355,7 @@ export function writePartFile(ws: StudioWorkspace, part: PartFileName, text: str
     } catch (e) {
       throw new StudioError(400, `liminalia.json として読めません: ${(e as Error).message}`);
     }
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new StudioError(400, "liminalia.json はオブジェクトで書いてください");
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new StudioError(400, "liminalia.json は { ... } の形式で書いてください");
     writeConfigText(ws, text);
     ws.variablesChanged();
     return { ok: true, hash: hashText(text), restart: restartNeeded(ws, raw as Record<string, unknown>) };
@@ -1340,9 +1439,12 @@ function variantArg(ws: StudioWorkspace, s: Extract<Statement, { kind: "command"
 
 /** cast.json の変更履歴（書き換える前の内容。新しい順）。 */
 export function castBackups(ws: StudioWorkspace): HistoryEntry[] {
-  const dir = join(ws.project.root, BACKUP_DIR);
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
+  // 置き場がリンクなら無いものとみなす（リンク先を並べない）。リンクの版も出さない
+  const dir = storeDir(ws.project.root, BACKUP_DIR);
+  if (dir === null || !existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => e.name)
     .filter((f) => /^cast-\d{8}-\d{6}-\d{3}\.json$/.test(f))
     .sort()
     .reverse()
@@ -1351,8 +1453,9 @@ export function castBackups(ws: StudioWorkspace): HistoryEntry[] {
 
 /** 変更履歴の一つ（id は castBackups の id。"current" なら今の cast.json）の内容。 */
 export function castBackup(ws: StudioWorkspace, id: string): FileText {
-  const path = id === "current" ? ws.project.paths.cast : /^\d{8}-\d{6}-\d{3}$/.test(id) ? join(ws.project.root, BACKUP_DIR, `cast-${id}.json`) : null;
-  if (!path || !existsSync(path)) throw new StudioError(404, `cast.json の変更履歴 ${id} がありません`);
+  const backups = storeDir(ws.project.root, BACKUP_DIR);
+  const path = id === "current" ? ws.project.paths.cast : /^\d{8}-\d{6}-\d{3}$/.test(id) && backups !== null ? join(backups, `cast-${id}.json`) : null;
+  if (!path || !existsSync(path) || (id !== "current" && !lstatSync(path).isFile())) throw new StudioError(404, `cast.json の変更履歴 ${id} がありません`);
   const text = readFileSync(path, "utf8");
   return { file: "cast.json", text, hash: hashText(text) };
 }
@@ -1519,7 +1622,7 @@ function updateCast(ws: StudioWorkspace, mutate: (cast: Cast, file: { speakers: 
   const file = { speakers: [...((raw.speakers as string[] | undefined) ?? [])] };
   if (!mutate(cast, file)) return false;
   const problems = castProblems(cast);
-  if (problems.length > 0) throw new StudioError(400, `キャラクターの設定に誤りがあります: ${problems.map((p) => p.message).join("\n")}`);
+  if (problems.length > 0) throw new StudioError(400, `キャラクターの設定に問題があります: ${problems.map((p) => p.message).join("\n")}`);
   if (existsSync(path)) backup(ws, path);
   writeAtomic(path, JSON.stringify({ ...raw, ...(withSpeakers ? { speakers: file.speakers } : {}), cast }, null, 2) + "\n");
   ws.changed(path);
@@ -1527,15 +1630,19 @@ function updateCast(ws: StudioWorkspace, mutate: (cast: Cast, file: { speakers: 
 }
 
 function backup(ws: StudioWorkspace, path: string): void {
-  const dir = join(ws.project.root, BACKUP_DIR);
+  // 置き場（.liminalia/backups）がリンクなら、写さず、間引かない（リンク先へ書いたり、リンク先を消したりしない）
+  const dir = requireStoreDir(ws.project.root, BACKUP_DIR);
   mkdirSync(dir, { recursive: true });
-  copyFileSync(path, join(dir, `cast-${versionStamp(new Date())}.json`));
+  const dest = join(dir, `cast-${versionStamp(new Date())}.json`);
+  // 同じ名前のリンクがあれば、リンクそのものを外してから写す（リンク先へ写さない）
+  if (lstatSync(dest, { throwIfNoEntry: false })?.isSymbolicLink()) removeStoreEntry(dest);
+  copyFileSync(path, dest);
   const old = readdirSync(dir)
     .filter((f) => f.startsWith("cast-") && f.endsWith(".json"))
     .sort()
     .reverse()
     .slice(BACKUP_KEEP);
-  for (const f of old) rmSync(join(dir, f), { force: true });
+  for (const f of old) removeStoreEntry(join(dir, f));
 }
 
 // ---- 名前の変更の書き込み（途中で書けなくなったら元に戻す。./undo.ts） ----
@@ -1623,6 +1730,28 @@ function updateStudioStateUndoable(ws: StudioWorkspace, mutate: (state: StudioSt
 function kindRoot(ws: StudioWorkspace, kind: string): string {
   if (!/^[A-Za-z0-9_-]+$/.test(kind)) throw new StudioError(400, `素材の種類として使えない名前です: ${kind}`);
   return managedPath(ws.project.paths.assets, kind, "素材");
+}
+
+/**
+ * 書く先を囲うフォルダ。folder が作品の中なら作品（folder やその下がリンクで外を指しても外へ出ない）、
+ * 作者が作品の外に置いたフォルダならそのフォルダ（workspace.ts の台本の書き先と同じ使い分け）。
+ */
+function outerLimit(root: string, folder: string): string {
+  return within(root, folder) ? root : folder;
+}
+
+/** フォルダの中の、リンクでない実際のファイル（相対パス、"/" 区切り）。リンクのファイルとフォルダは辿らず、入れない。 */
+function realFilesUnder(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.isFile()) out.push(relative(dir, p).split(sep).join("/"));
+    }
+  };
+  walk(dir);
+  return out;
 }
 
 /** フォルダの中のファイル（相対パス、"/" 区切り）。 */

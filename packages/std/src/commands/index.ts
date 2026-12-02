@@ -11,6 +11,7 @@ import { COMMANDS as html } from "./html.ts";
 import { COMMANDS as hud } from "./hud.ts";
 import { COMMANDS as image } from "./image.ts";
 import { COMMANDS as investigate, INVESTIGATION_DATA } from "./investigate.ts";
+import { COMMANDS as lighting } from "./lighting.ts";
 import { COMMANDS as mapChoice } from "./map-choice.ts";
 import { COMMANDS as manga } from "./manga.ts";
 import { COMMANDS as movie } from "./movie.ts";
@@ -30,7 +31,7 @@ import { COMMANDS as text } from "./text.ts";
 export default defineCommandPlugin({
   name: "std",
   // 英語（summaryEn、docEn、keywordsEn、exampleEn）は en.ts の表から重ねる
-  commands: withEnglish([...image, ...movie, ...anim, ...screen, ...text, ...html, ...particles, ...effect, ...chat, ...staffRoll, ...notify, ...oneshot, ...investigate, ...mapChoice, ...codex, ...hud, ...chapter, ...emote, ...manga], STD_COMMANDS_EN),
+  commands: withEnglish([...image, ...movie, ...anim, ...screen, ...text, ...html, ...particles, ...effect, ...lighting, ...chat, ...staffRoll, ...notify, ...oneshot, ...investigate, ...mapChoice, ...codex, ...hud, ...chapter, ...emote, ...manga], STD_COMMANDS_EN),
   // 標準の命令が読む作品のデータの形（検査・制作画面のフォーム・名前を変えたときの書き換え）
   data: [INVESTIGATION_DATA, CODEX_DATA],
   // 一回きりの演出（@flipbook のコマの並び）と、台本の @investigate・@codex-unlock などが指す名前を、作品全体で確かめる

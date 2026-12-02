@@ -36,6 +36,11 @@ export interface MissingAssetSources extends AssetSources {
    * lfs-pointer にする（git lfs pull をしていない、CI の checkout に lfs: true が無い）。
    */
   head?: (folder: string, path: string) => Uint8Array | null | undefined;
+  /**
+   * SVG 素材のテキスト（.svg 以外や読めないものは null）。あれば、<img> 表示では描画されない外部 <image href> 参照を
+   * svg-external-image として警告する。
+   */
+  svgText?: (folder: string, path: string) => string | null | undefined;
 }
 
 /** Git LFS のポインタのファイルの頭（https://github.com/git-lfs/git-lfs/blob/main/docs/spec.md）。 */
@@ -48,6 +53,26 @@ export function isLfsPointer(head: Uint8Array): boolean {
   if (head.length < LFS_POINTER.length) return false;
   for (let i = 0; i < LFS_POINTER.length; i++) if (head[i] !== LFS_POINTER.charCodeAt(i)) return false;
   return true;
+}
+
+/**
+ * SVG の <image> 要素が外部ファイル（data: URI 以外）を参照しているかを探し、参照先の値を返す。
+ * <img> として表示する SVG では外部参照の画像がブラウザに遮断されて描画されないため、構文チェックで知らせる。
+ */
+export function svgExternalImages(svg: string): string[] {
+  const cleaned = svg.replace(/<!--[\s\S]*?-->/g, "");
+  const refs = new Set<string>();
+  const tagRe = /<(?:[a-z_][\w-]*:)?image\b([^>]*)>/gi;
+  const hrefRe = /\b(?:xlink:)?href\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+  for (const tag of cleaned.matchAll(tagRe)) {
+    const attrs = tag[1] ?? "";
+    for (const m of attrs.matchAll(hrefRe)) {
+      const value = (m[1] ?? m[2] ?? "").trim();
+      if (!value || value.startsWith("#") || /^data:/i.test(value)) continue;
+      refs.add(value);
+    }
+  }
+  return [...refs];
 }
 
 /**
@@ -194,37 +219,66 @@ export function missingAssets(src: MissingAssetSources): Diagnostic[] {
   const out: Diagnostic[] = [];
   /** LFS のポインタか確かめた素材（同じ素材は最初の参照だけ知らせる）。 */
   const lfsChecked = new Set<string>();
+  /** SVG の外部画像参照を確かめた素材（同じ素材は最初の参照だけ知らせる）。 */
+  const svgChecked = new Set<string>();
   for (const r of referencedAssets(src)) {
     const actual = real(r.folder, r.path);
     if (actual === r.path) {
       const key = `${r.folder}/${r.path}`;
-      if (!src.head || lfsChecked.has(key)) continue;
-      lfsChecked.add(key);
-      const head = src.head(r.folder, r.path);
-      if (!head || !isLfsPointer(head)) continue;
-      const message =
-        r.owner === null
-          ? `素材 ${key} は Git LFS のポインタのままです（中身を取り込んでいないので、表示も再生もできません）`
-          : r.owner.kind === "cast"
-            ? `キャラクター ${r.owner.who} の立ち絵 fgimage/${r.path} は Git LFS のポインタのままです（中身を取り込んでいないので、表示も再生もできません）`
-            : `${r.owner.where} の素材 ${key} は Git LFS のポインタのままです（中身を取り込んでいないので、表示も再生もできません）`;
-      out.push({
-        severity: "error",
-        code: "lfs-pointer",
-        message,
-        ...at(r),
-        hint: "git lfs pull で中身を取り込みます（CI では actions/checkout に lfs: true を書きます）",
-      });
+      let isPointer = false;
+      if (src.head && !lfsChecked.has(key)) {
+        lfsChecked.add(key);
+        const head = src.head(r.folder, r.path);
+        if (head && isLfsPointer(head)) {
+          isPointer = true;
+          const message =
+            r.owner === null
+              ? `素材 ${key} は実体が入っていない参照ファイルのままです（表示や再生ができません）`
+              : r.owner.kind === "cast"
+                ? `キャラクター ${r.owner.who} の立ち絵 fgimage/${r.path} は実体が入っていない参照ファイルのままです（表示できません）`
+                : `${r.owner.where} の素材 ${key} は実体が入っていない参照ファイルのままです（表示や再生ができません）`;
+          out.push({
+            severity: "error",
+            code: "lfs-pointer",
+            message,
+            ...at(r),
+            hint: "元の素材ファイルを配置し直すか、ファイルの実体を取得してください",
+          });
+        }
+      }
+      if (!isPointer && src.svgText && extensionOf(r.path) === ".svg" && !svgChecked.has(key)) {
+        svgChecked.add(key);
+        const text = src.svgText(r.folder, r.path);
+        if (text) {
+          const refs = svgExternalImages(text);
+          if (refs.length > 0) {
+            const list = refs.join("、");
+            const message =
+              r.owner === null
+                ? `SVG 素材 ${key} が外部画像（${list}）を参照しています（<img> 表示では描画されません）`
+                : r.owner.kind === "cast"
+                  ? `キャラクター ${r.owner.who} の立ち絵 fgimage/${r.path} が外部画像（${list}）を参照しています（<img> 表示では描画されません）`
+                  : `${r.owner.where} の SVG 素材 ${key} が外部画像（${list}）を参照しています（<img> 表示では描画されません）`;
+            out.push({
+              severity: "warning",
+              code: "svg-external-image",
+              message,
+              ...at(r),
+              hint: "下絵を PNG などの画像として別レイヤーに出すか、SVG へ埋め込んでください",
+            });
+          }
+        }
+      }
       continue;
     }
     if (actual !== null) {
-      // 大文字と小文字だけが違う（Mac と Windows では読めるが、Linux のサーバーやスマホでは読めない）
+      // 大文字と小文字だけが違う（Mac と Windows では読めるが、Web サーバーやスマホでは読み込めない）
       const message =
         r.owner === null
-          ? `素材 ${r.folder}/${r.path} は、ファイルの名前と大文字と小文字が違います（ファイルは ${actual}。Linux のサーバーやスマホでは読めません）`
+          ? `素材 ${r.folder}/${r.path} は、ファイルの名前と大文字と小文字が違います（ファイルは ${actual}。Web サーバーやスマホでは読み込めません）`
           : r.owner.kind === "cast"
-            ? `キャラクター ${r.owner.who} の立ち絵 fgimage/${r.path} は、ファイルの名前と大文字と小文字が違います（ファイルは ${actual}。Linux のサーバーやスマホでは読めません）`
-            : `${r.owner.where} の素材 ${r.folder}/${r.path} は、ファイルの名前と大文字と小文字が違います（ファイルは ${actual}。Linux のサーバーやスマホでは読めません）`;
+            ? `キャラクター ${r.owner.who} の立ち絵 fgimage/${r.path} は、ファイルの名前と大文字と小文字が違います（ファイルは ${actual}。Web サーバーやスマホでは読み込めません）`
+            : `${r.owner.where} の素材 ${r.folder}/${r.path} は、ファイルの名前と大文字と小文字が違います（ファイルは ${actual}。Web サーバーやスマホでは読み込めません）`;
       out.push({
         severity: "error",
         code: "asset-case-mismatch",

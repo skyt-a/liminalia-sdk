@@ -1,5 +1,5 @@
 import { parse, type Diagnostic, type Statement } from "@liminalia/lang";
-import type { RunResult, RuntimeOptions } from "./runtime.ts";
+import type { RuntimeOptions } from "./runtime.ts";
 import { explore } from "./route.ts";
 
 /** ファイルごとに流す回数の上限の既定（lim coverage --runs、制作画面の全ルートテスト）。選び方を試し終えれば、上限より前に止める。 */
@@ -27,7 +27,7 @@ export interface CoverageOptions {
 }
 
 export interface CoverageReport {
-  /** complete は、そのファイルの選び方をすべて試したか（false なら runs の上限か止める合図で打ち切った）。 */
+  /** complete は、そのファイルの探索候補を試し終えたか（false なら上限か中止で打ち切った）。 */
   files: { file: string; /** 本文の行。 */ lines: number[]; /** 通った本文の行。 */ reached: Set<number>; complete: boolean }[];
   /** 実行時の診断（同じものはまとめて、出た回数を数える）。 */
   diagnostics: { diagnostic: Diagnostic; count: number }[];
@@ -91,7 +91,10 @@ export async function coverage(o: CoverageOptions): Promise<CoverageReport> {
   for (const entry of files) {
     const f = entry.file;
     for (const seed of seeds) {
-      if (o.signal?.aborted) break;
+      if (o.signal?.aborted) {
+        entry.complete = false;
+        break;
+      }
       let left = false;
       let found: Diagnostic[] = [];
       const explored = await explore({
@@ -130,9 +133,9 @@ export async function coverage(o: CoverageOptions): Promise<CoverageReport> {
           left = false;
           found = [];
         },
-        ran: async ({ result, merged }: { result: RunResult; merged: boolean }) => {
+        ran: async ({ result, merged, choiceLimit }) => {
           if (!merged) {
-            const ending = left ? "別ファイルへ" : result.reason;
+            const ending = left ? "別ファイルへ" : choiceLimit ? "選択回数の上限" : result.reason;
             endings.set(ending, (endings.get(ending) ?? 0) + 1);
           }
           addDiagnostics(diagnostics, found);
@@ -157,10 +160,10 @@ export async function coverage(o: CoverageOptions): Promise<CoverageReport> {
     const diagnostic: Diagnostic = {
       severity: "warning",
       code: "target-never-offered",
-      message: `命令が教えた行き先 ${missing.join("・")} が、画面なしで流したとき一度も選択肢に出ませんでした（全ルートテストでもルートの探索でも通れません）`,
+      message: `コマンドが宣言したジャンプ先 ${missing.join("、")} が、自動実行したときに一度も選択肢に出ませんでした（全ルートテストやルート探索では通れません）`,
       file: site.slice(0, at),
       line: Number(site.slice(at + 1)),
-      hint: "この命令の run で、描画側が答えを返さないときに選ぶ一覧（ctx.pick か ctx.choose）にこの行き先を入れてください。targets と同じ一覧から作ると漏れません",
+      hint: "このコマンドの run で、画面操作なしで自動実行するときに選ぶ一覧（ctx.pick か ctx.choose）にこのジャンプ先を入れてください。targets と同じ一覧から作ると漏れません",
     };
     diagnostics.set(`${diagnostic.code} ${site}`, { diagnostic, count: 1 });
   }
@@ -176,6 +179,9 @@ export interface RouteCoverageOptions {
   /** 流す回数の上限。既定 8。選び方をすべて試し終えたら、上限より前に止める。 */
   runs?: number;
   seeds?: readonly number[];
+  signal?: AbortSignal;
+  /** 一回流し終えるたびに呼ぶ。 */
+  onProgress?(p: { done: number; total: number }): void;
   /**
    * プレイを終える命令の行（"ファイル:行" → エンディングの名前。@title-screen ending= など）。そこに来たら、その実行はそのエンディングに届いたとして止める。
    */
@@ -192,7 +198,7 @@ export interface RouteCoverageReport {
    * （ending は止めた場所の名前で、endings には数えない）。
    */
   runs: { seed: number; run: number; ending: string; choices: number; at: { file: string; line: number } | null; merged?: true }[];
-  /** 選び方をすべて試したか（false なら runs の上限で打ち切った。種のどれかで打ち切れば false）。 */
+  /** この探索の候補を試し終えたか（false なら上限か中止で打ち切った）。 */
   complete: boolean;
   diagnostics: { diagnostic: Diagnostic; count: number }[];
 }
@@ -211,13 +217,14 @@ export async function routeCoverage(o: RouteCoverageOptions): Promise<RouteCover
   const out: RouteCoverageReport["runs"] = [];
   let complete = true;
   const onStep = o.runtime?.onStep;
-  for (const seed of seeds) {
+  for (const [seedIndex, seed] of seeds.entries()) {
     let ending: string | null = null;
     let last: { file: string; line: number } | null = null;
     let found: Diagnostic[] = [];
     const explored = await explore({
       start: o.entry,
       runs,
+      ...(o.signal ? { signal: o.signal } : {}),
       loadSource: (file) => o.loadSource(file),
       runtime: runtimeFor(o.runtime, seed, { maxSteps: 400_000 }),
       step: (at, w) => {
@@ -241,17 +248,22 @@ export async function routeCoverage(o: RouteCoverageOptions): Promise<RouteCover
         last = null;
         found = [];
       },
-      ran: ({ index, result, walk, merged }) => {
+      ran: async ({ index, result, walk, merged, choiceLimit }) => {
         const at = last as { file: string; line: number } | null;
         const where = at ? `${at.file}:${at.line}` : o.entry;
         const reason = ending as string | null;
-        const name = reason ?? (result.reason === "end" ? `ファイルの終わり（${where}）` : result.reason === "max-steps" ? `終わらない（${where} で手数の上限）` : result.reason === "error" ? `エラーで止まった（${where}）` : `止まった（${where}）`);
+        const name = reason ?? (choiceLimit ? `終わらない（${where} で選択回数の上限）` : result.reason === "end" ? `ファイルの終わり（${where}）` : result.reason === "max-steps" ? `終わらない（${where} で手数の上限）` : result.reason === "error" ? `エラーで止まった（${where}）` : `止まった（${where}）`);
         if (!merged) endings.set(name, (endings.get(name) ?? 0) + 1);
         out.push({ seed, run: index, ending: name, choices: walk.choices.length, at, ...(merged ? { merged: true as const } : {}) });
         addDiagnostics(diagnostics, found);
+        if (o.onProgress) {
+          o.onProgress({ done: seedIndex * runs + index + 1, total: seeds.length * runs });
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        }
       },
     });
     if (!explored.complete) complete = false;
+    if (o.signal?.aborted) break;
   }
   return { reached, endings, runs: out, complete, diagnostics: [...diagnostics.values()] };
 }

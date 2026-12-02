@@ -6,6 +6,7 @@ import { isPortrait, uiSpace, type CastEntry, type UiConfig, type UiImageSlice, 
  */
 export interface UiTargets {
   stage: HTMLElement;
+  lazyFonts?: boolean;
   /** 作品の画面の大きさ（無ければ舞台の大きさから測る）。 */
   screen?: { width: number; height: number };
   message: HTMLElement;
@@ -233,7 +234,7 @@ function loadFonts(t: UiTargets, ui: UiConfig | undefined): void {
     loadedFonts.add(key);
     const face = new FontFace(f.family, `url("${t.asset("others", f.file)}")`, { display: "swap", ...(f.weight !== undefined ? { weight: String(f.weight) } : {}) });
     document.fonts.add(face);
-    face.load().catch(() => console.warn(`書体を読み込めません: ${f.file}`));
+    if (!t.lazyFonts) face.load().catch(() => console.warn(`書体を読み込めません: ${f.file}`));
   }
 }
 
@@ -279,7 +280,12 @@ export function applyUiStyle(t: UiTargets, ui: UiConfig | undefined): void {
       font.id = FONT_STYLE_ID;
       document.head.append(font);
     }
-    font.textContent = `@font-face { font-family: "${FONT_FAMILY}"; src: ${cssUrl(t.asset("others", text.fontFile))}; font-display: swap; }`;
+    const rule = `@font-face { font-family: "${FONT_FAMILY}"; src: ${cssUrl(t.asset("others", text.fontFile))}; font-display: swap; }`;
+    if (font.textContent !== rule) {
+      font.textContent = rule;
+      // 本文が DOM に入る前に読み始める。設定を当て直すたびに同じ書体を未読に戻さない。
+      if (!t.lazyFonts) void document.fonts?.load(`1em "${FONT_FAMILY}"`).catch(() => console.warn(`書体を読み込めません: ${text.fontFile}`));
+    }
   } else font?.remove();
   const family = [text?.fontFile ? `"${FONT_FAMILY}"` : "", text?.font ?? ""].filter(Boolean).join(", ");
   if (family) set("--font", `${family}, var(--font-fallback)`);

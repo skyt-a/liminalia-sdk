@@ -159,8 +159,20 @@ function withDefaults(doc: Lowered, registry: Registry, speakers: Iterable<strin
     const values = ownOf(name);
     if (values.length === 0) return [];
     const spec = specOf(name)!;
-    const lacking = new Set(missing(normalizeBooleanArgs(spec, args), spec.positional, values.map(([n]) => n)));
-    return values.filter(([n]) => lacking.has(n) && !(name === "scene-change" && n === "hide-at" && args.some((a) => a.key === "hide-chara-at"))).map(([n, v]) => [n, printDefault(v, spec.params[n]!.type)]);
+    const normalized = normalizeBooleanArgs(spec, args);
+    const lacking = new Set(missing(normalized, spec.positional, values.map(([n]) => n)));
+    return values.flatMap(([n, v]) => {
+      if (!lacking.has(n) || (name === "scene-change" && n === "hide-at" && args.some((a) => a.key === "hide-chara-at"))) return [];
+      // @layer-text overwrite=true の x などを書き足すと、省略したときの動きが変わる
+      const param = spec.params[n]!;
+      const sig = param.significantIf;
+      if (sig !== undefined) {
+        const value = normalized.find((a) => a.key === sig)?.value;
+        const fallback = values.find(([key]) => key === sig)?.[1] ?? spec.params[sig]?.default;
+        if (value ? value.kind !== "bool" || value.value : fallback === "true") return [];
+      }
+      return [[n, printDefault(v, param.type)]];
+    });
   };
   const rows = doc.text.split("\n");
   const lines = readLimLines(doc.text, speakers);

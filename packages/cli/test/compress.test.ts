@@ -64,7 +64,7 @@ describe.skipIf(!has("ffmpeg") || !has("cwebp"))("スマホ版の素材を縮め
     // 部品の画像は WebP にするが、解像度はそのまま
     expect(r.scaled["image/frame.png"]).toBeUndefined();
     expect(imageSize(readFileSync(join(assets, "image/frame.webp")))).toEqual({ width: 200, height: 100 });
-    await expect(compressAssets(assets, { images: { scale: 2 } }, join(work, "cache-scaled"))).rejects.toThrow("images.scale");
+    await expect(compressAssets(assets, { images: { scale: 2 } }, join(work, "cache-scaled"))).rejects.toThrow("縮小倍率");
   }, 120_000);
 });
 

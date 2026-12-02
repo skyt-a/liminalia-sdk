@@ -484,10 +484,10 @@ export async function setupCodex(host: DomHost, system: SystemController): Promi
   let rt: Runtime | null = null;
   let unwatch: (() => void) | null = null;
   let queued = false;
-  /** 控えたときのゲームの変数（始め直し・ロード・巻き戻しで替わったら、今開いているものを知らせずに控え直す）。 */
-  let base: Scope | null = null;
+  /** プレイを読み直したときは、開いた項目を知らせずに控え直す。 */
+  let revision = -1;
   const baseline = (runtime: Runtime) => {
-    base = runtime.state.game;
+    revision = runtime.restoreRevision;
     scan(runtime, true, true);
   };
   /** 遊んでいるプレイの実行器が替わったら、変数の知らせを受け直し、今開いているものを知らせずに控える。 */
@@ -503,7 +503,7 @@ export async function setupCodex(host: DomHost, system: SystemController): Promi
         queueMicrotask(() => {
           queued = false;
           if (system.mode !== "game" || system.runtime !== runtime) return;
-          if (runtime.state.game !== base) baseline(runtime);
+          if (runtime.restoreRevision !== revision) baseline(runtime);
           else scan(runtime, false, ctx.skipping || system.status?.skip === true);
         });
       }) ?? null;
@@ -512,7 +512,7 @@ export async function setupCodex(host: DomHost, system: SystemController): Promi
     if (s.mode !== "game" || !system.runtime) return;
     const runtime = system.runtime;
     if (runtime !== rt) follow(runtime);
-    else if (runtime.state.game !== base) baseline(runtime);
+    else if (runtime.restoreRevision !== revision) baseline(runtime);
     else if (everyPage && s.waiting) scan(runtime, false, s.skip);
   });
   // 図鑑を読み終える前に遊び始めていれば、今のプレイから

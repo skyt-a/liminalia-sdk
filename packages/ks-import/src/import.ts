@@ -362,16 +362,16 @@ export async function importTyrano(o: ImportOptions): Promise<ImportReport> {
   const pct = (n: number) => `${((n / all) * 100).toFixed(2)}%`;
   const okFiles = fidelity.filter((x) => x.mismatch === null);
   const lines: string[] = [];
-  lines.push(`# 取り込みの報告（${files.length} ファイル）`, "");
+  lines.push(`# インポートの報告（${files.length} ファイル）`, "");
   lines.push(`| 結果 | 件数 | 割合 |`, `|---|---:|---:|`);
   for (const k of ["mapped", "dropped", "generic", "manual"] as Outcome[]) lines.push(`| ${k} | ${totals[k]} | ${pct(totals[k])} |`);
-  lines.push("", `- 構文エラー（読み直し）: ${syntaxErrors.length} 件`, `- 命令の検査エラー: ${checkErrors.length} 件`);
+  lines.push("", `- 構文エラー（再読み込み）: ${syntaxErrors.length} 件`, `- コマンドのチェックエラー: ${checkErrors.length} 件`);
   lines.push(`- 本文の一致: ${okFiles.length} / ${fidelity.length} ファイル（${fidelity.reduce((a, x) => a + x.pages, 0)} ページ）`);
   lines.push(`- 変換しないファイル: ${skipped.join(" / ") || "なし"}`);
   lines.push(macros.defines.length > 0 ? `- マクロ: ${macros.defines.length} 個を ${library}.lim の @define にしました（使うファイルには @use ${library} を書いています）` : "- マクロ: @define にしたものはありません");
   if (unusedMacros.length > 0) {
     const names = [...new Set(unusedMacros.map((m) => m.name))];
-    lines.push(`- 本文から呼ばれないマクロ ${names.length} 個は変換していません（${names.slice(0, 12).join("・")}${names.length > 12 ? " ほか" : ""}）`);
+    lines.push(`- 本文から呼ばれないマクロ ${names.length} 個は変換していません（${names.slice(0, 12).join("、")}${names.length > 12 ? " ほか" : ""}）`);
   }
   if (droppedUnlocks > 0) lines.push(`- 表示したときに解放される CG の [tb_cg] ${droppedUnlocks} 個は、@cg-unlock を書き出していません（@bg で出したときに解放されます）`);
   for (const note of extra.notes ?? []) lines.push(`- ${note}`);
@@ -390,7 +390,7 @@ export async function importTyrano(o: ImportOptions): Promise<ImportReport> {
   for (const [c, n] of [...diagnosticsByCode].sort((a, b) => b[1] - a[1])) lines.push(`- ${c}: ${n}`);
   lines.push("", "## 手作業が必要な箇所", "");
   for (const m of manual) lines.push(`- ${m}`);
-  for (const [title, list] of [["構文エラー", syntaxErrors], ["命令の検査エラー", checkErrors]] as const) {
+  for (const [title, list] of [["構文エラー", syntaxErrors], ["コマンドのチェックエラー", checkErrors]] as const) {
     if (list.length === 0) continue;
     lines.push("", `## ${title}`, "");
     for (const e of list) lines.push(`- ${e}`);
@@ -511,7 +511,7 @@ export function readTatieSettings(source: string): { cast: Cast; notes: string[]
     return { cast: {}, notes: [`tatie の設定を読めません（${(e as Error).message}）`] };
   }
   const cast = castFromTatieSettings(assigned.get("TYRANO_TATIE_SETTINGS"));
-  return { cast, notes: [`tatie の設定から ${Object.keys(cast).length} 人のキャストを読みました`] };
+  return { cast, notes: [`tatie の設定から ${Object.keys(cast).length} 人のキャラクターを読み込みました`] };
 }
 
 /** .ks（data/scenario からのパス）を取り込んだ .lim の名前（拡張子なし。サブフォルダは "part1/chapter2" の形）。 */

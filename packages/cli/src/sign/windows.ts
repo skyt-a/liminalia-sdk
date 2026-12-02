@@ -38,7 +38,7 @@ export function parseSignCommand(value: string): string[] {
   const v = value.trim();
   if (v.startsWith("[")) {
     const parsed = JSON.parse(v) as unknown;
-    if (!Array.isArray(parsed) || !parsed.every((x) => typeof x === "string") || parsed.length === 0) throw new Error("LIMINALIA_WIN_SIGN_COMMAND は文字列の配列（JSON）か、空白で区切ったコマンドで書きます");
+    if (!Array.isArray(parsed) || !parsed.every((x) => typeof x === "string") || parsed.length === 0) throw new Error("Windows 版の署名コマンドは、文字列の配列（JSON）または空白区切りのコマンドで指定してください");
     return parsed;
   }
   return v.split(/\s+/).filter(Boolean);
@@ -59,7 +59,7 @@ export function windowsSigning(
   const commandEnv = (env.LIMINALIA_WIN_SIGN_COMMAND ?? "").trim();
   const command = commandEnv ? parseSignCommand(commandEnv) : cfg?.command;
   if (command && command.length > 0) {
-    if (!command.some((a) => a.includes("{file}"))) throw new Error('署名のコマンドには、署名するファイルの場所に "{file}" を書いてください');
+    if (!command.some((a) => a.includes("{file}"))) throw new Error('署名コマンドには、署名するファイルの場所に "{file}" を指定してください');
     return { signer: { kind: "command", command }, problem: null, ifMissing };
   }
   const pfxRaw = (env.LIMINALIA_WIN_PFX ?? cfg?.pfx ?? "").trim();
@@ -67,18 +67,16 @@ export function windowsSigning(
   const pfx = resolve(root, pfxRaw);
   const passwordEnv = cfg?.passwordEnv ?? DEFAULT_PASSWORD_ENV;
   const timestamp = cfg?.timestampUrl ?? DEFAULT_TIMESTAMP;
-  if (!existsSync(pfx)) return { signer: null, problem: `証明書 ${pfx} がありません`, ifMissing };
+  if (!existsSync(pfx)) return { signer: null, problem: `証明書ファイル ${pfx} が見つかりません`, ifMissing };
   if (env[passwordEnv] === undefined) return { signer: null, problem: `証明書のパスワードを環境変数 ${passwordEnv} に設定してください`, ifMissing };
   const kind = platform === "win32" ? "signtool" : "osslsigncode";
   const tool = find(kind);
   if (!tool) {
     const how =
       kind === "signtool"
-        ? "Windows SDK（Visual Studio Installer の「Windows SDK」）を入れるか、環境変数 LIMINALIA_SIGNTOOL で signtool.exe の場所を指定してください"
-        : platform === "darwin"
-          ? "brew install osslsigncode で入れるか、環境変数 LIMINALIA_OSSLSIGNCODE で場所を指定してください"
-          : "apt install osslsigncode などで入れるか、環境変数 LIMINALIA_OSSLSIGNCODE で場所を指定してください";
-    return { signer: null, problem: `Windows 版の署名に使う ${kind} が見つかりません。${how}`, ifMissing };
+        ? "Windows SDK をインストールしてからもう一度お試しください"
+        : "署名ツール（osslsigncode）をインストールしてからもう一度お試しください";
+    return { signer: null, problem: `Windows 版の署名ツール（${kind}）が見つかりません。${how}`, ifMissing };
   }
   return { signer: { kind, tool, pfx, passwordEnv, timestamp }, problem: null, ifMissing };
 }

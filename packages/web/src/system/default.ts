@@ -1,5 +1,5 @@
 import { achievementGoals, endingKinds, endingRef, endingValueText, mapProjectTexts, OTHER_ENDING, pageKeys, parse, type ChapterInfo, type Diagnostic, type ExtraChapter, type ExtraReplay, type Flow, type FlowScene, type Script } from "@liminalia/lang";
-import { argOrigin, initialStage, projectRuntimeOptions, Runtime, saveProblem, type PresentEvent, type ProgramCache, type RunResult, type SaveData, type Sprite, type StageState, type Value } from "@liminalia/runtime";
+import { argOrigin, equals, initialStage, projectRuntimeOptions, Runtime, saveProblem, type PresentEvent, type ProgramCache, type RunResult, type SaveData, type Sprite, type StageState, type Value } from "@liminalia/runtime";
 import type { DomHost } from "../dom-host.ts";
 import { screenActionName, type DefineScreenOptions, type ScreenAction } from "../plugin.ts";
 import type { BacklogEntry, BacklogScreenApi, ConfigScreenApi, ConfirmScreenApi, EndingScreenApi, ExtraScreenApi, FlowchartScreenApi, HelpScreenApi, ImportData, ItemsScreenApi, LoadFrom, MenuScreenApi, SaveLoadScreenApi, ScreenContent, ScreenHandle, ScreenLifecycle, ScreenOptions, SeedSave, StandardScreens, SlotInfo, SystemController, SystemEnv, SystemEvent, SystemFactory, SystemRequest, SystemStatus, PlayerProject } from "../plugin.ts";
@@ -31,7 +31,6 @@ import { canQuitApp, keepAwake, quitApp } from "../native.ts";
 import { applyColorVision } from "./color-vision.ts";
 import { autoSlotIds, flushSaveStore, onSaveStoreError, quickSlotIds, Storage, type ChoicePoint, type SlotId, type SlotRecord } from "./storage.ts";
 import { setUiLanguage, TEXT, translatedUi } from "./strings.ts";
-import { runUpdate } from "./update.ts";
 import { createTranslator, pickLanguage, setDataTranslation } from "./translation.ts";
 import type { Translator } from "@liminalia/runtime";
 import { captureStage, captureThumbnail } from "./thumbnail.ts";
@@ -95,6 +94,24 @@ const CURSOR_IDLE_MS = 3000;
 const CHOICE_BUTTONS =
   ".choices button:not(:disabled), .choices [role=button]:not(button):not([aria-disabled=true]), .choice-inline button:not(:disabled), .choice-inline [role=button]:not(button):not([aria-disabled=true])";
 const CONTROL_SELECTOR = "button, a[href], input, select, textarea, label, [role=button], [role=option], [role=checkbox], [role=radio], [contenteditable=\"true\"]";
+function mergeProfile(profile: Record<string, Value>, before: Record<string, Value>, after: Record<string, Value>): Record<string, Value> {
+  const result = { ...profile };
+  const record = (value: Value | undefined): value is Record<string, Value> => !!value && typeof value === "object" && !Array.isArray(value);
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    const old = Object.hasOwn(before, key) ? before[key] : undefined;
+    const value = Object.hasOwn(after, key) ? after[key] : undefined;
+    if (old === value || (old !== undefined && value !== undefined && equals(old, value))) continue;
+    if (value === undefined) delete result[key];
+    else Object.defineProperty(result, key, {
+      value: record(value) && (old === undefined || record(old))
+        ? mergeProfile(record(profile[key]) && Object.hasOwn(profile, key) ? profile[key] : {}, old ?? {}, value)
+        : structuredClone(value),
+      enumerable: true, configurable: true, writable: true,
+    });
+  }
+  return result;
+}
+
 export const createDefaultSystem: SystemFactory = (env) => new DefaultSystem(env);
 
 type Mode = "boot" | "title" | "game";
@@ -223,7 +240,9 @@ class DefaultSystem implements SystemController, SessionOwner {
   private returnToTitle = false;
   /** 指の長押し・なぞり・ゲームパッド・矢印キー・指向けのメニューのボタン（input.ts）。 */
   private input!: PlayerInput;
-  private readonly system: Record<string, Value>;
+  private profile: Record<string, Value>;
+  private profileBaseline: Record<string, Value> | null = null;
+  private get system(): Record<string, Value> { return this.runtime?.system ?? this.profile; }
   private readonly read: ReadSet;
   /** 設定画面の値（公開は settings・updateSettings）。 */
   private prefs: Settings;
@@ -309,7 +328,7 @@ class DefaultSystem implements SystemController, SessionOwner {
     this.storage = new Storage(env.project.id, undefined, { protect: env.project.saves?.protect ?? false });
     // IndexedDB に書けなかったとき（容量が足りないなど。書き込みは後で分かる）
     onSaveStoreError(() => toast(this.layer, TEXT.toast.saveFailed));
-    this.system = this.storage.loadSystemVariables();
+    this.profile = this.storage.loadSystemVariables();
     this.read = this.storage.loadReadSet();
     // 作品の設定の幅を先に当ててから、保存していた設定を読む（幅の外は幅に収める）
     configureSettings(env.project.ui?.settings);
@@ -841,7 +860,9 @@ class DefaultSystem implements SystemController, SessionOwner {
     const tagged = { ...(this.env.slotMeta?.(rt) ?? {}), ...(meta ?? {}) };
     const title = plainText(this.log.current).replace(/\s+/g, " ").trim().slice(0, 60);
     const chapter = this.chapterName(rt);
-    const data = save ?? rt.save();
+    const choiceRemaining = this.host.choiceRemaining();
+    const bgm = this.host.audio.bgmSample();
+    const data = save ?? rt.save({ ...(choiceRemaining === undefined ? {} : { choiceRemaining }), ...(bgm ? { bgm } : {}) });
     return {
       version: 1,
       save: data,
@@ -1091,7 +1112,7 @@ class DefaultSystem implements SystemController, SessionOwner {
     this.stayOnEnd = false;
     this.resetPlayTime(typeof record.playTime === "number" && Number.isFinite(record.playTime) ? Math.max(0, record.playTime) : 0);
     this.enterGame();
-    this.run(rt, rt.load(record.save));
+    this.run(rt, rt.load(record.save, { system: rt.system }));
     this.reopenScreens(record.save);
   }
 
@@ -1133,13 +1154,13 @@ class DefaultSystem implements SystemController, SessionOwner {
     this.stayOnEnd = stay;
     this.resetPlayTime(playTime);
     this.enterGame();
-    this.run(next, next.load(save));
+    this.run(next, this.loadSnapshot(next, save));
     this.reopenScreens(save);
     return true;
   }
 
   /** セーブデータから始める（制作画面の舞台）。ページか選択肢を出し始めたら解決する。終わってもタイトルへは戻らない。 */
-  async loadSave(save: SaveData): Promise<void> {
+  async loadSave(save: SaveData, options?: { instant?: boolean }): Promise<void> {
     this.markShown();
     this.closeAllScreens();
     this.removeTitle();
@@ -1148,12 +1169,18 @@ class DefaultSystem implements SystemController, SessionOwner {
     this.enterGame();
     let waiter: (() => void) | null = null;
     const shown = new Promise<void>((resolve) => (waiter = this.shownWaiter = resolve));
-    const done = rt.load(save);
+    this.host.instantPage = options?.instant === true;
+    const done = this.loadSnapshot(rt, save, options?.instant || this.env.preview ? { reusePage: (stage, file, line) => this.host.reusePreviewPage(stage, file, line) } : {});
     this.reopenScreens(save);
     this.run(rt, done);
     // 着く前に終わったとき（捨てたプレイが後から終わっても、次の loadSave の待ちは解かない）
     void done.finally(() => this.shownWaiter === waiter && this.markShown());
     await shown;
+  }
+
+  private loadSnapshot(rt: Runtime, save: SaveData, options: Parameters<Runtime["load"]>[1] = {}): Promise<RunResult> {
+    this.profileBaseline = structuredClone(save.system ?? rt.system);
+    return rt.load(save, options);
   }
 
   private markShown(): void {
@@ -1226,7 +1253,8 @@ class DefaultSystem implements SystemController, SessionOwner {
       // 台詞の外側の括弧と引用符（ui.text.quotes）は描画側の今の設定で決める（開発中に設定を替えても、言語を替えても次のページから効く）
       stripQuotes: () => this.host.stripsQuotes,
     });
-    rt.system = this.system;
+    this.profileBaseline = null;
+    rt.system = this.profile;
     // 式の platform()・app()
     rt.platform = detectPlatform();
     this.session = session;
@@ -1265,9 +1293,9 @@ class DefaultSystem implements SystemController, SessionOwner {
     if (this.runtime) {
       this.session?.close();
       this.runtime.dispose();
+      this.flush();
       this.runtime = null;
       this.session = null;
-      this.flush();
       if (clear) void this.host.present({ type: "command", name: "restore", args: {}, wait: false, stage: initialStage() });
     }
     this.auto = false;
@@ -1321,7 +1349,7 @@ class DefaultSystem implements SystemController, SessionOwner {
     this.flushPendingAutosave();
     this.pages++;
     this.a11y?.stop();
-    this.snapshotScene(at);
+    if (!this.env.preview) this.snapshotScene(at);
     this.reachChapter(at);
     this.noteChapterHead(at);
     this.passRoll("page", `${at.file}:${at.line}`, this.log.entries.length);
@@ -1506,7 +1534,10 @@ class DefaultSystem implements SystemController, SessionOwner {
   /** 帯と枠の表示を今の状態に合わせる。 */
   private sync(): void {
     const game = this.mode === "game" && this.runtime !== null;
-    const barVisible = game && this.menuButton && !this.screen && !this.hidden && !this.host.uiCovered && !this.host.messageSuppressed;
+    // 枠を消したとき（@window hide）は帯も消す（ui.menuBar.hideWithWindow が false なら残す）
+    const withWindow = this.env.project.ui?.menuBar?.hideWithWindow !== false;
+    const windowShown = game && this.runtime!.state.stage.window;
+    const barVisible = game && this.menuButton && !this.screen && !this.hidden && !this.host.uiCovered && !this.host.messageSuppressed && (!withWindow || windowShown);
     const { canRollback, canRollforward, canReplayVoice } = this.status;
     this.bar.sync({ visible: barVisible, auto: this.auto, skip: this.skip, replay: this.replaying !== null, canRollback, canRollforward, canReplayVoice: canReplayVoice === true });
     // スマホのメニューのボタンは、遊ぶ人の操作を待つ画面（調べる画面・地図など）を出している間も出す（帯はその画面に隠れるので出さない）。
@@ -2659,7 +2690,7 @@ class DefaultSystem implements SystemController, SessionOwner {
     this.choices.replace(points);
     this.stayOnEnd = false;
     this.enterGame();
-    this.run(rt, rt.load(save));
+    this.run(rt, this.loadSnapshot(rt, save));
     this.reopenScreens(save);
   }
 
@@ -2691,7 +2722,7 @@ class DefaultSystem implements SystemController, SessionOwner {
     this.choices.replace(points);
     this.stayOnEnd = false;
     this.enterGame();
-    this.run(next, next.load(save, { call: target, afterLoad: false }));
+    this.run(next, next.load(save, { call: target, system: next.system }));
     return true;
   }
 
@@ -2773,7 +2804,7 @@ class DefaultSystem implements SystemController, SessionOwner {
       this.rolling = true;
       this.host.instantPage = instant;
       this.enterGame();
-      this.run(rt, rt.load(save));
+      this.run(rt, this.loadSnapshot(rt, save));
       this.reopenScreens(save);
     } finally {
       this.rollBusy = false;
@@ -2926,6 +2957,7 @@ class DefaultSystem implements SystemController, SessionOwner {
       while (!manual && (this.mode !== "title" || this.screen)) await new Promise((r) => setTimeout(r, 500));
       return this.ask(message, kind);
     };
+    const { runUpdate } = await import("./update.ts");
     await runUpdate(update, {
       ask,
       toast: (message) => toast(this.layer, message, 3000),
@@ -3145,7 +3177,7 @@ class DefaultSystem implements SystemController, SessionOwner {
     const unlocked = (this.system.glossary_unlocked ??= {}) as Record<string, Value>;
     if (unlocked[id]) return;
     unlocked[id] = true;
-    this.storage.saveSystemVariables(this.system);
+    this.persistSystem();
     const g = this.project.extra?.glossary?.find((x) => x.id === id);
     if (g) toast(this.layer, TEXT.extra.termAdded(g.term));
   }
@@ -3207,7 +3239,7 @@ class DefaultSystem implements SystemController, SessionOwner {
     if (this.storage.read(`chapter:${id}`) === null) this.storage.write(`chapter:${id}`, save ? save() : rt.save());
     if (!unlocked[id]) {
       unlocked[id] = true;
-      this.storage.saveSystemVariables(this.system);
+      this.persistSystem();
     }
   }
 
@@ -3223,7 +3255,7 @@ class DefaultSystem implements SystemController, SessionOwner {
     this.stayOnEnd = false;
     this.resetPlayTime();
     this.enterGame();
-    this.run(rt, rt.load(save));
+    this.run(rt, this.loadSnapshot(rt, save));
     this.reopenScreens(save);
   }
 
@@ -3355,7 +3387,7 @@ class DefaultSystem implements SystemController, SessionOwner {
     const rt = this.createRuntime();
     this.stayOnEnd = false;
     this.enterGame();
-    this.run(rt, rt.load(save));
+    this.run(rt, this.loadSnapshot(rt, save));
     this.reopenScreens(save);
   }
 
@@ -3394,6 +3426,9 @@ class DefaultSystem implements SystemController, SessionOwner {
     this.scheduleReadSave();
   }
 
+  /** 既読の印と章の解放で何度も参照する、台本直下のラベルの次の文の位置。 */
+  private readonly labelStarts = new WeakMap<Script, Map<string, number>>();
+
   /** 飛び先（`ファイル` か `ファイル#ラベル`）の最初のページの位置と鍵。飛び先の頭の @jump は三つまでたどる。分からなければ null。 */
   private async firstPage(target: string, depth = 0): Promise<{ file: string; line: number; key?: string } | null> {
     const [file = "", label] = target.split("#");
@@ -3401,10 +3436,20 @@ class DefaultSystem implements SystemController, SessionOwner {
     if (!script) return null;
     let start = 0;
     if (label) {
-      start = script.body.findIndex((s) => s.kind === "label" && s.name === label) + 1;
-      if (start === 0) return null;
+      let starts = this.labelStarts.get(script);
+      if (!starts) {
+        starts = new Map();
+        for (const [i, s] of script.body.entries()) {
+          if (s.kind === "label" && !starts.has(s.name)) starts.set(s.name, i + 1);
+        }
+        this.labelStarts.set(script, starts);
+      }
+      const found = starts.get(label);
+      if (found === undefined) return null;
+      start = found;
     }
-    for (const s of script.body.slice(start)) {
+    for (let i = start; i < script.body.length; i++) {
+      const s = script.body[i]!;
       if (s.kind === "say" || s.kind === "prose") {
         const key = this.keysOf(script).get(s.line);
         return { file, line: s.line, ...(key ? { key } : {}) };
@@ -3445,7 +3490,7 @@ class DefaultSystem implements SystemController, SessionOwner {
     this.choices.replace(back.before);
     this.stayOnEnd = false;
     this.enterGame();
-    this.run(rt, rt.load(back.point.save));
+    this.run(rt, this.loadSnapshot(rt, back.point.save));
     this.reopenScreens(back.point.save);
   }
 
@@ -3524,7 +3569,7 @@ class DefaultSystem implements SystemController, SessionOwner {
         if (event.name === "achieve" || event.name === "achieve-progress") await this.request({ name: event.name, args: event.args });
       }
     }
-    this.storage.saveSystemVariables(this.system);
+    this.persistSystem();
     await this.emit({ type: "load-start", from: "choice" });
     this.closeAllScreens();
     const log = [...this.log.entries, ...skipped.entries].slice(-this.log.limit);
@@ -3535,7 +3580,7 @@ class DefaultSystem implements SystemController, SessionOwner {
     next.state.temp = jump.temp;
     this.stayOnEnd = false;
     this.enterGame();
-    this.run(next, next.load(jump.save));
+    this.run(next, next.load(jump.save, { system: next.system }));
     this.reopenScreens(jump.save);
     if (jump.kind === "unread") toast(this.layer, TEXT.choice.stoppedAtUnread);
   }
@@ -3838,6 +3883,7 @@ class DefaultSystem implements SystemController, SessionOwner {
     this.host.audio.setVolume(this.prefs.master, this.prefs.mute || this.inactiveMute);
     this.host.audio.setMasterVolume("bgm", this.prefs.bgm);
     this.host.audio.setMasterVolume("sound", this.prefs.se);
+    this.host.audio.setMasterVolume("ambience", this.prefs.ambience);
     this.host.audio.setMasterVolume("voice", this.prefs.voice);
     this.host.audio.setSpeakerVolumes(this.prefs.speakerVoice);
     this.host.voiceStopOnPage = this.prefs.voiceStopOnPage;
@@ -3885,6 +3931,7 @@ class DefaultSystem implements SystemController, SessionOwner {
   // ---- 保存 ----
 
   private scheduleReadSave(): void {
+    if (this.env.preview) return;
     if (this.readSaveTimer !== undefined) return;
     this.readSaveTimer = setTimeout(() => {
       this.readSaveTimer = undefined;
@@ -3892,11 +3939,24 @@ class DefaultSystem implements SystemController, SessionOwner {
     }, 1000);
   }
 
+  private persistSystem(): void {
+    if (this.env.preview) return;
+    const current = this.system;
+    if (this.runtime && this.profileBaseline) {
+      this.profile = mergeProfile(this.profile, this.profileBaseline, current);
+      this.profileBaseline = structuredClone(current);
+    } else {
+      this.profile = structuredClone(current);
+    }
+    this.storage.saveSystemVariables(this.profile);
+  }
+
   /** 全セーブ共通のもの（システム変数・既読）を書き出す。 */
   private flush(): void {
+    if (this.env.preview) return;
     clearTimeout(this.readSaveTimer);
     this.readSaveTimer = undefined;
-    this.storage.saveSystemVariables(this.system);
+    this.persistSystem();
     if (this.read.dirty) this.storage.saveReadSet(this.read);
   }
 
@@ -4027,7 +4087,7 @@ class DefaultSystem implements SystemController, SessionOwner {
       ignore: (target) => this.layer.contains(target),
       ...(this.env.project.ui?.menuBar?.touchButton === false ? {} : { touchMenu: { parent: this.layer, label: TEXT.menu.heading } }),
       // 横長の作品を縦に持ったとき。小さい画面は覆って止め（裏へ回したときと同じ）、収まる画面は知らせだけにして「このまま遊ぶ」を付ける
-      ...(this.env.project.screen.width > this.env.project.screen.height ? { rotateHint: { text: TEXT.rotate, keep: TEXT.rotateKeep, onCover: (covering: boolean) => this.setPaused("rotate", covering) } } : {}),
+      ...(this.env.project.screen.width > this.env.project.screen.height ? { rotateHint: { enabled: () => this.env.project.ui?.screen?.portraitReader !== true, text: TEXT.rotate, keep: TEXT.rotateKeep, onCover: (covering: boolean) => this.setPaused("rotate", covering) } } : {}),
       // 横になぞると一ページ戻る・進め直す（ui.input.swipeSide が none なら何もしない）
       swipeSide: () => this.env.project.ui?.input?.swipeSide !== "none",
       // 標準の配置でないゲームパッドは、ボタンが合わないことがあるので入れ替えられることを知らせる

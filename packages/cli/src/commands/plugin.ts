@@ -1,0 +1,140 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { CONFIG_FILE } from "@liminalia/project";
+import { readCatalog } from "@liminalia/studio/catalog";
+import { installPlugin } from "@liminalia/studio/manage-catalog";
+import { filterCatalogPlugins, PLUGIN_CATEGORIES } from "@liminalia/studio/plugin-search";
+import type { PluginCategory, PluginScope } from "@liminalia/studio/protocol";
+
+const CATEGORY_LABELS: Record<PluginCategory, { ja: string; en: string }> = {
+  effects: { ja: "演出", en: "Effects" },
+  gameplay: { ja: "ゲーム進行", en: "Gameplay" },
+  studio: { ja: "制作画面", en: "Studio" },
+  import: { ja: "インポート", en: "Import" },
+  publishing: { ja: "配信と書き出し", en: "Publishing" },
+  ai: { ja: "AI", en: "AI" },
+  motion: { ja: "立ち絵の動き", en: "Sprite motion" },
+};
+
+const SCOPE_LABELS: Record<PluginScope, { ja: string; en: string }> = {
+  project: { ja: "作品向け", en: "Game" },
+  tool: { ja: "制作ツール", en: "Tool" },
+};
+
+export interface PluginCommandOptions {
+  subcommand: string;
+  args: string[];
+  projectDir: string | null;
+  category?: string;
+  scope?: string;
+  json?: boolean;
+  lang: "ja" | "en";
+}
+
+function installedSpecs(projectDir: string | null): Set<string> {
+  if (!projectDir) return new Set();
+  const file = join(projectDir, CONFIG_FILE);
+  if (!existsSync(file)) return new Set();
+  try {
+    const cfg = JSON.parse(readFileSync(file, "utf8")) as { plugins?: unknown };
+    return new Set(Array.isArray(cfg.plugins) ? cfg.plugins.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    // 読めない liminalia.json は導入済み一覧が空として扱う（構文エラーは lim check が報告する）
+    return new Set();
+  }
+}
+
+export async function runPluginCommand(opts: PluginCommandOptions): Promise<number> {
+  const en = opts.lang === "en";
+  const sub = opts.subcommand || "list";
+
+  if (sub === "install") {
+    const id = opts.args[0];
+    if (!id) {
+      console.error(en ? "Specify a plugin ID to install (example: lim plugin install std-adventure)" : "インストールするプラグインの ID を指定してください（例: lim plugin install std-adventure）");
+      return 2;
+    }
+    const dir = opts.projectDir ?? (existsSync(CONFIG_FILE) ? resolve(".") : null);
+    if (!dir) {
+      console.error(en ? `No project found. Run inside a folder with ${CONFIG_FILE} or pass the project path.` : `プロジェクトが見つかりません。${CONFIG_FILE} のあるフォルダで実行するか、プロジェクトのパスを指定してください`);
+      return 2;
+    }
+    const result = await installPlugin(dir, id);
+    if (opts.json) {
+      console.log(JSON.stringify({ id, ...result }, null, 2));
+    } else {
+      console.log(
+        en
+          ? `Installed ${id} (${result.version}) to ${result.spec}. Restart Studio if it is open.`
+          : `${id}（${result.version}）を ${result.spec} にインストールしました。Studio を開いている場合は再起動してください。`,
+      );
+    }
+    return 0;
+  }
+
+  if (sub !== "search" && sub !== "list") {
+    console.error(en ? `Unknown subcommand: ${sub} (use search, list, or install)` : `lim plugin: ${sub} という操作はありません（search、list、install のどれかを指定してください）`);
+    return 2;
+  }
+
+  if (opts.category && !PLUGIN_CATEGORIES.includes(opts.category as PluginCategory)) {
+    console.error(en ? `Unknown category: ${opts.category} (${PLUGIN_CATEGORIES.join(", ")})` : `分類 ${opts.category} はありません（${PLUGIN_CATEGORIES.join(", ")}）`);
+    return 2;
+  }
+  if (opts.scope && opts.scope !== "project" && opts.scope !== "tool") {
+    console.error(en ? `Unknown scope: ${opts.scope} (project or tool)` : `適用範囲 ${opts.scope} はありません（project か tool）`);
+    return 2;
+  }
+
+  const items = await readCatalog();
+  const specs = installedSpecs(opts.projectDir);
+  const query = sub === "search" ? opts.args.join(" ") : "";
+
+  const normalized = items.map((item) => ({
+    id: item.entry.id,
+    name: item.entry.name,
+    nameEn: item.entry.nameEn,
+    description: item.entry.description,
+    descriptionEn: item.entry.descriptionEn,
+    ...(item.entry.category ? { category: item.entry.category } : {}),
+    ...(item.entry.scope ? { scope: item.entry.scope } : {}),
+    ...(item.entry.tags ? { tags: item.entry.tags } : {}),
+    ...(item.entry.commands ? { commands: item.entry.commands } : {}),
+    version: item.version,
+    entries: item.entries,
+    installed: specs.has(`./plugins/${item.entry.id}`),
+  }));
+
+  const matched = filterCatalogPlugins(normalized, {
+    query,
+    category: (opts.category as PluginCategory | undefined) ?? "",
+    scope: (opts.scope as PluginScope | undefined) ?? "",
+  });
+
+  if (opts.json) {
+    console.log(JSON.stringify(matched, null, 2));
+    return 0;
+  }
+
+  if (matched.length === 0) {
+    console.log(en ? "No matching official plugins found." : "条件に合う公式プラグインは見つかりませんでした。");
+    return 0;
+  }
+
+  console.log(en ? `Official plugins (${matched.length} of ${normalized.length}):` : `公式プラグイン（${normalized.length} 件中 ${matched.length} 件）:`);
+  for (const item of matched) {
+    const title = en ? item.nameEn : item.name;
+    const desc = en ? item.descriptionEn : item.description;
+    const meta: string[] = [];
+    if (item.scope) meta.push(SCOPE_LABELS[item.scope][en ? "en" : "ja"]);
+    if (item.category) meta.push(CATEGORY_LABELS[item.category][en ? "en" : "ja"]);
+    if (item.installed) meta.push(en ? "installed" : "導入済み");
+    const badge = meta.length > 0 ? ` [${meta.join(" / ")}]` : "";
+    console.log(`  ${item.id.padEnd(20)} ${title}${badge}`);
+    if (desc) console.log(`    ${desc}`);
+    if (item.commands && item.commands.length > 0) console.log(`    ${en ? "Commands" : "コマンド"}: ${item.commands.join(", ")}`);
+  }
+  console.log("");
+  console.log(en ? "Install with: lim plugin install <id>" : "導入するには: lim plugin install <id>");
+  return 0;
+}

@@ -25,8 +25,8 @@ export const HTML_ATTRIBUTES: ReadonlySet<string> = new Set(["class", "style", "
 
 /** 中身ごと書けないタグ（JS・CSS・外のページを持ち込むもの）。 */
 const DANGEROUS_TAGS: Readonly<Record<string, string>> = {
-  script: "<script> は書けません（@html では JS を使えません）",
-  style: "<style> は書けません（見た目は style 属性か、作品の CSS の class で付けます）",
+  script: "<script> は書けません（@html では JavaScript を使えません）",
+  style: "<style> は書けません（見た目は style 属性か、プロジェクトの CSS の class で付けます）",
   iframe: "<iframe> は書けません（外のページは埋め込めません）",
   object: "<object> は書けません",
   embed: "<embed> は書けません",
@@ -157,7 +157,7 @@ export function scanHtml(src: string): HtmlScan {
 
     if (closing) {
       if (HTML_VOID_TAGS.has(name)) {
-        issues.push({ code: "html-bad-nesting", message: `<${name}> には閉じタグを書きません`, offset: tagStart, hint: `</${name}> を消します` });
+        issues.push({ code: "html-bad-nesting", message: `<${name}> には閉じタグを書きません`, offset: tagStart, hint: `</${name}> を削除します` });
         continue;
       }
       const at = stack.map((s) => s.name).lastIndexOf(name);
@@ -202,7 +202,7 @@ export function scanHtml(src: string): HtmlScan {
       const value = a.value ?? "";
       const original = a.value === null ? "" : src.slice(a.valueStart, a.valueStart + value.length);
       if (attr.startsWith("on")) {
-        issues.push({ code: "html-event-attribute", message: `${a.name}= は書けません（@html では JS を使えません）`, offset: a.offset, hint: "押して飛ぶボタンは data-jump=\"#ラベル\" で作ります" });
+        issues.push({ code: "html-event-attribute", message: `${a.name}= は書けません（@html では JavaScript を使えません）`, offset: a.offset, hint: "押して飛ぶボタンは data-jump=\"#ラベル\" で作ります" });
         continue;
       }
       if (!HTML_ATTRIBUTES.has(attr)) {
@@ -210,7 +210,7 @@ export function scanHtml(src: string): HtmlScan {
         continue;
       }
       if ((attr === "src" || attr === "data-jump") && value.includes(MASK)) {
-        issues.push({ code: "html-dynamic-attribute", message: `${attr}= には {= 式} を書けません（行き先と素材を前もって確かめるため）`, offset: a.offset });
+        issues.push({ code: "html-dynamic-attribute", message: `${attr}= には {= 式} を書けません（行き先と素材を前もって確認するため）`, offset: a.offset });
         continue;
       }
       if (/javascript\s*:/i.test(value)) {
@@ -219,7 +219,7 @@ export function scanHtml(src: string): HtmlScan {
       }
       if (attr === "src") {
         if (EXTERNAL_URL.test(value)) {
-          issues.push({ code: "html-external-url", message: `src= に外の URL は書けません: ${value}`, offset: a.offset, hint: "画像は作品の image フォルダに入れ、src=\"フォルダの中のパス\" と書きます" });
+          issues.push({ code: "html-external-url", message: `src= に外の URL は書けません: ${value}`, offset: a.offset, hint: "画像はプロジェクトの image フォルダに入れ、src=\"フォルダの中のパス\" と書きます" });
         } else if (value.trim() === "") {
           issues.push({ code: "html-empty-src", message: "src= が空です", offset: a.offset });
         } else {
@@ -235,7 +235,7 @@ export function scanHtml(src: string): HtmlScan {
       if (attr === "data-jump") {
         const target = original.trim();
         if (!parseTargetText(target)) {
-          issues.push({ code: "bad-target", message: `data-jump の飛び先 ${JSON.stringify(target)} は \`#ラベル\`、\`ファイル\`、\`ファイル#ラベル\` のどの形でもありません`, offset: a.valueStart, hint: "data-jump=\"#north_road\"" });
+          issues.push({ code: "bad-target", message: `data-jump のジャンプ先 ${JSON.stringify(target)} は \`#ラベル\`、\`ファイル\`、\`ファイル#ラベル\` のどの形でもありません`, offset: a.valueStart, hint: "data-jump=\"#north_road\"" });
           continue;
         }
         jump = jumps.length;

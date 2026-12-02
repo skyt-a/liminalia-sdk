@@ -92,15 +92,15 @@ try {
   ok("既定値と同じパラメータだけに絞る", filteredText.includes("既定値（commandDefaults）と同じ") && !filteredText.includes("下書きのファイル side") && (await defaultFilter.getAttribute("aria-pressed")) === "true", filteredText);
   await defaultFilter.click();
   ok("もう一度押すと絞り込みを解除", ((await page.locator(".check-problems").textContent()) ?? "").includes("下書きのファイル side"));
-  await page.locator('.check-pill[data-kind="warning"]').click();
+  await page.locator('.check-kind[data-kind="warning"]').click();
   ok("警告だけに絞る", (await page.locator('.check-problems .sev-chip').count()) > 0 && (await page.locator('.check-problems .sev-chip:not(.is-warning)').count()) === 0);
-  await page.locator('.check-pill[data-kind="warning"]').click();
-  await page.locator('.check-pill[data-kind="suggestion"]').click();
+  await page.locator('.check-kind[data-kind="warning"]').click();
+  await page.locator('.check-kind[data-kind="suggestion"]').click();
   ok("提案だけに絞る", (await page.locator('.check-problems .sev-chip').count()) > 0 && (await page.locator('.check-problems .sev-chip:not(.is-suggestion)').count()) === 0);
   await page.locator('.check-pill[data-category="command"]').click();
-  ok("分類と種別を組み合わせる", (await page.locator('.check-pill[data-kind="suggestion"]').getAttribute("aria-pressed")) === "true" && (await page.locator('.check-problems .sev-chip:not(.is-suggestion)').count()) === 0);
+  ok("分類と種別を組み合わせる", (await page.locator('.check-kind[data-kind="suggestion"]').getAttribute("aria-pressed")) === "true" && (await page.locator('.check-problems .sev-chip:not(.is-suggestion)').count()) === 0);
   await page.locator('.check-pill[data-category="command"]').click();
-  await page.locator('.check-pill[data-kind="suggestion"]').click();
+  await page.locator('.check-kind[data-kind="suggestion"]').click();
   await page.screenshot({ path: join(shots, "check.png") });
   // 暗転の塊をまとめる
   const sceneFix = page.locator(".check-fix", { hasText: "@scene-change にまとめられる暗転" });

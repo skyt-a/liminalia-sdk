@@ -6,6 +6,7 @@ import { isPortrait, PLUGIN_API_VERSION, portraitSpriteScale, positionCenters, S
 import { chooseProjectId, CONFIG_FILE, type ProjectConfig, type ProjectIdGuess } from "@liminalia/project";
 import { engineMismatches } from "@liminalia/plugin-host";
 import { stripTemplateOwner, templateSkips } from "../template-copy.ts";
+import { syncAiGuide } from "./ai-guide.ts";
 
 /**
  * ひな形の置き場所。パッケージとして配るときは cli の中の templates/、このリポジトリではリポジトリ直下の templates/。
@@ -48,6 +49,8 @@ export interface NewOptions {
    * 見本の物語なら見本のテスト、白紙なら「はじめから終わりまで流れる」だけのテストを置く。
    */
   ci?: boolean;
+  /** ターミナルから Claude Code / Codex を直接使う場合の薄い AI ガイド（AGENTS.md）を作成する。 */
+  ai?: boolean;
   /**
    * 用意したひな形の代わりに写すひな形のフォルダ（liminalia.json のあるもの。人が配るひな形）。id と title を差し替え、version は 1.0.0 にし、
    * ひな形の作者の識別子と送り先（../template-copy.ts の TEMPLATE_OWNER_SETTINGS。バンドル ID、Steam、itch、記録と統計と指摘の送り先、
@@ -233,6 +236,9 @@ export function runNew(dir: string, o: NewOptions = {}): void {
     mkdirSync(join(dest, ".github", "workflows"), { recursive: true });
     cpSync(ciTemplate(CI_WORKFLOW, o.language), join(dest, ".github", "workflows", CI_WORKFLOW));
   }
+  if (o.ai) {
+    syncAiGuide(dest, { ...(o.language !== undefined ? { language: o.language === "ja" || o.language.startsWith("ja-") ? "ja" : "en" } : {}) });
+  }
 
   const where = relative(process.cwd(), dest) || ".";
   // 空白や記号のあるフォルダは、そのまま打てるように引用符で囲む
@@ -244,14 +250,15 @@ export function runNew(dir: string, o: NewOptions = {}): void {
   if (removed.length > 0) console.log(`ひな形の作者のものなので写さなかった設定: ${removed.join(listSep)}（書き出しや公開の前に、自分のものを liminalia.json に書きます）`);
   if (own && skips.skipped.length > 0) console.log(`テンプレートからコピーしなかったファイル（テンプレートの .gitignore、書き出し先、署名鍵）: ${skips.skipped.join(listSep)}`);
   if (own && config.version !== undefined && config.version !== FIRST_VERSION) console.log(`バージョンは ${FIRST_VERSION} から始めます（ひな形は ${config.version}）`);
-  // 次の手: 制作画面（ブラウザの lim studio と制作アプリ）、テストプレイ、チェック、書き出し
+  // 次の手: テストプレイ、制作アプリ、チェック、書き出し
   const at = o.suggestLang ? `${shown} --lang ${o.suggestLang}` : shown;
   console.log("");
-  console.log(`  Studio:       lim studio ${at}（Liminalia Studio では「プロジェクトを開く」でこのフォルダを開きます）`);
   console.log(`  テストプレイ: lim dev ${at}`);
+  console.log(`  Studio:       Liminalia Studio で「プロジェクトを開く」から ${shown} を開きます`);
   console.log(`  チェック:     lim check ${at}`);
   console.log(`  書き出し:     lim build ${shown} browser${o.suggestLang ? ` --lang ${o.suggestLang}` : ""}`);
   if (o.ci) console.log(`  CI:           .github/workflows/${CI_WORKFLOW} と tests/`);
+  if (o.ai) console.log("  AI ガイド:    AGENTS.md（更新は lim ai-guide）");
 }
 
 /**

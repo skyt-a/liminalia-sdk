@@ -44,7 +44,7 @@ export function updateConfig(ws: StudioWorkspace, mutate: (raw: Record<string, u
 }
 
 /** liminalia.json を text にする（前の内容を変更履歴 .liminalia/history/@config/ に残す。同じなら書かない）。 */
-export function writeConfigText(ws: StudioWorkspace, text: string): void {
+export function writeConfigText(ws: { project: { root: string } }, text: string): void {
   const path = join(ws.project.root, "liminalia.json");
   const before = existsSync(path) ? readFileSync(path, "utf8") : null;
   if (text === before) return;

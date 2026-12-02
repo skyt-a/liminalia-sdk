@@ -132,12 +132,15 @@ describe.skipIf(!e2e)("調べる場所の視点と地図の選択（ブラウザ
       await advance(p, "ユイカの目に替わった");
       await until(p, '.lm-investigate-spot[data-spot="bed"]');
       expect(await p.locator('.lm-investigate-view[data-view="yuika"]').getAttribute("aria-pressed"), name).toBe("true");
-      // 調べる画面を出したままセーブして、ロードすると同じ視点の画面に戻る（扉の題は出さない）
+      await p.locator(".lm-investigate-reveal").click();
+      await p.waitForSelector('.lm-investigate[data-reveal="true"]');
+      // 調べる画面を出したままセーブして、ロードすると同じ視点と表示に戻る。
       expect(await p.evaluate("window.__liminalia.system.saveTo(1)"), name).toBe(true);
       await p.evaluate("window.__liminalia.system.loadFrom(1)");
       await p.waitForSelector('.lm-investigate-spot[data-spot="bed"]', { timeout: 20_000 });
       expect(await p.locator(".lm-investigate-opening").count(), name).toBe(0);
       expect(await p.locator('.lm-investigate-view[data-view="yuika"]').getAttribute("aria-pressed"), name).toBe("true");
+      expect(await p.locator(".lm-investigate").getAttribute("data-reveal"), name).toBe("true");
       // 調べ足りないまま終える: 調べていない場所が残っているので確かめる。いいえなら調べる画面のまま
       await p.locator(".lm-investigate-finish").click();
       await p.waitForSelector("[data-lm-screen='confirm']", { timeout: 5000 });
@@ -169,10 +172,12 @@ describe.skipIf(!e2e)("調べる場所の視点と地図の選択（ブラウザ
       await p.locator('.lm-map-choice-spot[data-spot="park"]').click({ force: true });
       expect(await p.locator(".lm-map-choice-name").textContent(), name).toBe("公園");
       expect(await p.locator(".lm-map-choice-go").isDisabled(), name).toBe(true);
-      // 地図を出したままセーブしてロードすると、地図に戻る
+      // 地図を出したままセーブしてロードすると、選んでいた地点の説明が戻る。
       await p.evaluate("window.__liminalia.system.saveTo(2)");
       await p.evaluate("window.__liminalia.system.loadFrom(2)");
-      await p.waitForSelector('.lm-map-choice-spot[data-spot="station"]', { timeout: 20_000 });
+      await p.waitForSelector('.lm-map-choice-spot[data-spot="park"][aria-pressed="true"]', { timeout: 20_000 });
+      expect(await p.locator(".lm-map-choice-name").textContent(), name).toBe("公園");
+      expect(await p.locator(".lm-map-choice-go").isDisabled(), name).toBe(true);
       await p.locator('.lm-map-choice-spot[data-spot="station"]').click();
       await p.locator(".lm-map-choice-go").click();
       await advance(p, "駅に着いた");

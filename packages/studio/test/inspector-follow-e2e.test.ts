@@ -109,7 +109,8 @@ describe.skipIf(!e2e)("カーソル行のコマンド編集", { timeout: 180_000
       const reveal = field.locator(".asset-reveal");
       await expect.poll(() => reveal.isEnabled()).toBe(true);
       await reveal.click();
-      expect(calls).toEqual([{ kind: "bgimage", path: "hill_dusk.webp" }]);
+      // 口の呼び出しは、押したあとに届く（押した直後に比べると、重いときに、届く前に比べてしまう）
+      await expect.poll(() => calls).toEqual([{ kind: "bgimage", path: "hill_dusk.webp" }]);
       await field.locator('input[type="text"]').fill("missing.webp");
       expect(await reveal.isDisabled()).toBe(true);
       await page.close();

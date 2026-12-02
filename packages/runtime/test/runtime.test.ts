@@ -21,11 +21,11 @@ const pages = (trace: TraceEntry[]) => trace.flatMap((t) => (t.type === "page" ?
 const errors = (trace: TraceEntry[]) => trace.flatMap((t) => (t.type === "diagnostic" ? [t.diagnostic.message] : []));
 
 describe("本文と制御", () => {
-  it("@script は実行せず、通ったところで一度だけ script-skipped を知らせる（作品の allowScript を知らないので script-not-allowed は出さない）", async () => {
+  it("廃止済みの @script がある行で実行を止める", async () => {
     const { host, runtime } = setup({ a: "はじめ\n@script\n  const a = 1;\n@end\nおわり" });
     await runtime.start("a");
-    expect(host.trace.flatMap((t) => (t.type === "diagnostic" ? [`${t.diagnostic.code}:${t.diagnostic.line}`] : []))).toEqual(["script-skipped:2"]);
-    expect(pages(host.trace)).toEqual([":はじめ", ":おわり"]);
+    expect(host.trace.flatMap((t) => (t.type === "diagnostic" ? [`${t.diagnostic.code}:${t.diagnostic.line}`] : []))).toEqual(["runtime:2"]);
+    expect(pages(host.trace)).toEqual([":はじめ"]);
   });
 
   it("台詞と地の文を順に出す", async () => {
@@ -545,7 +545,7 @@ describe("状態とセーブ", () => {
     runtime = new Runtime(host, { speakers, commands: [count as never] });
     await runtime.start("a");
     expect(runtime.state.stage.extra.n).toBe(1);
-    expect((saved as { stage: { extra: Record<string, unknown> } }).stage.extra.n).toBeUndefined();
+    expect((saved as { stage: { extra: Record<string, unknown> } }).stage.extra.n).toBe(1);
 
     const second = new Runtime(new HeadlessHost({ loadSource: async () => src }), { speakers, commands: [count as never] });
     await second.load(saved as never);
@@ -574,7 +574,7 @@ describe("状態とセーブ", () => {
     const { host, runtime } = setup({ a: "@fx-speedline dir=left\n続き" });
     await runtime.start("a");
     expect(pages(host.trace)).toEqual([":続き"]);
-    expect(errors(host.trace)).toEqual(["@fx-speedline はこの環境では実装されていないため、スキップしました"]);
+    expect(errors(host.trace)).toEqual(["@fx-speedline はこの環境では対応していないため、スキップしました"]);
   });
 });
 
@@ -847,7 +847,7 @@ describe("変数に入れたときの知らせ（onAssign）", () => {
       ["game.trust", 3, "a:2"],
       ["n", 3, "a:3"],
       ["temp.flags.seen", true, "a:4"],
-      ["game.list", [1, 5], "a:5"],
+      ["game.list", [1, 2], "a:5"],
       ["game.list.1", 5, "a:6"],
       ["game.picked", "b", "a:7"],
       ["system.cleared", true, "b:1"],
@@ -1072,47 +1072,21 @@ describe("飛び先を式で決める・選択肢から呼び出す・ロード�
     expect(pages(host.trace)).toEqual([":　true"]);
   });
 
-  it("afterLoad はロードの直後に呼び出し、@return でロードしたページへ戻る", async () => {
-    const files = { a: "@set temp.x = 1\n@choice\n- 見る -> #p\n@end\n# p\n{= temp.x}", common: "# after\n@set temp.x = 5\n@return" };
-    // 選択肢で止めてセーブする（temp はセーブに入らない）
+  it("ロードはセーブした temp を復元する", async () => {
+    const files = { a: "@set temp.x = 1\n@choice\n- 見る -> #p\n@end\n# p\n{= temp.x}" };
     const first = setup(files, { whenChoicesRunOut: "stop" });
     await first.runtime.start("a");
-    const save = first.runtime.save();
-    const host = new HeadlessHost({ loadSource: async (f) => files[f as keyof typeof files] });
-    await new Runtime(host, { afterLoad: "common#after" }).load(save);
-    expect(pages(host.trace)).toEqual([":5"]);
+    const host = new HeadlessHost({ loadSource: async () => files.a });
+    await new Runtime(host).load(JSON.parse(JSON.stringify(first.runtime.save())));
+    expect(pages(host.trace)).toEqual([":1"]);
   });
 
-  it("セーブに作品の版を入れ、afterLoad で save.version を見て前の版の変数を付け替えられる", async () => {
-    const files = {
-      a: "@set game.affection = 3\n@choice\n- 見る -> #p\n@end\n# p\n{= game.love}:{= save.version}",
-      common: '# after\n@if save.version == "" || save.version == "1.0.0"\n@set game.love = game.affection\n@end\n@return',
-    };
-    // 版を入れる前のエンジンのセーブ（gameVersion が無い）
-    const old = setup(files, { whenChoicesRunOut: "stop" });
-    await old.runtime.start("a");
-    const before = old.runtime.save();
-    expect(before.gameVersion).toBeUndefined();
-    // 1.1.0 のゲームでロードすると、afterLoad で付け替える。本文の save.version はロードしたセーブの版（空）
-    const host = new HeadlessHost({ loadSource: async (f) => files[f as keyof typeof files], whenChoicesRunOut: "stop" });
-    const now = new Runtime(host, { afterLoad: "common#after", gameVersion: "1.1.0" });
-    await now.load(before);
-    expect(now.state.game.love).toBe(3);
-    // セーブし直すと今の版が入る
-    expect(now.save().gameVersion).toBe("1.1.0");
-    // 新しく始めたプレイは今の版で、ローカル変数の save はそちらが勝つ
+  it("新しく始めたプレイは save.version に今の版を持つ", async () => {
     const fresh = new HeadlessHost({ loadSource: async () => '{= save.version}\n@let save = "x"\n{= save}' });
     await new Runtime(fresh, { gameVersion: "1.1.0" }).start("a");
     expect(pages(fresh.trace)).toEqual([":1.1.0", ":x"]);
-    // version_before で「1.10.0 より前のセーブ」を一度に書ける（1.9.2 は前。文字の順なら後になる。空の版も前とみなす）
-    const compare = { ...files, common: '# after\n@if version_before(save.version, "1.10.0")\n@set game.love = game.affection\n@end\n@return' };
-    const later = new Runtime(new HeadlessHost({ loadSource: async (f) => compare[f as keyof typeof compare], whenChoicesRunOut: "stop" }), { afterLoad: "common#after", gameVersion: "1.10.0" });
-    await later.load({ ...before, gameVersion: "1.9.2" });
-    expect(later.state.game.love).toBe(3);
-    const current = new Runtime(new HeadlessHost({ loadSource: async (f) => compare[f as keyof typeof compare], whenChoicesRunOut: "stop" }), { afterLoad: "common#after", gameVersion: "1.10.0" });
-    await current.load({ ...before, gameVersion: "1.10.0" });
-    expect(current.state.game.love).toBeUndefined();
   });
+
 });
 
 describe("命令の前で待つ（beforeStep）", () => {
@@ -1438,7 +1412,7 @@ describe("作品のコマンドの既定値（options.commandDefaults）", () =>
 });
 
 describe("ページから場面を呼ぶ（load の call）", () => {
-  it("再開したページから場面を呼び、@return か次のラベルで戻ってそのページを出し直す。afterLoad: false なら作品の afterLoad を呼ばない", async () => {
+  it("再開したページから場面を呼び、@return か次のラベルで戻ってそのページを出し直す", async () => {
     const src = "一ページ目\n二ページ目\n三ページ目\n@stop\n# memo\nメモ\n@set game.memo = 1\n# after\n後の処理";
     const { host, runtime } = setup({ a: src });
     let save: SaveData | null = null;
@@ -1449,8 +1423,8 @@ describe("ページから場面を呼ぶ（load の call）", () => {
     (host as unknown as { options: HeadlessOptions }).options.maxPages = 2;
     await runtime.start("a");
     const h2 = new HeadlessHost({ loadSource: async () => src });
-    const r2 = new Runtime(h2, { speakers, afterLoad: "#after" });
-    await r2.load(save!, { call: "#memo", afterLoad: false });
+    const r2 = new Runtime(h2, { speakers });
+    await r2.load(save!, { call: "#memo" });
     expect(pages(h2.trace)).toEqual([":メモ", ":二ページ目", ":三ページ目"]);
     expect(r2.state.game.memo).toBe(1);
   });

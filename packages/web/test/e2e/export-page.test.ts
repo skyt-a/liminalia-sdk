@@ -9,7 +9,7 @@ import { runBuild } from "../../../cli/src/commands/build.ts";
 import { browsers, e2e, TEST_FONT } from "./harness.ts";
 
 /**
- * 書き出したブラウザ版のページ（index.html）: Content Security Policy の中で、絵、立ち絵、SVG（<object>）、HTML の部品、書体、音、
+ * 書き出したブラウザ版のページ（index.html）: Content Security Policy の中で、絵、立ち絵、SVG（<img>）、HTML の部品、書体、音、
  * セーブの縮小画像とロードが止められずに動くこと。題と説明とホーム画面の絵が作品のものになり、拡大を止める指定（user-scalable=no）を外しても、
  * スマホでの二度押しやつまみで画面が拡大されず、押せば文が進むこと。暗号化した書き出し（Service Worker を入れてから読む）も CSP の中で動くこと。
  * ページの言語と Open Graph、作品の版とエンジンの版の記録（project/build.json と書き出し先の build-history.jsonl）。
@@ -145,11 +145,11 @@ describe.skipIf(!e2e)("書き出したブラウザ版のページ（CSP、題、
           page.on("pageerror", (e) => errors.push(e.message));
           await page.goto(`${url}?autostart=1&start=a`);
           await page.waitForFunction(() => document.querySelector(".message .text")?.textContent?.includes("はじまり"), null, { timeout: 60_000 });
-          await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>(".sprite img, .background img, .lim-html img")].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 30_000 });
+          await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>(".sprite img, .background img, .lim-html img, img.lim-img")].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 30_000 });
           await page.evaluate("document.fonts.ready.then(() => undefined)");
           const look = (await page.evaluate(`(() => ({
             sprite: !!document.querySelector(".sprite img"),
-            svg: !!document.querySelector("object.lim-img"),
+            svg: document.querySelector('img.lim-img[data-name="svg"]')?.naturalWidth === 40,
             html: document.querySelector(".lim-html .card")?.textContent ?? "",
             font: [...document.fonts].some((f) => f.status === "loaded"),
           }))()`)) as { sprite: boolean; svg: boolean; html: string; font: boolean };
@@ -209,8 +209,8 @@ describe.skipIf(!e2e)("書き出したブラウザ版のページ（CSP、題、
         const notice = page.locator("#lm-file-notice");
         await notice.waitFor({ state: "visible", timeout: 10_000 });
         const text = (await notice.textContent()) ?? "";
-        expect(text, `${name} ${kind}`).toContain("ファイルを直接開いても遊べません");
-        expect(text, `${name} ${kind}`).toContain("ブラウザで開く");
+        expect(text, `${name} ${kind}`).toContain("直接開いて遊ぶことができません");
+        expect(text, `${name} ${kind}`).toContain("Web サーバー経由でブラウザから開いて");
         // 文字は 12px 以上で、読み込みの表示は止める
         expect(await notice.evaluate((e) => parseFloat(getComputedStyle(e).fontSize)), `${name} ${kind}`).toBeGreaterThanOrEqual(12);
         expect(await page.locator("#lm-boot").count(), `${name} ${kind}`).toBe(0);

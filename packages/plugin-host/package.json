@@ -1,6 +1,6 @@
 {
   "name": "@liminalia/plugin-host",
-  "version": "0.9.2",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
@@ -9,9 +9,9 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@liminalia/lang": "0.9.2",
-    "@liminalia/runtime": "0.9.2",
-    "@liminalia/sdk": "0.9.2"
+    "@liminalia/lang": "0.10.0",
+    "@liminalia/runtime": "0.10.0",
+    "@liminalia/sdk": "0.10.0"
   },
   "repository": {
     "type": "git",

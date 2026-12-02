@@ -1,3 +1,9 @@
+import { packSweep } from "../sweep-wire.ts";
+import type { Sweep } from "../protocol.ts";
+import { replayInStudio } from "./play-replay.ts";
+import { MODEL_THUMBNAIL_LIMIT, MODEL_THUMBNAIL_ROUTE, type ModelThumbnail } from "../model-thumbnail.ts";
+import { readModelThumbnail, storeModelThumbnail } from "./model-thumbnails.ts";
+import { phoneEvents } from "./phone-events.ts";
 import { readBody } from "./request-body.ts";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -11,10 +17,25 @@ import { exportScriptText, exportVoiceScript, loadProject, STD_PLUGIN, type Proj
 import { applyTranslationTable, translationToCsv, translationToXliff, type TranslationFile } from "@liminalia/lang";
 import { DEFAULT_COVERAGE_RUNS, type Value } from "@liminalia/runtime";
 import type { Plugin, ViteDevServer } from "vite";
-import { PLAY_FROM_ROUTE, STUDIO_API, STUDIO_EVENT, STUDIO_LANGUAGE_HEADER, STUDIO_PAGE, STUDIO_PLUGIN_API, STUDIO_WINDOW_HEADER, type DataWriteRequest, type PartFileName, type PartFileWriteRequest, type PluginList, type PluginPart, type ProfileRequest, type ShotRequest, type ReloadResult, type ReviewAction, type SearchRequest, type StudioEvent, type WriteRequest, type CoverageEvent, type UndoJournalApply, type UndoJournalState } from "../protocol.ts";
+import { AI_REFERENCES_MAX, GAME_BASE_HEADER, PLAY_FROM_ROUTE, PLAY_FROM_SAVE_ROUTE, STUDIO_API, STUDIO_EVENT, STUDIO_LANGUAGE_HEADER, STUDIO_PAGE, STUDIO_PLUGIN_API, STUDIO_WINDOW_HEADER, type DataWriteRequest, type PartFileName, type PartFileWriteRequest, type PluginList, type PluginPart, type ProfileRequest, type ShotRequest, type ReloadResult, type ReviewAction, type SearchRequest, type StudioEvent, type WriteRequest, type CoverageEvent, type UndoJournalApply, type UndoJournalState } from "../protocol.ts";
+import { APPROVAL_OPTION_ID } from "@liminalia/editor/agent-types";
+import { RUN_TRIGGERS } from "@liminalia/editor/routine-types";
+import { adoptPicks, agentsApi } from "./agents.ts";
+import { AGENT_ATTACHMENT_FILE_MAX_BYTES } from "./agent-attachments.ts";
+import { selectedLines } from "./agent-selected-lines.ts";
+import { legacyTarget, parseTaskTargets, recordTargets, targetsProject } from "./agent-targets.ts";
+import { adoptedAssets, adoptWithUndo, undoAdopt } from "./agent-adopt.ts";
+import { DraftCache } from "./draft-cache.ts";
+import { draftMap } from "./agent-map.ts";
+import { prepareAgentPlay } from "./agent-play.ts";
+import { parsePlanRequest, planAgents, planFailure, planTask, startPlan } from "./agent-plan.ts";
+import { adoptAssetChanges, adoptedRewriteOf, assetChangeCount, assetChangeFile, assetContext, openDraftPlayImage, listAssetChanges, parseAssetAdopt, restoreOverwritten, rewrittenPair } from "./agent-assets.ts";
+import { phoneAdopt, phoneAnswer, phoneCancel, phoneDiff, phoneDiscard, phoneTasks } from "./phone-agents.ts";
+import { parseConsultRequest } from "./consult-request.ts";
 import { ASSET_LIMIT, DataStore } from "./data-store.ts";
+import { assetUsageJson, listAssetsJson } from "./assets.ts";
+import { assetThumb } from "./thumbs.ts";
 import {
-  assetUsage,
   assetFolderToReveal,
   scenarioFileToReveal,
   assetFileToReveal,
@@ -27,10 +48,10 @@ import {
   writePartFile,
   createScenario,
   duplicateScenario,
-  listAssets,
   listVariables,
   makeAssetFolder,
   renameAsset,
+  replaceAsset,
   renameCast,
   renameScenario,
   renameVariable,
@@ -52,8 +73,6 @@ import {
   writeUiCss,
   configPartHash,
   createPlugin,
-  catalogPlugins,
-  installPlugin,
   localPluginDir,
   updatePlugin,
   setUi,
@@ -70,12 +89,12 @@ import { moveScenes } from "./scene-move.ts";
 import { addSampleAssets } from "./samples.ts";
 import { servePlaceholder } from "./missing-placeholder.ts";
 import { assetRequests, assetRequestsCsv, writeAssetRequests } from "./asset-requests.ts";
-import { sceneSpeakers } from "../model/map-filter.ts";
+import { AUDIO_COMPRESS_BITRATES, AUDIO_COMPRESS_FORMATS, compressAudioPreview, type AudioCompressBitrate, type AudioCompressFormat } from "./asset-compress.ts";
 import { searchProject } from "./search.ts";
 import { macroUses } from "./macros.ts";
 import { sweepRange } from "../sweep.ts";
 import { isOwnSharedWrite, readStudioState, STUDIO_SHARED_FILE, writeStudioState } from "./studio-state.ts";
-import { applyReview, feedbackShot, importFeedback, listReviews, REVIEWS_DIR } from "./reviews.ts";
+import { applyReview, attachReviewShot, feedbackRecording, feedbackShot, importFeedback, listReviews, readReviews, REVIEWS_DIR } from "./reviews.ts";
 import { StudioError, StudioWorkspace } from "./workspace.ts";
 import { voiceList } from "./voices.ts";
 import { listUiThemes } from "@liminalia/project";
@@ -84,27 +103,29 @@ import { saveTheme, trashTheme } from "./themes.ts";
 import { addScreenScript, copyScreenUndoable, readScreenFiles, resetScreenUndoable, screenDiff, writeScreenFile } from "./screen-files.ts";
 import { screenTable, screenTemplateRules } from "./screens.ts";
 import { commandDefaultsHash, readCommandDefaults, setCommandDefaults } from "./command-defaults.ts";
-import { catalogDir } from "./catalog.ts";
 import { PluginHost } from "./plugin-host.ts";
 import { ignoreVariant, textReport, unignoreVariant } from "./stats.ts";
 import { readScenes, setCheckSeverity, setSceneInfo } from "./check-config.ts";
 import { browserProvider } from "./browser.ts";
 import { profileEvents } from "./profile.ts";
-import { readShot, takePlayShot, takeShot, type PlayShotRequest } from "./shot.ts";
+import { captureShot, readShot, takePlayShot, takeShot, type PlayShotRequest } from "./shot.ts";
 import { readRegressImage, regressEvents } from "./regress.ts";
 import { lockVoices } from "./voice-lock.ts";
 import { closeSignal, statusOf, streamLines } from "./stream.ts";
 import { resolveShotTarget } from "./target.ts";
 import { playFromPage, PlayFromStore } from "./play-from.ts";
 import { localizedError, rememberLanguage } from "./errors-en.ts";
+import { cleanReference } from "../model/ai-references.ts";
 import { revealFileCommand } from "./reveal-file.ts";
+import { catalogPlugins, installPlugin } from "./manage-catalog.ts";
 
+export { installPlugin };
 export { HISTORY_DIR, HISTORY_KEEP, setSweepPause, StudioWorkspace, StudioError, categoryOf, hashText, writeAtomic } from "./workspace.ts";
 // MCP の fmt が、制作画面の書き込みの口を通らないパックの台本の前の版を、同じ変更履歴に残すのに使う
 export { keepVersion } from "./versions.ts";
 // AI の MCP（packages/cli の mcp-studio.ts）が、制作画面と同じ規則と履歴で読み書きするのに使う
 export { setScreenTable, setScreenTemplateRules } from "./screens.ts";
-export { assetUsage, configPartHash, listVariables, readSettings, readTranslation, renameAsset, renameCast, renameMacro, renameScenario, renameVariable, setSettings, setUiStringTable, setVariable, translationContext, writeTranslation } from "./manage.ts";
+export { assetUsage, configPartHash, listVariables, readSettings, readTranslation, renameAsset, replaceAsset, renameCast, renameMacro, renameScenario, renameVariable, setSettings, setUiStringTable, setVariable, translationContext, writeTranslation } from "./manage.ts";
 export { renameLabel } from "./labels.ts";
 export { englishServerText } from "./errors-en.ts";
 export { searchProject } from "./search.ts";
@@ -121,7 +142,7 @@ export { textReport } from "./stats.ts";
  *   GET  STUDIO_API/history?file=         HistoryEntry[]（新しい順）
  *   GET  STUDIO_API/history/item?file=&id=  FileText（その版）
  *   POST STUDIO_API/check                 CheckResult
- *   POST STUDIO_API/coverage              CoverageResult（本文 { runs } で流す回数の上限を変えられる。既定 8）
+ *   POST STUDIO_API/coverage              CoverageResult（本文 { runs } で開始地点と各ファイルの試行上限を変えられる。既定 8）
  *   GET  STUDIO_API/sweep?file=[&from=&to=]  Sweep（from・to で行の範囲を絞れる。受け付けるなら gzip で返す）
  *   GET  STUDIO_API/sweep/stage?file=     StageTrack（持続の帯。ファイル全体。受け付けるなら gzip で返す）
  *   GET  STUDIO_API/sweep/reach?file=&line=[&from=&to=]  SweepReach（その行に届く現在地。今の道筋で届かなければ、届く道筋を探して作り直す。
@@ -164,7 +185,7 @@ export { textReport } from "./stats.ts";
  *   POST STUDIO_API/plugins/create        { name, parts } → { spec }（plugins/<name> に例の入ったプラグインを作って足す）
  *   POST STUDIO_API/plugins/update        { spec, name?, description? }（作品の中のプラグインの package.json）
  *   POST STUDIO_API/plugins/reveal        { spec }（作品の中のプラグインのフォルダを OS のファイルの画面で開く）
- *   GET  STUDIO_API/plugins/catalog       CatalogPluginInfo[]（同梱の公式のプラグインの一覧と、入れてあるか。./catalog.ts）
+ *   GET  STUDIO_API/plugins/catalog       CatalogPluginInfo[]（公式のプラグインの一覧と、入れてあるか。./catalog.ts）
  *   POST STUDIO_API/plugins/install       { id } → CatalogInstallResult（plugins/<id> に写して足す。入れてあれば入れ直す）
  *   GET  STUDIO_API/ui                    { ui, hash }（liminalia.json の ui。ゲームの見た目と操作の設定）
  *   POST STUDIO_API/ui                    { ui, baseHash } を書く → PartWrite（形が誤っていれば 400。空なら外す）
@@ -203,7 +224,8 @@ export { textReport } from "./stats.ts";
  *   GET  STUDIO_API/reviews               ReviewList（レビューのコメント。reviews/ のスレッドと、書くときの名前）
  *   POST STUDIO_API/reviews               ReviewAction → ReviewList（コメントを足す・返信・解決・削除・付け直し）
  *   POST STUDIO_API/reviews/import        { files: { name, data }[] } → FeedbackImportResult（テスト版の指摘をコメントに取り込む。./reviews.ts）
- *   GET  STUDIO_API/reviews/shot          ?path=shots/… 指摘に付いたスクリーンショット
+ *   GET  STUDIO_API/reviews/shot          ?path=shots/… コメントに付いたスクリーンショット
+ *   POST STUDIO_API/reviews/shot          { id, comment, show, cast? } → ReviewList（プレビューで付けたコメントに、その画面を撮って付ける。撮り方は POST /shot と同じ）
  *   *    STUDIO_API/plugin/<name>/<path>  作品のプラグインの "./studio-server" の口（../server-plugin.ts。見出し STUDIO_PLUGIN_HEADER が要る）
  *   GET  STUDIO_API/stats                 TextReport（文字数と表記ゆれの候補）
  *   POST STUDIO_API/stats/ignore          { id }（表記ゆれの組を liminalia.json の stats.variants.ignore に足す）
@@ -232,7 +254,7 @@ export { textReport } from "./stats.ts";
  * file: でなければ null にする。あれば使うものなので、配る形の組み立て（scripts/npm-pack-public.mjs の packageItems）が
  * たどる new URL("…", import.meta.url) の形にもしない。
  */
-function studioHtmlPath(): string | null {
+export function studioHtmlPath(): string | null {
   if (!import.meta.url.startsWith("file:")) return null;
   const path = join(dirname(fileURLToPath(import.meta.url)), "..", "client", "studio.html");
   return existsSync(path) ? path : null;
@@ -250,13 +272,16 @@ export function studioMissingPage(lang: "ja" | "en"): string {
 const languageOf = (req: IncomingMessage): "ja" | "en" => (/^ja\b/i.test(String(req.headers["accept-language"] ?? "ja")) ? "ja" : "en");
 
 // webRoot は前は制作画面のページ（studio.html）を読むのに使っていた（今は studioHtmlPath）。呼ぶ側（packages/web/vite.config.ts）との形のために残す
-export function studioServer(project: Project, _webRoot: string): Plugin {
+export function studioServer(project: Project, _webRoot: string, { officialPlugins = true }: { officialPlugins?: boolean } = {}): Plugin {
   let workspace: Promise<StudioWorkspace> | null = null;
   /** 命令のプラグインを読んだときのコードの様子（読み直しで、起動し直しが要るかを見る）。 */
   let plugins: string | null = null;
   const data = new DataStore(project);
   const playFrom = new PlayFromStore();
+  const drafts = new DraftCache();
+  const packedRanges = new WeakMap<Sweep, { range: string; json: string; gzip?: Promise<Buffer> | undefined }>();
   /** 台本を書いたことを画面へ送る口（configureServer で Vite の WebSocket につなぐ）。 */
+  const phones = phoneEvents();
   let announce: (e: StudioEvent) => void = () => undefined;
   /**
    * 読んだ作品を覚える。読めなかったら覚えない（cast.json などを直せば、次の頼みで読み直す。マージの途中の衝突の印で読めないときなど）。
@@ -270,6 +295,8 @@ export function studioServer(project: Project, _webRoot: string): Plugin {
     workspace = kept;
     return kept;
   };
+  /** AI に任せる（server/agents.ts）。仕事が進むたびに画面へ知らせる。 */
+  const agents = agentsApi(project, () => open(), (task) => announce({ type: "agent-task", task }));
   /** 記録に出す口（configureServer で Vite の記録につなぐ）。 */
   let note: (text: string) => void = (text) => console.warn(text);
   const open = () => {
@@ -296,10 +323,16 @@ export function studioServer(project: Project, _webRoot: string): Plugin {
     name: "liminalia-studio",
     apply: "serve",
     async closeBundle() {
+      drafts.close();
+      await agents.close();
+      phones.close();
       await host?.dispose();
     },
     configureServer(server) {
-      announce = (e) => server.ws.send({ type: "custom", event: STUDIO_EVENT, data: e });
+      announce = (e) => {
+        server.ws.send({ type: "custom", event: STUDIO_EVENT, data: e });
+        phones.publish(e);
+      };
       note = (text) => {
         try {
           server.config.logger.warn(text, { timestamp: true });
@@ -312,15 +345,16 @@ export function studioServer(project: Project, _webRoot: string): Plugin {
       server.middlewares.use((req, res, next) => {
         if (!servePlaceholder(project, req, res)) next();
       });
-      watch(server, project, open, data);
+      watch(server, project, open, data, announce);
       host = new PluginHost({
         project,
         workspace: open,
         data,
         load: (entry) => server.ssrLoadModule(entry),
-        send: (e) => server.ws.send({ type: "custom", event: STUDIO_EVENT, data: e }),
+        send: announce,
         log: (text) => server.config.logger.info(text),
         error: (text) => server.config.logger.error(text),
+        ...(agents.enabled ? { agents: agents.forPlugins() } : {}),
       });
       server.middlewares.use((req, res, next) => {
         const url = new URL(req.url ?? "/", "http://localhost");
@@ -336,10 +370,26 @@ export function studioServer(project: Project, _webRoot: string): Plugin {
           }
           if (!path.startsWith(`${STUDIO_API}/`)) return next();
           if (!sameOrigin(req)) return json(res, 403, { error: "別のオリジンからは使えません" });
+          if (path === `${STUDIO_API}${MODEL_THUMBNAIL_ROUTE}`) {
+            const slot = url.searchParams.get("slot") ?? "";
+            const signature = url.searchParams.get("signature") ?? "";
+            if (req.method === "GET") return json(res, 200, { png: readModelThumbnail(project, slot, signature), started: Date.now() });
+            if (req.method === "POST") {
+              const body = JSON.parse((await readBody(req, MODEL_THUMBNAIL_LIMIT)).toString("utf8")) as { started: number; thumbnail: ModelThumbnail };
+              storeModelThumbnail(project, slot, signature, body.started, body.thumbnail);
+              return json(res, 200, {});
+            }
+          }
+          if (req.method === "GET" && path === `${STUDIO_API}/events`) return phones.connect(res, String(req.headers["last-event-id"] || url.searchParams.get("since") || ""));
           if (path.startsWith(`${STUDIO_PLUGIN_API}/`)) return host!.handle(req, res, path.slice(STUDIO_PLUGIN_API.length), url.searchParams);
           // 自分を名乗る（AI の MCP が、作品の .liminalia/studio-server.json に書いた開発サーバーが生きているかを見る。./running.ts）
           if (req.method === "GET" && path === `${STUDIO_API}/server`) return json(res, 200, { root: project.root, pid: typeof process === "undefined" ? null : process.pid });
           // 外で組み立てた「ここから遊ぶ」のセーブ（作品の読み込みを待たない）
+          // ゲームのページ（「ここから遊ぶ」で開いたテストプレイ）が、id で預けたセーブを受け取る（ゲームのオリジンからも使える口）
+          if (req.method === "GET" && path === `${STUDIO_API}${PLAY_FROM_SAVE_ROUTE}`) {
+            res.setHeader("Cache-Control", "no-store");
+            return json(res, 200, { save: playFrom.get(url.searchParams.get("id"))?.save ?? null });
+          }
           if (path === `${STUDIO_API}${PLAY_FROM_ROUTE}`) {
             if (req.method === "POST") {
               const id = playFrom.put(await readJson<unknown>(req));
@@ -441,9 +491,10 @@ export function studioServer(project: Project, _webRoot: string): Plugin {
               return json(res, 200, { ok: true });
             }
             case "GET /project":
-              return json(res, 200, ws.projectInfo());
+              res.setHeader("X-Liminalia-Events", phones.cursor());
+              return jsonGzip(req, res, JSON.stringify(ws.projectInfo()));
             case "GET /file":
-              return json(res, 200, ws.fileText(file()));
+              return jsonGzip(req, res, JSON.stringify(ws.fileText(file())));
             case "PUT /file": {
               const body = await readJson<Partial<WriteRequest>>(req);
               if (typeof body.file !== "string" || typeof body.text !== "string" || !(typeof body.baseHash === "string" || body.baseHash === null)) {
@@ -482,9 +533,23 @@ export function studioServer(project: Project, _webRoot: string): Plugin {
               const runs = typeof body.runs === "number" && Number.isInteger(body.runs) && body.runs > 0 && body.runs <= 32 ? body.runs : DEFAULT_COVERAGE_RUNS;
               return json(res, 200, await ws.coverage(runs));
             }
+            case "POST /sweep/draft": {
+              const body = await readJson<{ text?: string; line?: number }>(req);
+              if (typeof body.text !== "string" || typeof body.line !== "number" || !Number.isInteger(body.line) || body.line < 1) return json(res, 400, { error: "text と line が必要です" });
+              const sweep = await ws.draftSweep(file(), body.text, body.line, closeSignal(res));
+              const part = sweepRange(sweep, { from: Math.max(1, body.line - 400), to: body.line + 1 });
+              return jsonGzip(req, res, JSON.stringify(url.searchParams.get("compact") === "1" ? packSweep(part) : part));
+            }
             case "GET /sweep": {
               const range = lineRange(url.searchParams);
               const r = await ws.sweep(file());
+              if (url.searchParams.get("compact") === "1") {
+                const key = range ? `${range.from}/${range.to}` : "all";
+                const last = packedRanges.get(r.sweep);
+                const entry = last?.range === key ? last : { range: key, json: JSON.stringify(packSweep(range ? sweepRange(r.sweep, range) : r.sweep)), gzip: undefined };
+                packedRanges.set(r.sweep, entry);
+                return jsonGzip(req, res, entry.json, () => entry.gzip ??= gzipAsync(entry.json, { level: 1 }));
+              }
               if (range) return jsonGzip(req, res, JSON.stringify(sweepRange(r.sweep, range)));
               return jsonGzip(req, res, r.json, r.gz);
             }
@@ -493,17 +558,23 @@ export function studioServer(project: Project, _webRoot: string): Plugin {
               if (!Number.isInteger(line) || line < 1) return json(res, 400, { error: "line（1 から）を送ってください" });
               const range = lineRange(url.searchParams);
               const r = await ws.reach(file(), line, closeSignal(res));
-              return jsonGzip(req, res, JSON.stringify(r.sweep && range ? { sweep: sweepRange(r.sweep, range) } : r));
+              if (!r.sweep) return jsonGzip(req, res, JSON.stringify(r));
+              const part = range ? sweepRange(r.sweep, range) : r.sweep;
+              return jsonGzip(req, res, JSON.stringify({ sweep: url.searchParams.get("compact") === "1" ? packSweep(part) : part }));
             }
-            case "GET /map":
-              return jsonGzip(req, res, JSON.stringify(ws.storyMap()));
+            case "GET /map": {
+              const m = ws.storyMapJson();
+              return jsonGzip(req, res, m.json, m.gz);
+            }
             case "GET /macro/uses": {
               const name = url.searchParams.get("name") ?? "";
               if (name === "") return json(res, 400, { error: "name を送ってください" });
               return jsonGzip(req, res, JSON.stringify(macroUses(ws, name)));
             }
-            case "GET /map/cast":
-              return jsonGzip(req, res, JSON.stringify(sceneSpeakers(ws.storyMap(), new Map(ws.files().map((f) => [f, ws.script(f).script] as const)))));
+            case "GET /map/cast": {
+              const c = ws.mapCastJson();
+              return jsonGzip(req, res, c.json, c.gz);
+            }
             case "GET /sweep/stage":
               return jsonGzip(req, res, JSON.stringify(await ws.stageTrack(file())));
             case "GET /data":
@@ -515,11 +586,15 @@ export function studioServer(project: Project, _webRoot: string): Plugin {
               }
               const r = data.write(body.name, body.text, body.baseHash);
               // ほかの画面へ（書いた内容はファイルの見張りが知らせないので）
-              if (r.ok) server.ws.send({ type: "custom", event: STUDIO_EVENT, data: { type: "data-changed", name: r.name, ...(typeof windowId === "string" && windowId !== "" ? { by: windowId } : {}) } satisfies StudioEvent });
+              if (r.ok) {
+                ws.forgetData();
+                announce({ type: "data-changed", name: r.name, ...(typeof windowId === "string" && windowId !== "" ? { by: windowId } : {}) });
+              }
               return json(res, r.ok ? 200 : 409, r);
             }
             case "POST /asset": {
               const r = data.upload(url.searchParams.get("kind") ?? "", url.searchParams.get("path") ?? "", await readBody(req, ASSET_LIMIT), url.searchParams.get("overwrite") === "1", { journals: ws.journals, after: () => ws.forgetAssets() });
+              if (r.ok) ws.forgetAssets();
               return json(res, r.ok ? 200 : 409, r);
             }
             case "GET /undo/state": {
@@ -535,13 +610,59 @@ export function studioServer(project: Project, _webRoot: string): Plugin {
               return json(res, r.ok ? 200 : 409, r);
             }
             case "GET /assets/list":
-              return jsonGzip(req, res, JSON.stringify(listAssets(ws)));
+              return jsonGzip(req, res, await listAssetsJson(ws));
             case "GET /assets/usage":
-              return jsonGzip(req, res, JSON.stringify(assetUsage(ws)));
+              return jsonGzip(req, res, assetUsageJson(ws));
+            case "GET /assets/thumb": {
+              const kind = url.searchParams.get("kind") ?? "";
+              const relPath = url.searchParams.get("path") ?? "";
+              const size = Number(url.searchParams.get("size") ?? 256);
+              const thumb = await assetThumb(ws, kind, relPath, size);
+              if (!thumb) {
+                res.statusCode = 204;
+                res.setHeader("Cache-Control", "no-store");
+                return res.end();
+              }
+              if (req.headers["if-none-match"] === thumb.etag) {
+                res.statusCode = 304;
+                res.setHeader("ETag", thumb.etag);
+                return res.end();
+              }
+              res.statusCode = 200;
+              res.setHeader("Content-Type", thumb.mime);
+              res.setHeader("ETag", thumb.etag);
+              res.setHeader("X-Liminalia-Thumb", "1");
+              res.setHeader("Cache-Control", url.searchParams.get("v") ? "public, max-age=31536000, immutable" : "no-cache");
+              return res.end(thumb.data);
+            }
             case "POST /assets/rename": {
               const body = await readJson<{ kind?: unknown; from?: unknown; to?: unknown }>(req);
               if (typeof body.kind !== "string" || typeof body.from !== "string" || typeof body.to !== "string") return json(res, 400, { error: "kind、from、to を送ってください" });
               return json(res, 200, as(() => renameAsset(ws, body.kind as string, body.from as string, body.to as string)));
+            }
+            case "POST /assets/replace": {
+              const kind = url.searchParams.get("kind") ?? "";
+              const from = url.searchParams.get("from") ?? "";
+              const to = url.searchParams.get("to") ?? "";
+              if (!kind || !from || !to) return json(res, 400, { error: "kind、from、to を送ってください" });
+              const raw = await readBody(req, ASSET_LIMIT);
+              return json(res, 200, as(() => replaceAsset(ws, kind, from, to, raw)));
+            }
+            case "POST /assets/compress-audio": {
+              const body = await readJson<{ kind?: unknown; path?: unknown; format?: unknown; bitrate?: unknown }>(req);
+              if (typeof body.kind !== "string" || typeof body.path !== "string") return json(res, 400, { error: "kind、path を送ってください" });
+              const format = body.format as AudioCompressFormat;
+              const bitrate = body.bitrate as AudioCompressBitrate;
+              if (!AUDIO_COMPRESS_FORMATS.includes(format)) return json(res, 400, { error: "format は opus か m4a で送ってください" });
+              if (!AUDIO_COMPRESS_BITRATES.includes(bitrate)) return json(res, 400, { error: "bitrate は 64k、96k、128k、192k のいずれかで送ってください" });
+              const r = await compressAudioPreview(ws, body.kind, body.path, format, bitrate);
+              res.statusCode = 200;
+              res.setHeader("Content-Type", r.mime);
+              res.setHeader("Cache-Control", "no-store");
+              res.setHeader("X-Liminalia-Original-Bytes", String(r.originalBytes));
+              res.setHeader("X-Liminalia-Ext", r.ext);
+              res.setHeader("X-Liminalia-Has-Loop", r.hasLoop ? "1" : "0");
+              return res.end(r.data);
             }
             case "POST /assets/trash": {
               const body = await readJson<{ kind?: unknown; path?: unknown }>(req);
@@ -739,11 +860,13 @@ export function studioServer(project: Project, _webRoot: string): Plugin {
               return json(res, 200, { ok: true });
             }
             case "GET /plugins/catalog":
-              return json(res, 200, catalogPlugins(ws, catalogDir()));
+              if (!officialPlugins) return json(res, 200, []);
+              return json(res, 200, (await catalogPlugins(ws)).map((p) => p.error ? { ...p, error: localizedError(res, p.error) } : p));
             case "POST /plugins/install": {
+              if (!officialPlugins) return json(res, 404, { error: "この環境では公式のプラグインをインストールできません" });
               const body = await readJson<{ id?: unknown }>(req);
               if (typeof body.id !== "string") return json(res, 400, { error: "id を送ってください" });
-              return json(res, 200, installPlugin(ws, catalogDir(), body.id));
+              return json(res, 200, await installPlugin(ws.project.root, body.id));
             }
             case "GET /ui": {
               const ui = ws.readUi() ?? {};
@@ -840,6 +963,296 @@ export function studioServer(project: Project, _webRoot: string): Plugin {
               const body = await readJson<{ state?: unknown }>(req);
               return json(res, 200, writeStudioState(project, body.state));
             }
+            case "GET /agents": {
+              if (!agents.enabled) return json(res, 200, { enabled: false, reason: agents.reason, agents: [], tasks: [] });
+              const view = url.searchParams.get("view");
+              if (view === "catalog") return json(res, 200, { agents: await agents.catalog() });
+              const entries = view === "session" ? agents.knownCatalog() : await agents.catalog(url.searchParams.get("refresh") === "1");
+              return json(res, 200, { enabled: true, scenario: agents.scenario, entry: project.config.entry, agents: entries, tasks: agents.manager().list(), ...(view === "session" && !agents.registryLoaded ? { catalogPending: true } : {}) });
+            }
+            case "POST /agents/attachments": {
+              if (!agents.enabled) throw new StudioError(403, "この作品では AI に任せる機能を使えません（制限付きで開いています）");
+              const name = url.searchParams.get("name") ?? "";
+              const mime = url.searchParams.get("mime") ?? "";
+              const raw = await readBody(req, AGENT_ATTACHMENT_FILE_MAX_BYTES);
+              return json(res, 200, agents.attachments.save(name, mime, raw));
+            }
+            case "POST /agents/tasks": {
+              const body = await readJson<{ prompt?: unknown; agents?: unknown; target?: unknown; targets?: unknown; attachments?: unknown; blind?: unknown; thread?: unknown }>(req);
+              if (typeof body.prompt !== "string" || body.prompt.trim() === "") return json(res, 400, { error: "prompt を送ってください" });
+              if (!Array.isArray(body.agents) || body.agents.length === 0 || body.agents.length > 6) return json(res, 400, { error: "agents（1〜6 件）を送ってください" });
+              // 名前だけか、{ id, options }（項目を選んだとき）。選んだ値は、そのエージェントが出した候補にあるものだけ使う
+              const defs = (await agents.resolvePicks(body.agents)).map((p) => ({ ...p.def, ...(p.options ? { options: p.options, label: p.label ?? "" } : {}) }));
+              const t = body.target as { file?: unknown; line?: unknown; to?: unknown; label?: unknown; attach?: unknown } | undefined;
+              const target = t && typeof t.file === "string" ? { file: t.file, ...(Number.isInteger(t.line) ? { line: t.line as number } : {}), ...(Number.isInteger(t.line) && Number.isInteger(t.to) && (t.to as number) > (t.line as number) ? { to: t.to as number } : {}), ...(typeof t.label === "string" ? { label: t.label } : {}) } : undefined;
+              // 選んだ行の本文を添える（attach が真のとき。頼んだときの保存した台本から取り、記録に持つ。画面は、頼む前に書きかけの分を保存する）
+              // 対象の並び（固定した対象が二つ以上か、行のほかの対象があるとき。形と、知っているものかを確かめる。./agent-targets.ts）
+              const targets = parseTaskTargets(body.targets, targetsProject(project, ws));
+              const attachments = agents.attachments.resolve(body.attachments, { allowBinary: true });
+              // 対象の並びがあるときは、選んだ行の本文は並びの側に持つ（記録に二重に持たない）
+              const text = target && t?.attach === true && targets.length === 0 ? selectedLines((file) => ws.fileText(file).text, target) : undefined;
+              const first = legacyTarget(target ? (text ? { ...target, text } : target) : undefined, targets);
+              const listed = recordTargets(targets);
+              // 続ける依頼（同じ会話の新しい頼み）の id。依頼の id として使えない文字は、無いものとして扱う
+              const thread = typeof body.thread === "string" && /^[\w-]{1,64}$/.test(body.thread) ? body.thread : undefined;
+              return json(res, 200, { tasks: agents.manager().start({ prompt: body.prompt, agents: defs, ...(first ? { target: first } : {}), ...(listed ? { targets: listed } : {}), ...(attachments.length > 0 ? { attachments } : {}), ...(body.blind === true ? { blind: true } : {}), ...(thread ? { thread } : {}) }) });
+            }
+            case "POST /agents/consult": {
+              // 相談（読み取りだけ。作業コピーを作らない）。記録は依頼と同じ一覧に載り、進み具合は agent-task の知らせで届く
+              if (!agents.enabled) throw new StudioError(403, "この作品では AI に任せる機能を使えません（制限付きで開いています）");
+              const { agents: asked, targets: aimed, attachments: attached, ...input } = parseConsultRequest(await readJson<unknown>(req));
+              // 対象の並び（形と、知っているものかを確かめる。行の範囲の本文は、保存したシナリオから取る）
+              const targets = parseTaskTargets(aimed, targetsProject(project, ws));
+              const attachments = agents.attachments.resolve(attached, { allowBinary: false });
+              return json(res, 200, { tasks: await agents.consult().start({ ...input, ...(targets.length > 0 ? { targets } : {}), ...(attachments.length > 0 ? { attachments } : {}), picks: await agents.resolvePicks(asked, [APPROVAL_OPTION_ID]) }) });
+            }
+            case "POST /agents/task": {
+              const body = await readJson<{ id?: unknown; action?: unknown; approval?: unknown; option?: unknown; text?: unknown; paths?: unknown; how?: unknown; picks?: unknown; stamp?: unknown; remember?: unknown; rule?: unknown; targets?: unknown; attachments?: unknown }>(req);
+              if (typeof body.id !== "string") return json(res, 400, { error: "id を送ってください" });
+              const m = agents.manager();
+              const task = m.get(body.id);
+              if (!task) return json(res, 404, { error: "その仕事はありません" });
+              switch (body.action) {
+                case "answer":
+                  if (typeof body.approval !== "string" || typeof body.option !== "string") return json(res, 400, { error: "approval と option を送ってください" });
+                  // remember が request なら、この依頼の間は許可する規則として覚える（作業コピーの外とネットワークは覚えない。TaskManager が決める）
+                  m.answer(body.id, body.approval, body.option, body.remember === "request" ? "request" : undefined);
+                  break;
+                case "rule-remove":
+                  // 依頼ごとの規則を外す（承認の受信箱の札の ×）
+                  if (typeof body.rule !== "string") return json(res, 400, { error: "rule を送ってください" });
+                  m.removeRule(body.id, body.rule);
+                  break;
+                case "cancel":
+                  await m.cancel(body.id);
+                  break;
+                case "follow-up": {
+                  if (task.stage === "consult") return json(res, 400, { error: "相談には続けて頼めません（新しい相談として送ってください）" });
+                  if (task.plan) return json(res, 400, { error: "計画の依頼には続けて頼めません（子の仕事に続けて頼むか、新しい依頼として送ってください）" });
+                  if (typeof body.text !== "string" || body.text.trim() === "") return json(res, 400, { error: "text を送ってください" });
+                  // 追加で依頼するときの対象（入力欄の対象のタグ。送っていなければ、前の対象のまま）
+                  const aimed = parseTaskTargets(body.targets, targetsProject(project, ws));
+                  const attachments = agents.attachments.resolve(body.attachments, { allowBinary: true });
+                  const def = await agents.definition(task.agent.id);
+                  // 案の中身が変わるので、前の反映は元に戻せなくなる（控えを消す）
+                  agents.adoptUndo.forget(body.id);
+                  void m.followUp(body.id, body.text, def ?? undefined, aimed, attachments).catch((e: unknown) => note(`AI の仕事: ${e instanceof Error ? e.message : String(e)}`));
+                  break;
+                }
+                case "adopt": {
+                  await agents.ready();
+                  const paths = Array.isArray(body.paths) ? body.paths.filter((p): p is string => typeof p === "string") : undefined;
+                  // 差分のまとまりを選んだとき（picks）は、画面が差分を読んだときの案の更新（stamp）と今の案が同じときだけ反映する
+                  const picks = adoptPicks(body.picks);
+                  if (typeof body.stamp === "string" && body.stamp !== task.updated) throw new StudioError(409, "案が更新されました。差分を読み直してから反映してください");
+                  // 素材を別の名前や別の置き場にして反映していたら、案の台本の指定もそれに合わせて取り込む（./agent-assets.ts）
+                  const rewrite = adoptedRewriteOf(agents, ws, data, body.id);
+                  // 反映の直前の中身を控える（undo は控えの id。お知らせの「元に戻す」が、POST /agents/adopt/undo に送る。./agent-adopt.ts）
+                  const done = adoptWithUndo(agents, body.id, { record: true }, () => m.adopt(body.id as string, paths, picks, rewrite));
+                  return json(res, 200, { task: done.result, undo: done.undo });
+                }
+                case "applied": {
+                  // 相談の案をシナリオに入れたしるし（how が insert か replace）。元に戻したときは how を送らず（null）に外す
+                  if (task.stage !== "consult" || !task.consult?.result?.lim) return json(res, 400, { error: "案を入れたしるしは、案のある相談の記録にだけ付けられます" });
+                  if (body.how === undefined || body.how === null) delete task.consult.applied;
+                  else if (body.how === "insert" || body.how === "replace") task.consult.applied = body.how;
+                  else return json(res, 400, { error: "how（insert か replace）を送ってください" });
+                  m.touch(task);
+                  break;
+                }
+                case "discard":
+                  // 作業コピーが無くなるので、反映は元に戻せなくなる（控えを消す）
+                  agents.adoptUndo.forget(body.id);
+                  return json(res, 200, { task: await m.discard(body.id) });
+                case "remove":
+                  agents.adoptUndo.forget(body.id);
+                  await m.remove(body.id);
+                  return json(res, 200, { ok: true });
+                case "recheck":
+                  agents.adoptUndo.forget(body.id);
+                  return json(res, 200, { task: await m.recheck(body.id) });
+                default:
+                  return json(res, 400, { error: "action を送ってください" });
+              }
+              return json(res, 200, { task: m.get(body.id) });
+            }
+            case "GET /agents/draft": {
+              // 案の台本（ゲームのオリジンからも読む。作業コピーの scenario の .lim だけ）
+              const id = url.searchParams.get("id");
+              const f = url.searchParams.get("file");
+              if (!id || !f) return json(res, 400, { error: "id と file を送ってください" });
+              const text = agents.draftScenario(id, f);
+              if (text === null) return json(res, 404, { error: `${f}.lim がありません` });
+              res.setHeader("Cache-Control", "no-store");
+              return send(res, 200, text, "text/plain; charset=utf-8");
+            }
+            case "GET /agents/draft-image": {
+              const image = await openDraftPlayImage(assetContext(agents, ws, data, url.searchParams.get("id")), url.searchParams.get("path") ?? "");
+              res.setHeader("Cache-Control", "no-store");
+              if ("location" in image) {
+                res.writeHead(307, { Location: image.location });
+                return res.end();
+              }
+              if (res.destroyed) {
+                await image.handle.close();
+                return;
+              }
+              res.setHeader("Content-Type", image.type);
+              res.setHeader("Content-Security-Policy", "sandbox");
+              res.setHeader("X-Content-Type-Options", "nosniff");
+              const stream = image.handle.createReadStream();
+              res.on("close", () => stream.destroy());
+              stream.on("error", err => res.destroy(err));
+              return stream.pipe(res);
+            }
+            case "GET /agents/map":
+              // 案の作業コピーの地図と、依頼したときの地図の違い（フローチャートの、案が足したシーンのカード。読み取りだけ。開く場所は、記録が持つ）
+              return jsonGzip(req, res, JSON.stringify(draftMap(agents, ws, url.searchParams.get("id"))));
+            case "POST /agents/play": {
+              // 案の作業コピーの「ここからテストプレイ」（選んだ行か数行前の区切りから始めるセーブを組み立て、PlayFromStore に預ける）
+              const body = await readJson<{ id?: unknown; file?: unknown; line?: unknown }>(req);
+              return json(res, 200, await prepareAgentPlay(agents, ws, playFrom, body, closeSignal(res), drafts));
+            }
+            case "GET /agents/options": {
+              const id = url.searchParams.get("id");
+              if (!id || !agents.enabled) return json(res, 200, { options: [], login: "unknown" });
+              // 項目と、ログインの見立て（ok、required、unknown。画面の「ログインが必要です」の札）
+              return json(res, 200, await agents.probe(id, url.searchParams.get("refresh") === "1"));
+            }
+            case "GET /agents/preface": {
+              // AI に渡る前置きの全文（相談か依頼。設定の画面の「全文を見る」）
+              const kind = url.searchParams.get("kind");
+              if (kind !== "consult" && kind !== "task") return json(res, 400, { error: "kind（consult か task）を送ってください" });
+              if (!agents.enabled) throw new StudioError(403, "この作品では AI に任せる機能を使えません（制限付きで開いています）");
+              return json(res, 200, { text: agents.preface(kind) });
+            }
+            case "GET /agents/diff": {
+              const id = url.searchParams.get("id");
+              const p = url.searchParams.get("path");
+              if (!id || !p) return json(res, 400, { error: "id と path を送ってください" });
+              // 素材を別の名前や別の置き場で反映していたら、取り込みと同じ書き換えを案の側に当てて見せる（差分のまとまりの番号が、取り込みの数え方と合う）
+              return json(res, 200, rewrittenPair(agents.pair(id, p), p, adoptedRewriteOf(agents, ws, data, id)));
+            }
+            case "GET /agents/routines": {
+              // 定期実行の結果（履歴、無視した指摘、動いているもの）。AI の口（api/agents）の中なので、ゲームのオリジンとつないだスマホは今までどおり断る
+              if (!agents.enabled) throw new StudioError(403, "この作品では AI に任せる機能を使えません（制限付きで開いています）");
+              return json(res, 200, agents.routines().state());
+            }
+            case "POST /agents/routines/run": {
+              // 保存した定期実行を動かす（待たずに返す。時計は制作画面が持ち、ここは二重実行を断る）
+              if (!agents.enabled) throw new StudioError(403, "この作品では AI に任せる機能を使えません（制限付きで開いています）");
+              const body = await readJson<{ id?: unknown; trigger?: unknown }>(req);
+              const trigger = RUN_TRIGGERS.find((t) => t === body.trigger);
+              if (typeof body.id !== "string" || !trigger) return json(res, 400, { error: "id と trigger（manual、schedule、save、open）を送ってください" });
+              return json(res, 200, agents.routines().start(body.id, trigger));
+            }
+            case "POST /agents/routines/ignore": {
+              if (!agents.enabled) throw new StudioError(403, "この作品では AI に任せる機能を使えません（制限付きで開いています）");
+              const body = await readJson<{ finding?: unknown; ignore?: unknown }>(req);
+              if (typeof body.finding !== "string") return json(res, 400, { error: "finding を送ってください" });
+              const routines = agents.routines();
+              routines.ignore(body.finding, body.ignore !== false);
+              return json(res, 200, routines.state());
+            }
+            case "GET /agents/assets": {
+              // 案の素材の変更（作業コピーで増えた、変わった素材）。AI の口（api/agents）の中なので、ゲームのオリジンとつないだスマホは今までどおり断る
+              const id = url.searchParams.get("id");
+              const c = assetContext(agents, ws, data, id);
+              const cache = !c.busy && ws.assetListCacheEnabled ? drafts.read(c.workcopy, agents.manager().get(id!)!.updated) : undefined;
+              return json(res, 200, url.searchParams.get("count") === "1" ? { count: assetChangeCount(c, cache) } : listAssetChanges(c, true, cache));
+            }
+            case "GET /agents/assets/file": {
+              // 案の素材の見本（画像と音だけ。作業コピーの素材のフォルダの中の通常のファイルだけ）。文書として開かれても動かないよう、sandbox を付ける
+              const f = assetChangeFile(assetContext(agents, ws, data, url.searchParams.get("id")), url.searchParams.get("path") ?? "");
+              res.statusCode = 200;
+              res.setHeader("Content-Type", f.type);
+              res.setHeader("Content-Security-Policy", "sandbox");
+              res.setHeader("X-Content-Type-Options", "nosniff");
+              res.setHeader("Cache-Control", "private, max-age=600");
+              return res.end(readFileSync(f.file));
+            }
+            case "POST /agents/assets/adopt": {
+              // 選んだ素材を作者の素材へ反映する。scenario が true なら、そのあとに案の台本なども反映する（別の名前にした素材の指定は書き換えて）
+              const body = parseAssetAdopt(await readJson<unknown>(req));
+              const c = assetContext(agents, ws, data, body.id);
+              await agents.ready();
+              const m = agents.manager();
+              // 反映した素材と、台本も反映したなら、その直前の中身を控える（undo は控えの id）
+              const done = adoptWithUndo(agents, body.id, { record: body.scenario === true, assets: (r) => adoptedAssets(c.root, c.assets, r) }, () =>
+                adoptAssetChanges(c, body, (rewrite) => m.adopt(body.id, undefined, undefined, rewrite).adopted ?? { written: [], conflicts: [], merged: [] }),
+              );
+              return json(res, 200, { ...done.result, undo: done.undo });
+            }
+            case "POST /agents/adopt/undo": {
+              // 直前の反映を元に戻す（反映の直前の中身は、開発サーバーが .liminalia/adopt-undo に控えている。要求からは、依頼の id と控えの id だけを受け取る）
+              const body = await readJson<{ id?: unknown; undo?: unknown }>(req);
+              await agents.ready();
+              return json(res, 200, undoAdopt(agents, ws, data, body.id, body.undo));
+            }
+            case "POST /agents/assets/restore": {
+              // 上書きした素材を元に戻す（ごみ箱の元の素材を戻し、新しい素材はごみ箱へ）
+              const body = await readJson<{ id?: unknown; path?: unknown }>(req);
+              const c = assetContext(agents, ws, data, body.id);
+              if (typeof body.path !== "string") return json(res, 400, { error: "path を送ってください" });
+              return json(res, 200, restoreOverwritten(c, body.path));
+            }
+            case "POST /agents/reveal": {
+              // 案の作業コピーのフォルダを、OS のファイルの画面で開く（反映の対象にしないコードのファイルを、作者が自分で確かめて入れるため）。
+              // 開く場所は記録が持つ（要求からは、仕事の id だけを受け取る）
+              const body = await readJson<{ id?: unknown }>(req);
+              if (typeof body.id !== "string") return json(res, 400, { error: "id を送ってください" });
+              const task = agents.manager().get(body.id);
+              if (!task) return json(res, 404, { error: "その仕事はありません" });
+              if (!task.workcopy || !existsSync(task.workcopy.path)) return json(res, 404, { error: "作業コピーがありません" });
+              revealFolder(task.workcopy.path);
+              return json(res, 200, { ok: true });
+            }
+            case "POST /agents/plan":
+              // 大きな依頼を、親のエージェントが子の仕事の一覧に分ける（読み取りだけ。作者が確認するまで、子は一つも始まらない）
+              return json(res, 200, { task: await planFailure(async () => startPlan(agents, ws, parsePlanRequest(await readJson<unknown>(req)))) });
+            case "POST /agents/plan/update": {
+              // 計画を直す（確認のあいだは何でも。始めたあとは、まだ動かし始めていない仕事と、同時に動かす数だけ）
+              const body = await readJson<{ id?: unknown; jobs?: unknown; parallel?: unknown }>(req);
+              const { m, task } = planTask(agents, body.id);
+              return json(res, 200, { task: planFailure(() => m.planEdit(task.id, { jobs: body.jobs, parallel: body.parallel })) });
+            }
+            case "POST /agents/plan/start": {
+              // 計画を始める（確認のあと。止まった計画の続きも）。担当の重なりと台本にないシーンは、ここで断る
+              const { m, task } = planTask(agents, (await readJson<{ id?: unknown }>(req)).id);
+              const defs = await planAgents(agents, task);
+              return json(res, 200, { task: planFailure(() => m.planStart(task.id, defs)) });
+            }
+            case "POST /agents/plan/stop": {
+              // 全体を止める（動いている子を止め、待っている仕事は始めない）
+              const { m, task } = planTask(agents, (await readJson<{ id?: unknown }>(req)).id);
+              return json(res, 200, { task: await planFailure(() => m.planStop(task.id)) });
+            }
+            case "POST /agents/local": {
+              return json(res, 200, { agent: agents.addLocal(await readJson<unknown>(req)) });
+            }
+            case "POST /agents/local/remove": {
+              const body = await readJson<{ id?: unknown }>(req);
+              if (typeof body.id !== "string" || body.id === "") return json(res, 400, { error: "id を送ってください" });
+              return json(res, 200, { removed: agents.removeLocal(body.id) });
+            }
+            case "GET /agents/reference-info": {
+              // 設定の「資料と指示」の表（種類と大きさ）。パスは資料の一覧のもの（整えてから）
+              const paths = (url.searchParams.get("paths") ?? "").split("\n").flatMap((p) => cleanReference(p) ?? []);
+              return json(res, 200, { info: agents.referenceInfo(paths.slice(0, AI_REFERENCES_MAX)) });
+            }
+            // つないだスマホの口（許可表は ../phone-agents.ts。中継を通った要求は、AI の口のうち、ここだけ通る）
+            case "GET /agents/phone/tasks":
+              return json(res, 200, phoneTasks(agents));
+            case "GET /agents/phone/diff":
+              return json(res, 200, phoneDiff(agents, url.searchParams.get("id"), url.searchParams.get("path")));
+            case "POST /agents/phone/answer":
+              return json(res, 200, { task: phoneAnswer(agents, await readJson<{ id?: unknown; approval?: unknown; option?: unknown }>(req)) });
+            case "POST /agents/phone/cancel":
+              return json(res, 200, { task: await phoneCancel(agents, await readJson<{ id?: unknown }>(req)) });
+            case "POST /agents/phone/adopt":
+              return json(res, 200, { task: await phoneAdopt(agents, await readJson<{ id?: unknown }>(req), (id) => adoptedRewriteOf(agents, ws, data, id)) });
+            case "POST /agents/phone/discard":
+              return json(res, 200, { task: await phoneDiscard(agents, await readJson<{ id?: unknown }>(req)) });
             case "GET /reviews":
               return json(res, 200, listReviews(project));
             case "POST /reviews": {
@@ -851,9 +1264,32 @@ export function studioServer(project: Project, _webRoot: string): Plugin {
               const body = await readJson<{ files?: unknown }>(req);
               return json(res, 200, importFeedback(project, body.files));
             }
+            case "POST /reviews/replay": {
+              if (profiling) return json(res, 409, { error: "ほかのテストが終わるまで待ってください" });
+              const id = (await readJson<{ id?: unknown }>(req)).id;
+              const recording = feedbackRecording(project, typeof id === "string" ? id : null);
+              profiling = true;
+              try {
+                return json(res, 200, await replayInStudio(browserProvider(), serverBase(req), recording, closeSignal(res)));
+              } finally {
+                profiling = false;
+              }
+            }
+            case "GET /reviews/recording":
+              return json(res, 200, feedbackRecording(project, url.searchParams.get("id")));
             case "GET /reviews/shot": {
               const shot = feedbackShot(project, url.searchParams.get("path"));
               return send(res, 200, shot.data, shot.type);
+            }
+            case "POST /reviews/shot": {
+              // プレビューで付けたコメントに、その画面を撮って付ける（画像は開発サーバーが撮る。画面からは受けない）
+              const body = await readJson<{ id?: unknown; comment?: unknown; show?: unknown; cast?: unknown }>(req);
+              const show = body.show as Partial<ShotRequest["show"]> | undefined;
+              const validShow = (show?.type === "liminalia:stage-show" && !!show.save && typeof show.save === "object") || (show?.type === "liminalia:stage-still" && !!show.stage && typeof show.stage === "object");
+              if (typeof body.id !== "string" || typeof body.comment !== "string" || !validShow) return json(res, 400, { error: "id、comment、show（stage-show か stage-still）を送ってください" });
+              const mark = readReviews(project).find((t) => t.id === body.id)?.stage;
+              const png = await captureShot(project, browserProvider(), serverBase(req), { show: show as ShotRequest["show"], ...(body.cast && typeof body.cast === "object" ? { cast: body.cast as NonNullable<ShotRequest["cast"]> } : {}), ...(mark ? { mark } : {}) });
+              return json(res, 200, attachReviewShot(project, body.id, body.comment, png));
             }
             case "GET /cast/usage":
               return json(res, 200, castUsage(ws));
@@ -881,6 +1317,7 @@ export function studioServer(project: Project, _webRoot: string): Plugin {
               return json(res, 200, as(() => renameCast(ws, { kind: body.kind as "cast" | "speaker", from: body.from as string, to: body.to as string, ...(body.speakerToo === true ? { speakerToo: true } : {}) })));
             }
             case "POST /reload": {
+              drafts.close();
               let fresh: Project;
               try {
                 fresh = loadProject(project.root);
@@ -896,6 +1333,7 @@ export function studioServer(project: Project, _webRoot: string): Plugin {
               const next = await remember(
                 StudioWorkspace.open(project).then((ws) => {
                   ws.announce = (e) => announce(e);
+                  ws.enableAssetListCache();
                   return ws;
                 }),
               );
@@ -940,8 +1378,7 @@ function watchLater(server: ViteDevServer, paths: readonly string[], created: (p
 const LATER_POLL_MS = 1000;
 
 /** シナリオのフォルダと cast.json、素材のフォルダを見張り、外の変更を画面に知らせる。 */
-function watch(server: ViteDevServer, project: Project, open: () => Promise<StudioWorkspace>, data: DataStore): void {
-  const send = (e: StudioEvent) => server.ws.send({ type: "custom", event: STUDIO_EVENT, data: e });
+function watch(server: ViteDevServer, project: Project, open: () => Promise<StudioWorkspace>, data: DataStore, send: (e: StudioEvent) => void): void {
   server.watcher.add([project.paths.scenario, project.paths.cast]);
   // データのフォルダができたら、中にできたデータを知らせる
   watchLater(server, [project.paths.data], (dir) => {
@@ -950,7 +1387,13 @@ function watch(server: ViteDevServer, project: Project, open: () => Promise<Stud
       if (e) send(e);
     }
   });
-  void open().then((ws) => watchLater(server, ws.assetFolders().map((f) => join(project.paths.assets, f)), () => send({ type: "assets-changed" })));
+  void open().then((ws) => {
+    ws.enableAssetListCache();
+    watchLater(server, [project.paths.assets, ...ws.assetFolders().map((f) => join(project.paths.assets, f))], () => {
+      ws.forgetAssets();
+      send({ type: "assets-changed" });
+    });
+  });
   // 検査が読んだ作品の画面のファイル（作品の CSS と @import の先、url() の指すもの、画面のテンプレートと画面の JS）。読んだら見張りに足し、
   // 変わったら検査とゲームの画面のタブを取り直させる。続けて変わればまとめて一度。
   // 無いファイルもそのまま足す（watchLater で待つと、標準に戻して ⌘Z で戻したファイルを足し直す所で、見本が自分のテンプレートを出さなくなった）
@@ -966,6 +1409,7 @@ function watch(server: ViteDevServer, project: Project, open: () => Promise<Stud
   const inScope = (path: string) => path === project.paths.cast || (path.startsWith(project.paths.scenario) && path.endsWith(".lim"));
   /** 素材が続けて増えたとき（フォルダごと写したときなど）は、まとめて一度だけ知らせる。 */
   let assetsTimer: ReturnType<typeof setTimeout> | null = null;
+  let changedAssets: Set<string> | null = new Set();
   const configFile = join(project.root, "liminalia.json");
   server.watcher.add(configFile);
   // 検査が読むほかの設定（訳のファイル、ボイスの番号の固定）。変わったら検査を取り直させる。ボイスの番号の固定が変われば、
@@ -983,7 +1427,7 @@ function watch(server: ViteDevServer, project: Project, open: () => Promise<Stud
   server.watcher.on("all", (event, path) => {
     if (["add", "change", "unlink"].includes(event) && path.startsWith(`${reviews}${sep}`) && path.endsWith(".json")) {
       if (reviewsTimer) clearTimeout(reviewsTimer);
-      reviewsTimer = setTimeout(() => server.ws.send({ type: "custom", event: STUDIO_EVENT, data: { type: "reviews-changed" } satisfies StudioEvent }), 200);
+      reviewsTimer = setTimeout(() => send({ type: "reviews-changed" }), 200);
       return;
     }
     if (["add", "change", "unlink"].includes(event) && path === sharedState) {
@@ -993,7 +1437,7 @@ function watch(server: ViteDevServer, project: Project, open: () => Promise<Stud
     if (event === "change" && path === configFile) {
       void open().then((ws) => {
         // 変数の初期値などが変われば現在地も作り直させる。ほかの項目（check.severity、languages、extra など）は検査だけを取り直させる
-        server.ws.send({ type: "custom", event: STUDIO_EVENT, data: (ws.variablesChanged() ? { type: "variables-changed" } : { type: "config-changed" }) satisfies StudioEvent });
+        send(ws.variablesChanged() ? { type: "variables-changed" } : { type: "config-changed" });
       });
       return;
     }
@@ -1001,19 +1445,32 @@ function watch(server: ViteDevServer, project: Project, open: () => Promise<Stud
     if (["add", "change", "unlink"].includes(event) && !inScope(path)) void open().then((ws) => ws.screenFileChanged(path) && screensChanged());
     if (["add", "change", "unlink"].includes(event) && checkInput(path)) {
       if (path === project.paths.voiceLock) voiceLockChanged();
-      else server.ws.send({ type: "custom", event: STUDIO_EVENT, data: { type: "config-changed" } satisfies StudioEvent });
+      else send({ type: "config-changed" });
       return;
     }
     if (["add", "change", "unlink"].includes(event) && path.startsWith(project.paths.data)) {
       const e = data.changed(path);
-      if (e) server.ws.send({ type: "custom", event: STUDIO_EVENT, data: e });
+      if (e) {
+        void open().then((ws) => ws.forgetData());
+        send(e);
+      }
       return;
     }
-    if ((event === "add" || event === "unlink") && path.startsWith(project.paths.assets) && !inScope(path)) {
+    if ((event === "add" || event === "unlink" || event === "change" || event === "addDir" || event === "unlinkDir") && (path === project.paths.assets || path.startsWith(project.paths.assets + sep)) && !inScope(path)) {
       void open().then((ws) => {
-        if (!ws.assetsChanged(path)) return;
+        if (event === "addDir" || event === "unlinkDir") {
+          ws.forgetAssets();
+          changedAssets = null;
+        } else {
+          if (!ws.assetsChanged(path)) return;
+          changedAssets?.add(relative(project.paths.assets, path).split(sep).join("/"));
+          if (changedAssets && changedAssets.size > 256) changedAssets = null;
+        }
         if (assetsTimer) clearTimeout(assetsTimer);
-        assetsTimer = setTimeout(() => server.ws.send({ type: "custom", event: STUDIO_EVENT, data: { type: "assets-changed" } satisfies StudioEvent }), 300);
+        assetsTimer = setTimeout(() => {
+          send({ type: "assets-changed", ...(changedAssets ? { paths: [...changedAssets] } : {}) });
+          changedAssets = new Set();
+        }, 300);
       });
       return;
     }
@@ -1021,7 +1478,7 @@ function watch(server: ViteDevServer, project: Project, open: () => Promise<Stud
     void open()
       .then((ws) => {
         const e = ws.changed(path);
-        if (e) server.ws.send({ type: "custom", event: STUDIO_EVENT, data: e });
+        if (e) send(e);
       })
       .catch((e: Error) => server.config.logger.error(`Studio: ${path} の変更を読み込めません: ${e.message}`));
   });
@@ -1080,6 +1537,9 @@ function lineRange(params: URLSearchParams): { from: number; to: number } | null
 
 /** この開発サーバーの URL（画面なしのブラウザで、プレイヤーを開く。画面が開いたのと同じ名前と番号）。 */
 function serverBase(req: IncomingMessage): string {
+  // 制作画面とゲームの番号を分けた開発サーバー（packages/cli の origin-split.ts）は、ゲームのページの置き場を見出しで渡す
+  const game = req.headers[GAME_BASE_HEADER];
+  if (typeof game === "string" && /^http:\/\/[^/]+$/.test(game)) return game;
   return `http://${req.headers.host ?? "localhost"}`;
 }
 

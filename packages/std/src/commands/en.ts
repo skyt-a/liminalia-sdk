@@ -462,6 +462,26 @@ export const STD_COMMANDS_EN: Readonly<Record<string, CommandEnglish>> = {
     keywords: ["stop rain", "stop snow", "stop particles"],
   },
   // ---- 画面効果（effect.ts） ----
+  lighting: {
+    summary: "Darken the area outside placed lights",
+    params: { darkness: "Darkness outside the light (0–100)" },
+  },
+  light: {
+    summary: "Place a light source on the screen",
+    params: { name: "Name. Replaces a light with the same name", x: "X position (px)", y: "Y position (px)", radius: "Radius of the light (px)", color: "Optional tint", opacity: "Light intensity (0–100)" },
+  },
+  shadow: {
+    summary: "Place a soft ground shadow",
+    params: { name: "Name of the shadow", x: "X position (px)", y: "Y position (px)", width: "Width (px)", height: "Height (px)", opacity: "Shadow opacity (0–100)" },
+  },
+  reflection: {
+    summary: "Reflect sprites within a rectangle",
+    params: { name: "Name of the reflection", x: "Left edge (px)", y: "Top edge (px)", width: "Width (px)", height: "Height (px)", axis: "Horizontal surface or vertical mirror", opacity: "Reflection opacity (0–100)" },
+  },
+  "lighting-off": {
+    summary: "Remove lights, shadows, or reflections",
+    params: { name: "Name to remove. Omit to clear everything" },
+  },
   effect: {
     summary: "Apply a screen effect (wave, glitch, chromatic aberration, noise, vignette, scanlines, radial-blur, zoom-blur, mosaic, ripple, or shader for the project's own shader). Remove it with @effect-off",
     params: {

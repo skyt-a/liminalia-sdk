@@ -6,9 +6,12 @@ import { assetNameResolver, LFS_HEAD_BYTES, configValueProblems, VARIABLE_KEY, e
 import { UI_THEMES, type UiThemePreset, type UiThemeValues } from "@liminalia/lang";
 import { checkPluginManifest, combinePlugins, engineMismatches, PLUGIN_API_VERSION, type CommandPlugin } from "@liminalia/plugin-host";
 import { listPackSources, listScenarioFiles, packScenarioPlace, readScenarioFile } from "./scenario-files.ts";
-import { within } from "./contained-path.ts";
+import { containedPath, within } from "./contained-path.ts";
 import { RESTRICTED_PLUGIN_MESSAGE, restrictedFromEnv } from "./trust.ts";
 import { stdWebFeaturesOf } from "./std-features.ts";
+import { enabledFeaturesFromPlugins, isStdCommandEnabled } from "./optional-features.ts";
+
+export { enabledFeaturesFromPlugins, isStdCommandEnabled, OPTIONAL_CLI_COMMANDS, OPTIONAL_STD_COMMANDS, OPTIONAL_STUDIO_VIEWS } from "./optional-features.ts";
 
 export { ASSET_TEXT_SOURCES, assetAlwaysUsed, assetNameKey, assetTextFiles, assetTextFilesIn, assetTextUses, assetTextWhere, readAssetTextFiles, type AssetTextPlaces, type AssetTextSource, type AssetTextUse } from "./asset-uses.ts";
 export { exportFileNames, fileNameProblems, hostPlatform, MAX_FILE_NAME, suggestFileName, type FilePlatform, type NamedFile, type NameProblem, type NameTarget } from "./file-names.ts";
@@ -69,6 +72,11 @@ export interface ProjectConfig {
   languages?: string[];
   plugins?: string[];
   /**
+   * 機能の構成。"minimal" は基本機能だけを有効にし、専門の画面やジャンル別コマンドは公式プラグインで追加する。
+   * 省略時（既存作品との互換）は "full"。
+   */
+  featureProfile?: "minimal" | "full";
+  /**
    * 変数の初期値（"game.名前" か "system.名前" → 値）。game の変数は「はじめから」のたびにこの値で始まり、
    * system の変数はまだ値が無いときにこの値になる（ロードしたセーブに無い game の変数も、この値で補う）。
    */
@@ -99,9 +107,15 @@ export interface ProjectConfig {
    * carryFrom は引き継げる作品（体験版など）の id → デスクトップ版の題名。はじめて起動したときにその作品のセーブを見つけたら、
    * 引き継ぐかを尋ねる（設定画面の「セーブを読み込む」でも、その作品の書き出したものを読める）。
    */
-  saves?: { location?: "user" | "portable"; protect?: boolean; carryFrom?: Record<string, string> };
+  saves?: {
+    location?: "user" | "portable";
+    protect?: boolean;
+    carryFrom?: Record<string, string>;
+    /** 旧版から新版へゲーム変数を移す。from が空なら版の無いセーブ。 */
+    migrations?: { from: string; to: string; rename?: Record<string, string>; defaults?: Record<string, unknown> }[];
+  };
   /**
-   * ロードの直後に呼び出す位置（`ファイル#ラベル`）。セーブに入らない temp の計算し直しなどに使い、@return でロードしたページへ戻る。
+   * 廃止済み。旧作品の移行診断に使う。
    */
   afterLoad?: string;
   /** 持ち物（名前 → 表示名・絵・説明）。@item-add で足し、式の item("名前") で数を読む。 */
@@ -111,7 +125,7 @@ export interface ProjectConfig {
    * "comments" なら前のとおり、すぐ上のすべての // の行）。
    */
   voiceScript?: { notes?: "marked" | "comments" };
-  /** @script（TypeScript を直接書く逃げ道）を使ってよいか。省略は使えない（検査でエラー）。 */
+  /** 廃止済み。旧作品の設定を読むために残す。 */
   allowScript?: boolean;
   /**
    * 文字数と表記ゆれの集計（lim stats と Studio のチェックの画面）。variants は表記ゆれの辞書（@liminalia/lang の VariantDictionary。
@@ -361,7 +375,17 @@ export interface ProjectConfig {
      * offline は一度開いたあとオフラインでも遊べるように、Service Worker でエンジン・台本・データを控え、素材は使ったときに控える（既定 true。
      * "all" なら素材も入れたときに全部控える。false なら Service Worker を入れない。暗号化と同じ lm-sw.js）。
      */
-    browser?: { zip?: boolean; compress?: AssetCompression; encrypt?: boolean; offline?: boolean | "all" };
+    browser?: {
+      zip?: boolean;
+      compress?: AssetCompression;
+      encrypt?: boolean;
+      offline?: boolean | "all";
+      /**
+       * ブラウザ版 Studio のゲーム書き出しから外す、作品フォルダ外の Studio 専用プラグイン。
+       * plugins に書いた指定と同じ文字列を並べる。ゲームで使う ./commands や ./web があるプラグインは指定しない。
+       */
+      studioOnlyPlugins?: string[];
+    };
     /**
      * デスクトップ版（Mac・Windows・Linux）。compress は素材を縮める（形は build.mobile と同じ）。
      * fuses は Electron の Fuses（既定では RunAsNode、EnableNodeOptionsEnvironmentVariable、EnableNodeCliInspectArguments を切り、
@@ -609,28 +633,47 @@ export function loadProject(dir: string, o: { skipBrokenPlugins?: boolean; restr
   }
   if (config.saves?.location !== undefined && config.saves.location !== "user" && config.saves.location !== "portable") delete config.saves.location;
   const p = config.paths ?? {};
-  const at = (v: string | undefined, d: string) => resolve(root, v ?? d);
-  const pluginErrors: PluginLoadError[] = [];
+  const workcopy = process.env.LIMINALIA_AGENT_WORKCOPY;
   const restricted = o.restricted ?? restrictedFromEnv();
+  const at = (key: keyof NonNullable<ProjectConfig["paths"]>, d: string) => {
+    const v = p[key];
+    let path = resolve(root, v ?? d);
+    // 制限付きでは、作品のフォルダの外（絶対パス、..、外へのリンク）を指す paths.* を使わず既定の場所に戻す（受け取った作品が
+    // 開発サーバーの配る口から作品の外のファイルを読ませない。2026-11-27 の点検の N-H5）。制限なしでは、作品の外の共有の素材や書き出し先を指してよい
+    if (restricted && v !== undefined && !containedPath(root, path)) {
+      path = resolve(root, d);
+      problems.push({ severity: "warning", code: "bad-config", message: `${CONFIG_FILE} の paths.${key} ${JSON.stringify(v)} は作品のフォルダの外を指すので、制限付きでは既定の場所 ${d} を使います`, file: CONFIG_FILE, line: lines.get(`/paths/${key}`) ?? lines.get("/paths") ?? 1 });
+      if (!warnedOutsidePaths.has(`${root}\0${key}`)) console.warn(`[設定] paths.${key} ${JSON.stringify(v)} は作品のフォルダの外を指すので、制限付きでは既定の場所 ${d} を使います`);
+      warnedOutsidePaths.add(`${root}\0${key}`);
+    }
+    if (workcopy && within(workcopy, root) && !containedPath(workcopy, path)) throw new Error(`作業コピーの外は読み書きできません: ${v ?? d}`);
+    return path;
+  };
+  const pluginErrors: PluginLoadError[] = [];
   if (restricted) {
     for (const spec of config.plugins ?? []) pluginErrors.push({ spec, message: RESTRICTED_PLUGIN_MESSAGE, restricted: true });
     if ((config.plugins ?? []).length > 0 && !warnedRestricted.has(root)) console.warn(`[プラグイン] ${RESTRICTED_PLUGIN_MESSAGE}（${(config.plugins ?? []).join("、")}）。--restricted か LIMINALIA_RESTRICTED=1 を外すと読みます`);
     warnedRestricted.add(root);
   }
-  const plugins = restricted ? [] : pluginDirs(root, config.plugins ?? [], pluginErrors, o.skipBrokenPlugins === true);
+  // AI の案を自動で調べる子プロセスでは、Studio が作品を開いたときに解決したコードを使う。
+  // 案の package.json やプラグインの変更で、確認前にホスト側で新しいコードが動くのを防ぐ。
+  const plugins = restricted ? [] : process.env.LIMINALIA_AGENT_PLUGINS === undefined
+    ? pluginDirs(root, config.plugins ?? [], pluginErrors, o.skipBrokenPlugins === true)
+    : fixedAgentPlugins(process.env.LIMINALIA_AGENT_PLUGINS);
+  const paths = {
+    scenario: at("scenario", "scenario"),
+    assets: at("assets", "assets"),
+    data: at("data", "data"),
+    cast: at("cast", "cast.json"),
+    lang: at("lang", "lang"),
+    voiceLock: at("voiceLock", "voice-lock.json"),
+    out: at("out", "dist"),
+  };
   return {
     root,
     config,
     ...(problems.length > 0 ? { problems } : {}),
-    paths: {
-      scenario: at(p.scenario, "scenario"),
-      assets: at(p.assets, "assets"),
-      data: at(p.data, "data"),
-      cast: at(p.cast, "cast.json"),
-      lang: at(p.lang, "lang"),
-      voiceLock: at(p.voiceLock, "voice-lock.json"),
-      out: at(p.out, "dist"),
-    },
+    paths,
     screen: config.screen ?? { width: 1280, height: 720 },
     plugins: [STD_PLUGIN, ...plugins],
     ...(o.skipBrokenPlugins ? { pluginErrors } : {}),
@@ -638,8 +681,17 @@ export function loadProject(dir: string, o: { skipBrokenPlugins?: boolean; restr
   };
 }
 
+function fixedAgentPlugins(json: string): string[] {
+  const dirs: unknown = JSON.parse(json);
+  if (!Array.isArray(dirs) || !dirs.every((dir) => typeof dir === "string" && isAbsolute(dir))) throw new Error("プラグインの一覧が正しくありません");
+  return dirs;
+}
+
 /** 制限付きで読んだと知らせた作品（一度だけ知らせる）。 */
 const warnedRestricted = new Set<string>();
+
+/** 制限付きで、作品の外を指す paths.* を既定の場所に戻したと知らせたもの（作品のフォルダ → 項目。一度だけ知らせる）。 */
+const warnedOutsidePaths = new Set<string>();
 
 /** 見つからないと知らせた、作品の外のプラグイン（作品のフォルダ → 指定）。 */
 const missingOutside = new Set<string>();
@@ -769,6 +821,8 @@ export function pluginErrorReason(e: unknown, dir: string, entry: string | null)
  */
 export async function loadCommandPlugins(project: Project, o: { skipBroken?: boolean } = {}): Promise<CommandPlugin[]> {
   const out: CommandPlugin[] = [];
+  const profile = project.config.featureProfile;
+  const enabled = profile === "minimal" ? new Set(enabledFeaturesFromPlugins(project.plugins)) : null;
   for (const dir of project.plugins) {
     let entry: string | null = null;
     try {
@@ -776,7 +830,23 @@ export async function loadCommandPlugins(project: Project, o: { skipBroken?: boo
       if (!entry) continue;
       const mod = await importCommands(entry);
       if (!mod.default) throw new Error(`${entry} が CommandPlugin を default export していません`);
-      out.push(mod.default);
+      let plugin = mod.default;
+      if (enabled && resolve(dir) === resolve(STD_PLUGIN)) {
+        plugin = {
+          ...plugin,
+          commands: plugin.commands.filter((cmd) => isStdCommandEnabled(cmd.name, profile, enabled)),
+          ...(plugin.data
+            ? {
+                data: plugin.data.filter((decl) => {
+                  if (decl.file === "investigation.json") return enabled.has("std:investigate") || enabled.has("std:map-choice");
+                  if (decl.file === "codex.json") return enabled.has("std:codex");
+                  return true;
+                }),
+              }
+            : {}),
+        };
+      }
+      out.push(plugin);
     } catch (e) {
       const error = { spec: pluginSpec(project, dir), message: pluginErrorReason(e, dir, entry) };
       if (!o.skipBroken) throw new Error(pluginLoadMessage(error), { cause: e });
@@ -920,6 +990,25 @@ export function assetHeads(assetsDir: string): (folder: string, path: string) =>
 }
 
 /**
+ * SVG 素材のテキストを読む関数（@liminalia/lang の missingAssets の svgText。外部 <image> 参照の検出用）。
+ * .svg 以外のファイルや 2MB 以上のファイル、読めないファイルは null。
+ */
+export function assetSvgTexts(assetsDir: string): (folder: string, path: string) => string | null {
+  return (folder, path) => {
+    if (!/\.svg$/i.test(path)) return null;
+    const file = join(assetsDir, folder, path);
+    try {
+      const st = statSync(file);
+      if (!st.isFile() || st.size >= 2 * 1024 * 1024) return null;
+      return readFileSync(file, "utf8");
+    } catch {
+      // 保存中の削除などで読めなければ、次の検査で読み直す。
+      return null;
+    }
+  };
+}
+
+/**
  * 作品のフォルダの中のファイルを読む口（@liminalia/sdk の projectDiagnostics の projectFiles。作品の CSS ui.css の検査）。
  * パスは作品のフォルダからの / 区切り。ファイルでないもの、読めないものは無いものとする。
  */
@@ -1055,8 +1144,8 @@ export function stdWebFeatures(project: Project): string[] {
  * 遊ぶ人に見せるフローチャート（@liminalia/lang の buildFlow）。作品の命令のプラグインが教える飛び先も使う。
  * 開発サーバーは /project/flow.json で、書き出しは project/flow.json として渡す。下書き（// lim: draft）のファイルは入れない。
  */
-export async function projectFlow(project: Project, overlays: readonly string[] = []): Promise<Flow> {
-  const plugins = combinePlugins(await loadCommandPlugins(project));
+export async function projectFlow(project: Project, overlays: readonly string[] = [], commandPlugins?: readonly CommandPlugin[]): Promise<Flow> {
+  const plugins = combinePlugins(commandPlugins ?? await loadCommandPlugins(project));
   const hooks = new Map<string, TargetHook>();
   for (const c of plugins.commands) if (c.targets) hooks.set(c.name, c.targets.bind(c));
   const scripts = new Map([...projectScripts(project, overlays)].filter(([, s]) => !s.script.draft));

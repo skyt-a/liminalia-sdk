@@ -28,7 +28,10 @@ export const e2e = !!process.env.LIMINALIA_E2E_BROWSER;
 
 export interface TestProject {
   dir: string;
+  /** ゲームのページの番号の URL（プレイヤー）。 */
   url: string;
+  /** 制作画面の番号の URL（制作画面、立ち絵の位置調整、制作画面の口。制作画面とゲームはオリジンを分けている）。 */
+  studioUrl: string;
   close(): Promise<void>;
 }
 
@@ -65,13 +68,14 @@ export async function startProject(o: {
   Object.assign(cfg, o.config ?? {});
   writeFileSync(join(dir, "liminalia.json"), JSON.stringify(cfg));
   await o.before?.(dir);
-  const { server, url } = await startPlayerServer(loadProject(dir), 0, true);
+  const { server, url: studioUrl, gameUrl: url } = await startPlayerServer(loadProject(dir), 0, true);
   return {
     dir,
     url,
+    studioUrl,
     close: async () => {
       await server.close();
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
     },
   };
 }

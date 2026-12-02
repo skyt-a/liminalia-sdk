@@ -113,7 +113,7 @@ describe("ソースマップの控え（build.sourcemap: \"separate\"）の片�
     expect(keepSourceMaps(undefined, null)).toBeNull();
     expect(keepSourceMaps(10, 3)).toBe(10);
     expect(keepSourceMaps(0, 3)).toBeNull();
-    expect(() => keepSourceMaps(-1, 3)).toThrow(/build.keepSourcemaps/);
+    expect(() => keepSourceMaps(-1, 3)).toThrow(/ソースマップの保持件数/);
     expect(() => keepSourceMaps(1.5, 3)).toThrow(/0 以上の整数/);
   });
 

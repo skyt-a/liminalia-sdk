@@ -103,21 +103,64 @@ describe("選び方を広げて流す（全ルートテストと lim coverage）
     expect(each.files[0]!.complete).toBe(false);
   });
 
-  it("外れを選ぶと同じ選択肢へ戻る輪は、前と同じ状態に来たら打ち切り、選び方を試し終える", async () => {
+  it("外れから戻る回数が増える経路は打ち切っても完了扱いにしない", async () => {
     const quiz = ["# gate", "合言葉は？", "@choice", "- 月 -> #wrong", "- 星 -> #pass", "@end", "# wrong", "違う。", "@jump #gate", "# pass", "通れた。"].join("\n");
-    const r = await routeCoverage({ entry: "q", loadSource: async () => quiz, runs: 32 });
-    expect(r.complete).toBe(true);
-    expect(r.runs.length).toBeLessThan(10);
-    expect(r.runs.some((x) => x.merged)).toBe(true);
-    // 合流して止めた回は、終わり方に数えない
-    expect([...r.endings.values()].reduce((a, b) => a + b, 0)).toBe(r.runs.filter((x) => !x.merged).length);
+    const r = await routeCoverage({ entry: "q", loadSource: async () => quiz, runs: 8 });
+    expect(r.complete).toBe(false);
+    expect(r.runs.length).toBe(8);
     expect([...(r.reached.get("q") ?? [])].sort((a, b) => a - b)).toEqual([2, 8, 11]);
   });
 
-  it("どの選択肢を選んでも本文の無い同じ選択肢へ戻る輪でも、終わる", async () => {
+  it("同じ選択肢を4回目に出したときも訪問回数を保ち、別ファイルの分岐に届く", async () => {
+    const scripts: Record<string, string> = {
+      start: ["# hub", "@choice", "- もう一周 -> #hub", "- 出る -> exit", "@end"].join("\n"),
+      exit: ['@if visits("start#hub") >= 4', "4回目以降の本文。", "@else", "通常の本文。", "@end"].join("\n"),
+    };
+    const r = await routeCoverage({ entry: "start", loadSource: async (f) => scripts[f]!, runs: 8 });
+    expect(r.reached.get("exit")).toEqual(new Set([2, 4]));
+    expect(r.complete).toBe(false);
+  });
+
+  it("実行の手数を使い切ったときは、未試行の選択肢が無くても探索を完了扱いにしない", async () => {
+    const loadSource = async () => "# loop\n@jump #loop";
+    const runtime = { maxSteps: 10 };
+    const route = await routeCoverage({ entry: "start", loadSource, runtime });
+    expect(route.complete).toBe(false);
+    expect(route.runs).toHaveLength(1);
+    const perFile = await coverage({ files: ["start"], loadSource, runtime });
+    expect(perFile.files[0]?.complete).toBe(false);
+  });
+
+  it("回数を参照する選択肢のループを、繰り返しの上限で打ち切る", async () => {
+    const loop = ["# top", "@choice", '- もう一周 -> #top if=(visits("#top") > 0)', "@end"].join("\n");
+    const r = await routeCoverage({ entry: "start", loadSource: async () => loop, runs: 1 });
+    expect(r.complete).toBe(false);
+    expect(r.runs[0]?.ending).toContain("選択回数の上限");
+  });
+
+  it("描画しないループでも、実行中の中止を受け取る", async () => {
+    const abort = new AbortController();
+    const pending = routeCoverage({ entry: "start", loadSource: async () => "# loop\n@jump #loop", signal: abort.signal });
+    setTimeout(() => abort.abort(), 0);
+    const r = await pending;
+    expect(r.complete).toBe(false);
+    expect(r.runs[0]?.ending).toMatch(/^止まった/);
+  });
+
+  it("ループを 3 回通って開く分岐に到達する", async () => {
+    const src = [
+      "# gate", "@choice", `- 調べる -> #gate if=(visits("q#gate") < 4)`,
+      `- 奥へ -> #done if=(visits("q#gate") >= 4)`, "@end", "# done", "通れた。",
+    ].join("\n");
+    const r = await routeCoverage({ entry: "q", loadSource: async () => src, runs: 8 });
+    expect(r.complete).toBe(true);
+    expect(r.reached.get("q")).toEqual(new Set([7]));
+  });
+
+  it("終わらない選択ループも操作数の上限で終了する", async () => {
     const loop = ["# top", "@choice", "- 右 -> #top", "- 左 -> #top", "@end"].join("\n");
-    const r = await coverage({ files: ["l"], loadSource: async () => loop, runs: 16 });
-    expect(r.files[0]!.complete).toBe(true);
+    const r = await coverage({ files: ["l"], loadSource: async () => loop, runs: 4 });
+    expect(r.files[0]!.complete).toBe(false);
   });
 
   it("random は種ごとに選び方を広げる", async () => {

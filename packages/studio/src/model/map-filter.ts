@@ -12,7 +12,11 @@ export type SceneCast = Record<string, string[]>;
 export function sceneSpeakers(map: StoryMap, scripts: ReadonlyMap<string, Script>): SceneCast {
   const out: SceneCast = {};
   const byFile = new Map<string, MapNode[]>();
-  for (const n of map.nodes) byFile.set(n.file, [...(byFile.get(n.file) ?? []), n]);
+  for (const n of map.nodes) {
+    let list = byFile.get(n.file);
+    if (!list) byFile.set(n.file, (list = []));
+    list.push(n);
+  }
   for (const [file, nodes] of byFile) {
     const script = scripts.get(file);
     if (!script) continue;
@@ -20,13 +24,30 @@ export function sceneSpeakers(map: StoryMap, scripts: ReadonlyMap<string, Script
     const visit = (body: readonly Statement[]) => {
       for (const s of body) {
         if (s.kind === "say" && s.speaker) says.push({ line: s.line, who: s.speaker });
-        if (s.kind === "if") for (const b of s.branches) visit(b.body);
+        else if (s.kind === "if") for (const b of s.branches) visit(b.body);
       }
     };
     visit(script.body);
-    for (const n of nodes) {
+    if (says.length === 0) continue;
+    // シーンも台詞も行番号の昇順なので、二本指で線形走査する
+    const sorted = nodes.length <= 1 ? nodes : [...nodes].sort((a, b) => a.line - b.line);
+    let idx = 0;
+    for (const n of sorted) {
+      while (idx < says.length && says[idx]!.line < n.line) idx++;
       const who: string[] = [];
-      for (const s of says) if (s.line >= n.line && s.line <= n.end && !who.includes(s.who)) who.push(s.who);
+      let seen: Set<string> | null = null;
+      for (let j = idx; j < says.length && says[j]!.line <= n.end; j++) {
+        const w = says[j]!.who;
+        if (who.length < 8) {
+          if (!who.includes(w)) who.push(w);
+        } else {
+          if (!seen) seen = new Set(who);
+          if (!seen.has(w)) {
+            seen.add(w);
+            who.push(w);
+          }
+        }
+      }
       if (who.length > 0) out[n.id] = who;
     }
   }

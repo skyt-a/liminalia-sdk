@@ -833,6 +833,17 @@ ui.background.addEventListener("change", () => {
   remember("background", ui.background.value);
 });
 
+/** ゲームのページのオリジン（開発サーバーが head に置く meta の liminalia-origins。無ければ同じオリジン）。 */
+function gameOrigin(): string {
+  try {
+    const o = JSON.parse(document.querySelector<HTMLMetaElement>('meta[name="liminalia-origins"]')?.content ?? "null") as { game?: number } | null;
+    if (o && Number.isInteger(o.game)) return `${location.protocol}//${location.hostname}:${o.game}`;
+  } catch {
+    // 読めなければ同じオリジン
+  }
+  return location.origin;
+}
+
 function showGameUi(on: boolean): void {
   ui.stage.classList.toggle("game-preview", on);
   ui.clipGameRow.hidden = !on;
@@ -840,7 +851,8 @@ function showGameUi(on: boolean): void {
   ui.gameOverlay.hidden = !on;
   if (on && !ui.gameOverlay.hasAttribute("src")) {
     const query = new URLSearchParams({ "ui-preview": "page", layout: "1", "cast-overlay": "1", "sample-lang": english ? "en" : "ja" });
-    ui.gameOverlay.src = `/?${query}`;
+    // ゲームの画面はゲームのオリジンで開く（制作画面の番号の / はゲームの番号へ移すので、どちらでも同じ）
+    ui.gameOverlay.src = `${gameOrigin()}/?${query}`;
   }
 }
 ui.showGameUi.addEventListener("change", () => {

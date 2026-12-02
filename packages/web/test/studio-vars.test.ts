@@ -37,13 +37,14 @@ describe("プレビューの実行器の値を変える（stage-set-var）", () 
     expect(save.game).toEqual({ x: 1, deep: { a: 1 } });
   });
 
-  it("system は実行器をまたいで残るので、組み立て直すときに元の値へ戻す", () => {
+  it("プレビューで変えた全スコープをセーブに反映し、元の状態は変えない", () => {
     const rt = runtime();
     const v = new StageVariables();
+    const initial = structuredClone(rt);
+    const save = { ...initial.state, system: initial.system } as SaveData;
     v.set(rt, "system.s", 5);
-    v.set(rt, "system.s", 6);
-    v.set(rt, "system.fresh", 7);
-    v.restore();
-    expect(rt.system).toEqual({ s: 1 });
+    v.set(rt, "temp.t", 6);
+    expect(v.patch(rt, save)).toMatchObject({ system: { s: 5 }, temp: { t: 6 } });
+    expect(save).toMatchObject({ system: { s: 1 }, temp: { t: 1 } });
   });
 });

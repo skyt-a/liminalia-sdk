@@ -81,6 +81,13 @@
         "type": "string"
       }
     },
+    "featureProfile": {
+      "description": "機能の構成。\"minimal\" は基本機能だけを有効にし、専門の画面やジャンル別コマンドは公式プラグインで追加する。\n省略時（既存作品との互換）は \"full\"。",
+      "enum": [
+        "minimal",
+        "full"
+      ]
+    },
     "variables": {
       "description": "変数の初期値（\"game.名前\" か \"system.名前\" → 値）。game の変数は「はじめから」のたびにこの値で始まり、\nsystem の変数はまだ値が無いときにこの値になる（ロードしたセーブに無い game の変数も、この値で補う）。",
       "type": "object",
@@ -319,7 +326,7 @@
               ]
             },
             "reveal": {
-              "description": "本文の一文字の出し方。fade（既定）は浮き出る、none はフェードせずに一文字ずつ出す、rise は少し下から浮かび上がる。\nrevealTime は一文字が出きるまでの長さ（ミリ秒。既定 120。none では使わない）。文字送りの速さ（一文字ずつの間隔）は設定画面と",
+              "description": "本文の一文字の出し方。fade（既定）は浮き出る、none はフェードせずに一文字ずつ出す、rise は少し下から浮かび上がる。\nrevealTime は一文字が出きるまでの長さ（ミリ秒。出し方を省くと文字送りの間隔まで、最大 120。none では使わない）。文字送りの速さ（一文字ずつの間隔）は設定画面と",
               "enum": [
                 "none",
                 "fade",
@@ -1438,6 +1445,10 @@
             "shadow": {
               "description": "帯の文字の影（CSS の text-shadow）。",
               "type": "string"
+            },
+            "hideWithWindow": {
+              "description": "メッセージ枠を消したとき（@window hide）に帯も消す。既定 true。false にすると、枠を消しても帯を残す。\n場面転換や暗転で枠を一時的に隠している間は、この設定に関わらず帯も隠す。",
+              "type": "boolean"
             }
           },
           "additionalProperties": false
@@ -1529,6 +1540,9 @@
             },
             "pauseInBackground": {
               "type": "boolean"
+            },
+            "portraitReader": {
+              "type": "boolean"
             }
           },
           "additionalProperties": false
@@ -1613,6 +1627,9 @@
               "type": "number"
             },
             "se": {
+              "type": "number"
+            },
+            "ambience": {
               "type": "number"
             },
             "voice": {
@@ -1755,6 +1772,33 @@
           "type": "object",
           "additionalProperties": {
             "type": "string"
+          }
+        },
+        "backgroundGrades": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "brightness": {
+                "type": "number"
+              },
+              "saturation": {
+                "type": "number"
+              },
+              "contrast": {
+                "type": "number"
+              },
+              "sepia": {
+                "type": "number"
+              },
+              "hue": {
+                "type": "number"
+              },
+              "blur": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false
           }
         },
         "nextChoice": {
@@ -2177,6 +2221,19 @@
                 "choice": {}
               },
               "additionalProperties": false
+            },
+            "mixes": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "bgm": {},
+                  "se": {},
+                  "voice": {},
+                  "ambience": {}
+                },
+                "additionalProperties": false
+              }
             }
           },
           "additionalProperties": false
@@ -2578,7 +2635,7 @@
                     ]
                   },
                   "reveal": {
-                    "description": "本文の一文字の出し方。fade（既定）は浮き出る、none はフェードせずに一文字ずつ出す、rise は少し下から浮かび上がる。\nrevealTime は一文字が出きるまでの長さ（ミリ秒。既定 120。none では使わない）。文字送りの速さ（一文字ずつの間隔）は設定画面と",
+                    "description": "本文の一文字の出し方。fade（既定）は浮き出る、none はフェードせずに一文字ずつ出す、rise は少し下から浮かび上がる。\nrevealTime は一文字が出きるまでの長さ（ミリ秒。出し方を省くと文字送りの間隔まで、最大 120。none では使わない）。文字送りの速さ（一文字ずつの間隔）は設定画面と",
                     "enum": [
                       "none",
                       "fade",
@@ -3484,12 +3541,42 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "migrations": {
+          "description": "旧版から新版へゲーム変数を移す。from が空なら版の無いセーブ。",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "rename": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "defaults": {
+                "type": "object",
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false
     },
     "afterLoad": {
-      "description": "ロードの直後に呼び出す位置（`ファイル#ラベル`）。セーブに入らない temp の計算し直しなどに使い、@return でロードしたページへ戻る。",
+      "description": "廃止済み。旧作品の移行診断に使う。",
       "type": "string"
     },
     "items": {
@@ -3528,6 +3615,7 @@
       "additionalProperties": false
     },
     "allowScript": {
+      "description": "廃止済み。旧作品の設定を読むために残す。",
       "type": "boolean"
     },
     "stats": {
@@ -4267,6 +4355,13 @@
                   ]
                 }
               ]
+            },
+            "studioOnlyPlugins": {
+              "description": "ブラウザ版 Studio のゲーム書き出しから外す、作品フォルダ外の Studio 専用プラグイン。\nplugins に書いた指定と同じ文字列を並べる。ゲームで使う ./commands や ./web があるプラグインは指定しない。",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           },
           "additionalProperties": false

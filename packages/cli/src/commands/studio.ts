@@ -12,7 +12,7 @@ export async function runStudio(dir: string, port: number): Promise<void> {
   // 読み込めないプラグインは抜いて起動する（制作画面の上の帯とチェックの「プラグイン」の分類に出す）
   const project = loadProject(dir, { skipBrokenPlugins: true });
   times.mark("設定の読み込み");
-  const { url } = await startPlayerServer(project, port, false, {}, times);
+  const { url, gameUrl } = await startPlayerServer(project, port, false, {}, times);
   announceStudio(project.root, url, "cli");
   // Ctrl+C でも消す（Node は SIGINT では exit を出さずに終わる）
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => process.exit(130));
@@ -29,8 +29,14 @@ export async function runStudio(dir: string, port: number): Promise<void> {
       process.exit(0);
     }, 1000).unref();
   }
-  console.log(`Studio: ${new URL(STUDIO_PAGE.slice(1), url).href}`);
-  console.log(`プレイヤー: ${url}`);
-  if (project.config.import?.tyrano) console.log("  このプロジェクトの .lim は lim import で作られるため、Studio で編集しても次のインポートで上書きされます");
-  console.log("  Studio で保存した .lim の変更履歴は .liminalia/history/ に残ります");
+  const { studioHtmlPath } = await import("@liminalia/studio/server");
+  if (studioHtmlPath()) {
+    console.log(`Studio: ${new URL(STUDIO_PAGE.slice(1), url).href}`);
+    console.log(`プレイヤー: ${gameUrl}`);
+    if (project.config.import?.tyrano) console.log("  このプロジェクトの .lim は lim import で作られるため、Studio で編集しても次のインポートで上書きされます");
+    console.log("  Studio で保存した .lim の変更履歴は .liminalia/history/ に残ります");
+  } else {
+    console.log("この lim には制作画面（Liminalia Studio）が入っていません。画面で編集するには Liminalia Studio アプリでこのプロジェクトのフォルダを開いてください（https://liminalia.skyta.dev/download/）");
+    console.log(`プレイヤー: ${gameUrl}`);
+  }
 }

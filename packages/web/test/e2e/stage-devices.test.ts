@@ -22,7 +22,7 @@ describe.skipIf(!e2e)("舞台の PC とスマホの向き", { timeout: 120_000 }
       localStorage.setItem("liminalia.studio.tourDone", "1");
       if (!localStorage.getItem("liminalia.studio.stageDevice")) localStorage.setItem("liminalia.studio.stageDevice", "none");
     });
-    await page.goto(`${project.url}__liminalia/studio`);
+    await page.goto(`${project.studioUrl}__liminalia/studio`);
     await page.locator(".stage-device").waitFor({ state: "visible" });
     return page;
   };

@@ -17,7 +17,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, posix, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -58,6 +58,8 @@ export const NPM_PACKAGES = [
   { dir: "editor" },
   { dir: "ks-import", js: true },
   { dir: "story-import" },
+  // AI のエージェントに作業コピーで仕事を任せる部品（制作画面のサーバーが読む）
+  { dir: "agents" },
   // 画面の写真と開発サーバー（lim studio）が読む。lim が入れる
   { dir: "studio", peers: ["playwright-core", "vite"] },
   { dir: "cli", files: ["bin"], types: false },
@@ -82,6 +84,9 @@ export const PRIVATE_PARTS = {
     paths: ["src/client/"],
     exports: ["./client"],
     dependencies: [
+      "@solidjs/compiler",
+      "@solidjs/web",
+      "solid-js",
       "@codemirror/autocomplete",
       "@codemirror/commands",
       "@codemirror/lang-css",
@@ -298,7 +303,7 @@ export function publishManifest(rawPkg, o) {
   const pkg = withoutPrivateParts(spec.dir, rawPkg);
   const omit = ["electron"];
   const optional = ["steamworks.js"];
-  const extraFiles = spec.dir === "cli" ? ["templates", "desktop", "plugins"] : [];
+  const extraFiles = spec.dir === "cli" ? ["templates", "desktop"] : [];
   const liminalia = o.electron ? { electron: o.electron } : undefined;
   const pin = (deps) => Object.fromEntries(Object.entries(deps ?? {}).map(([name, range]) => [name, name.startsWith(SCOPE) ? o.version : range]));
   for (const name of Object.keys(pkg.dependencies ?? {})) {
@@ -427,6 +432,9 @@ export function pack(stage, dest, manifest, allowTests = [], required = []) {
   for (const [name, t] of Object.entries(manifest.bin ?? {})) want(t, `bin の ${name}`);
   for (const t of required) want(t, "中に入れる部品");
   for (const f of files) if (!allowTests.some((p) => f.startsWith(p)) && /(^|\/)(test|tests|dev|node_modules)\/|\.test\.[cm]?[jt]s$|\.DS_Store$/.test(f)) problems.push(`入れてはいけないもの: ${f}`);
+  if (["cli", "sdk"].some((name) => manifest.name === SCOPE + name)) {
+    for (const f of files) if (/^(plugins|catalog)\//.test(f)) problems.push(`公式のプラグインのファイル: ${f}`);
+  }
   // 入れたファイルが相対で読むもの（import、new URL(…, import.meta.url)、HTML の src など）が、すべて入っていること
   problems.push(...missingReferences(stage, files));
   if (problems.length > 0) throw new Error(`${manifest.name}:\n  ${problems.join("\n  ")}`);
@@ -506,6 +514,8 @@ export function buildPackages(o) {
     const ownLicense = join(PACKAGES_DIR, spec.dir, "LICENSE");
     if (existsSync(ownLicense)) cpSync(ownLicense, join(stage, "LICENSE"));
     else if (hasLicense) cpSync(license, join(stage, "LICENSE"));
+    const ownReadme = join(from, "README.md");
+    if (existsSync(ownReadme)) cpSync(ownReadme, join(stage, "README.md"));
     const manifest = publishManifest(pkg, { spec, items, version, packed, engines: rootPkg.engines?.node, license: existsSync(ownLicense) ? pkg.license : hasLicense, peerVersions: o.peerVersions, ...(o.manifestOptions?.(spec) ?? {}) });
     writeFileSync(join(stage, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
     made.push({ name: manifest.name, stage, ...pack(stage, tarballDir, manifest, o.allowTests?.(spec) ?? []) });
@@ -517,74 +527,20 @@ function electronVersion() {
   return readJson(join(ROOT, "node_modules/electron/package.json")).version;
 }
 
-const CATALOG_ENTRIES = ["commands", "web", "import", "studio", "studio-server"];
-/** 公式のプラグインを写すときに入れないもの（@liminalia/studio の catalog.ts の CATALOG_SKIP と同じ）。 */
-const CATALOG_SKIP = new Set(["node_modules", ".git", "test", "tests", "__tests__", ".DS_Store"]);
-
-/**
- * 一覧（catalog/catalog.json）に並ぶ公式のプラグインのうち、入れるもの。このリポジトリの中にあるものだけ（外を指すもの、たとえば
- * 隣に置いた別のリポジトリは、組み立てる人の手元にしか無いので入れない。使う人は LIMINALIA_PLUGIN_CATALOG で自分の一覧を渡せる）。
- * folder は写した先のフォルダの名前（id）にし、version と entries は package.json から決めて書く（制作アプリの Resources/plugins と同じ形）。
- */
-export function bundledCatalog(catalogFile = join(ROOT, "catalog/catalog.json")) {
-  const base = dirname(catalogFile);
-  const plugins = [];
-  const skipped = [];
-  for (const entry of readJson(catalogFile).plugins ?? []) {
-    const { folder, folderEnv: _env, ...rest } = entry;
-    const from = resolve(base, folder);
-    if (relative(ROOT, from).startsWith("..") || !existsSync(join(from, "package.json"))) {
-      skipped.push(entry.id);
-      continue;
-    }
-    const pkg = readJson(join(from, "package.json"));
-    const deps = Object.keys(pkg.dependencies ?? {});
-    if (deps.length > 0) throw new Error(`公式のプラグイン ${entry.id} に依存（${deps.join("、")}）があります。作品の plugins/ に写して使うので、依存を持たない形にします`);
-    plugins.push({
-      from,
-      entry: { ...rest, version: entry.version ?? pkg.version ?? "", entries: entry.entries ?? CATALOG_ENTRIES.filter((e) => pkg.exports?.[`./${e}`] !== undefined), folder: entry.id },
-    });
-  }
-  return { plugins, skipped };
-}
-
 /** npm から入れた lim が配る CI のひな形。公開済みの同じ版の lim を入れる。 */
 function stageCiTemplates(to, version) {
   const from = join(ROOT, "templates/ci");
   for (const file of walk(from).filter((path) => path.endsWith(".yml"))) {
     const name = relative(from, file);
     const source = readFileSync(file, "utf8");
-    // エンジンの checkout、Node の用意、npm ci を、npm から入れる手順に置き換える。
-    const checkout = /^      # (?:エンジン|The engine)（?[^\n]*\n[\s\S]*?(^      - uses: actions\/setup-node@[^\n]+\n        with:\n          node-version: [^\n]+\n)[\s\S]*?^        working-directory: \.liminalia-engine\n/m;
-    if (!checkout.test(source)) throw new Error(`CI のひな形のエンジンの取得手順が見つかりません: ${name}`);
-    const install = name.startsWith(`en${sep}`) ? "Install the engine" : "エンジンを入れる";
-    const text = source
-      .replace(checkout, (_, setup) => setup + [
-        `      - name: ${install}`,
-        "        run: |",
-        '          npm install --prefix "$RUNNER_TEMP/liminalia" --no-audit --no-fund "@liminalia/cli@$LIMINALIA_ENGINE_VERSION"',
-        '          echo "$RUNNER_TEMP/liminalia/node_modules/.bin" >> "$GITHUB_PATH"',
-        "",
-      ].join("\n"))
-      .replace(/^  # [^\n]*\n(?:  # [^\n]*\n)*  LIMINALIA_ENGINE_REF: [^\n]+/m, `  LIMINALIA_ENGINE_VERSION: "${version}"`)
-      .replace("このファイルの LIMINALIA_ENGINE_REF に、使うエンジンのタグかコミットを書いてください", "このファイルの LIMINALIA_ENGINE_VERSION に、使うエンジンの npm の版を書いてください")
-      .replaceAll("LIMINALIA_ENGINE_REF", "LIMINALIA_ENGINE_VERSION")
-      .replaceAll("node .liminalia-engine/packages/cli/bin/lim.mjs", "lim")
-      .replace("run: npx playwright-core install", "run: playwright-core install")
-      .replace(/^        working-directory: \.liminalia-engine\n/gm, "");
+    const line = /^(\s*LIMINALIA_ENGINE_VERSION:\s*)(?:"[^"]*"|'[^']*'|\S*)(.*)$/m;
+    if (!line.test(source)) throw new Error(`CI のひな形の LIMINALIA_ENGINE_VERSION が見つかりません: ${name}`);
+    const text = source.replace(line, (_m, head, tail) => `${head}"${version}"${tail}`);
     if (text.includes(".liminalia-engine") || text.includes("skyt-a/liminalia")) throw new Error(`CI のひな形にソースから入れる手順が残っています: ${name}`);
     const dest = join(to, name);
     mkdirSync(dirname(dest), { recursive: true });
     writeFileSync(dest, text);
   }
-}
-
-/** 公式のプラグインの一覧とプラグインを to（cli の plugins/）に置く。 */
-function stageCatalog(to) {
-  const { plugins } = bundledCatalog();
-  mkdirSync(to, { recursive: true });
-  for (const p of plugins) cpSync(p.from, join(to, p.entry.id), { recursive: true, dereference: true, filter: (src) => src === p.from || !CATALOG_SKIP.has(basename(src)) });
-  writeFileSync(join(to, "catalog.json"), `${JSON.stringify({ plugins: plugins.map((p) => p.entry) }, null, 2)}\n`);
 }
 
 /** npm pack して、入ったファイルの一覧を確かめる。tarball の場所を返す。 */
@@ -612,8 +568,6 @@ function buildParts(o) {
       // 書き出すデスクトップ版のゲームの外枠。lim は cli の中の desktop/ を先に探す（packages/cli/src/engine-paths.ts）
       mkdirSync(join(stage, "desktop"), { recursive: true });
       for (const f of readdirSync(join(PACKAGES_DIR, "desktop")).filter((n) => n.endsWith(".cjs"))) cpSync(join(PACKAGES_DIR, "desktop", f), join(stage, "desktop", f));
-      // 公式のプラグインの一覧と、その中のプラグイン（制作画面の「公式のプラグイン」と lim mcp の install_plugin が読む）
-      stageCatalog(join(stage, "plugins"));
     },
   });
 }

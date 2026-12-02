@@ -1,3 +1,4 @@
+import { inspectScreenLayout } from "@liminalia/editor/screen-layout";
 import { applyUiTheme, UI_THEMES, type Flow, type UiConfig, type UiThemePreset } from "@liminalia/lang";
 import type { ScreenPreviewMessage, ScreenPreviewReport } from "@liminalia/studio/protocol";
 import type { AssetKind, DomHost } from "../dom-host.ts";
@@ -10,6 +11,7 @@ import { TEXT } from "../system/strings.ts";
 import { toast } from "../system/ui.ts";
 import { setWorkCssDraft, setWorkCssFileDraft } from "../work-css.ts";
 import { inspectScreen } from "./inspect.ts";
+import { installPartsWatch } from "./parts-watch.ts";
 import { SAMPLE_ASSET, SCREEN_SAMPLES, sampleContent, sampleFlow, sampleImage, sampleSave, sampleScript, sampleSpeakers, sampleSplash, sampleWarning, type SampleContent, type SampleContext, type SampleState } from "./samples.ts";
 
 /**
@@ -53,6 +55,17 @@ class MemoryStore implements KeyValueStore {
  * 制作画面の「ゲームの設定」の見本（?ui-preview=page、save、config、log など）の記憶の場所を作り物にする（プレイヤーが記憶の場所を開く前に呼ぶ）。
  * 遊ぶ人のセーブ、既読、設定は読まず、書かない。セーブとロードの見本には、ゲームの画面の見本と同じ作り物のセーブを入れる。
  */
+/** 制作画面のオリジン（開発サーバーが head に置く meta の liminalia-origins。無ければ同じオリジン）。 */
+function studioOrigin(): string {
+  try {
+    const o = JSON.parse(document.querySelector<HTMLMetaElement>('meta[name="liminalia-origins"]')?.content ?? "null") as { studio?: number; game?: number } | null;
+    if (o && Number.isInteger(o.studio) && location.port === String(o.game)) return `${location.protocol}//${location.hostname}:${o.studio}`;
+  } catch {
+    // 読めなければ同じオリジン
+  }
+  return location.origin;
+}
+
 export function useSampleSaveStore(params: URLSearchParams, project: PlayerProject): void {
   const store = new MemoryStore();
   useMemorySaveStore(store);
@@ -240,7 +253,6 @@ export async function prepareScreenPreview(params: URLSearchParams, project: Pla
   // 作品の情報に重ねる（見本の中だけ）
   const p = project as { -readonly [K in keyof PlayerProject]: PlayerProject[K] };
   // ロードのたびに呼ぶ作品の場面、引き継ぎ、止まったときの記録は、見本では動かさない
-  delete p.afterLoad;
   delete p.crashReport;
   if (p.saves?.carryFrom) p.saves = { ...p.saves, carryFrom: {} };
   if (content.project.extra) p.extra = content.project.extra;
@@ -285,6 +297,10 @@ export async function prepareScreenPreview(params: URLSearchParams, project: Pla
       if (env) void open(env, true);
     }, RESHOW_DELAY);
   };
+  const parentOrigin = studioOrigin();
+  // 見本のページの印（制作画面は開き直したかをこれで見分け、欄を引いている間の見た目を送り直す）
+  const page = Math.random().toString(36).slice(2, 10);
+  installPartsWatch(parentOrigin);
   const view: ScreenPreviewState = { screen: id, state: c.state, status: "loading", replaced: {}, problems: [], checks: [] };
   window.__liminaliaScreenPreview = view;
   /** 開けなかった理由とページの例外（開き直しても残す）。 */
@@ -295,8 +311,8 @@ export async function prepareScreenPreview(params: URLSearchParams, project: Pla
     if (problem) errors.push(problem);
     refresh();
     document.documentElement.dataset.lmScreenPreview = status;
-    const message: ScreenPreviewReport = { type: "liminalia:screen-preview", screen: id, state: c.state, status, replaced: view.replaced, problems: [...view.problems] };
-    if (window.parent !== window) window.parent.postMessage(message, location.origin);
+    const message: ScreenPreviewReport = { type: "liminalia:screen-preview", screen: id, state: c.state, status, replaced: view.replaced, problems: [...view.problems], page, ...(status === "ready" ? { layout: inspectScreenLayout() } : {}) };
+    if (window.parent !== window) window.parent.postMessage(message, parentOrigin);
   };
   // ページの例外は知らせる（見本の確かめと撮影が読む）
   window.addEventListener("error", (e) => {
@@ -477,7 +493,7 @@ export async function prepareScreenPreview(params: URLSearchParams, project: Pla
       window.__liminaliaScreenCheck = () => (env ? check(env) : []);
       // 制作画面の欄を引いている間の見た目（保存はしない。保存したら live-config で当て直す）
       window.addEventListener("message", (e: MessageEvent<ScreenPreviewMessage>) => {
-        if (e.source !== window.parent || e.origin !== location.origin || e.data?.type !== "liminalia:screen-draft") return;
+        if (e.source !== window.parent || e.origin !== parentOrigin || e.data?.type !== "liminalia:screen-draft") return;
         const ui = withOverrides(e.data.ui) ?? {};
         p.ui = ui;
         next.host.setUi(ui);

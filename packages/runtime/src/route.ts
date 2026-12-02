@@ -40,6 +40,8 @@ export interface WalkOptions {
   loadSource(file: string): Promise<string>;
   /** 実行器の設定（話者・作品固有の命令など）。onAssign・onStep は walk が使うので渡さない。 */
   runtime?: Omit<RuntimeOptions, "onAssign" | "onStep">;
+  /** 探索元からの中止。 */
+  signal?: AbortSignal;
   /** 開始位置（ファイル[#ラベル]）か、セーブから再開（temp・system・assigned はその時点のもの）。 */
   start: string | { save: SaveData; temp?: Scope; system?: Scope; assigned?: Assignments };
   /** 何回目の選択で何番を選ぶか（order があれば、order の中の位置）。 */
@@ -69,6 +71,7 @@ export interface WalkOptions {
    */
   pause?(): void | Promise<void>;
   onDiagnostic?(d: Diagnostic): void;
+  onVisitCountRead?(key: string): void;
 }
 
 /** 選択肢の文（画像のボタンで文が無いものは画像の名前）。 */
@@ -84,6 +87,7 @@ export async function walk(o: WalkOptions): Promise<{ result: RunResult; walk: W
   const start = typeof o.start === "string" ? null : o.start;
   const state: Walk = { runtime: null as unknown as Runtime, choices: [], assigned: { ...(start?.assigned ?? {}) } };
   const host: Host = {
+    ...(o.runtime?.loadData ? { loadData: async (name) => o.runtime?.loadData?.(name) } : {}),
     // 人が操作せずに流す（命令の autoplay の答えで進める）
     automated: true,
     loadSource: (file) => o.loadSource(file),
@@ -118,9 +122,24 @@ export async function walk(o: WalkOptions): Promise<{ result: RunResult; walk: W
       return picked;
     },
     ...(o.onDiagnostic ? { onDiagnostic: (d: Diagnostic) => o.onDiagnostic!(d) } : {}),
+    ...(o.onVisitCountRead ? { onVisitCountRead: o.onVisitCountRead } : {}),
   };
+  const signal = o.signal;
+  let steps = 0;
   const runtime = new Runtime(host, {
+    fastHeadless: true,
     ...o.runtime,
+    ...(signal ? {
+      beforeStep: (at): Promise<void> | void => {
+        const wait = o.runtime?.beforeStep?.(at);
+        // 描画のないループでも、開発サーバーが中止を受け取れるようにする。
+        if (++steps % 2048 !== 0 && !signal.aborted) return wait;
+        return Promise.resolve(wait).then(async () => {
+          if (!signal.aborted) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          if (signal.aborted) runtime.stop();
+        });
+      },
+    } : {}),
     onAssign: (path: string, _value: Value, at: { file: string; line: number }) => {
       state.assigned[path] = at;
     },
@@ -128,9 +147,8 @@ export async function walk(o: WalkOptions): Promise<{ result: RunResult; walk: W
   });
   state.runtime = runtime;
   if (start) {
-    if (start.temp) runtime.state.temp = structuredClone(start.temp);
-    if (start.system) runtime.system = structuredClone(start.system);
-    return { result: await runtime.load(start.save), walk: state };
+    const save = { ...start.save, ...(start.temp ? { temp: start.temp } : {}) };
+    return { result: await runtime.load(save, { ...(start.system ? { system: start.system } : {}) }), walk: state };
   }
   return { result: await runtime.start(o.start as string), walk: state };
 }
@@ -215,13 +233,11 @@ interface ExploreNode {
   tried: boolean[];
 }
 
-export interface ExploreOptions extends Omit<WalkOptions, "start" | "plan" | "offset" | "order" | "pick" | "choice"> {
+export interface ExploreOptions extends Omit<WalkOptions, "start" | "plan" | "offset" | "order" | "pick" | "choice" | "onVisitCountRead"> {
   /** 開始位置（ファイル[#ラベル]）。 */
   start: string;
   /** 流す回数の上限。 */
   runs: number;
-  /** 止める合図（止めたら、そこまでで返す）。 */
-  signal?: AbortSignal;
   /** 選択肢を出す直前（選ぶ前）に呼ぶ（targets は選択肢の飛び先）。true ならその回をそこで止める。 */
   choice?(at: { file: string; line: number }, options: string[], walk: Walk, targets?: (string | null)[]): boolean | void;
   /** 一回流す前に呼ぶ（回ごとの控えを片づける）。index は 0 から数えた回。 */
@@ -230,7 +246,7 @@ export interface ExploreOptions extends Omit<WalkOptions, "start" | "plan" | "of
    * 一回流し終えるたびに呼ぶ。merged は、前の回で通ったのと同じ状態の選択肢に来たので、その先を流さずに止めた回
    * （その先は前の回の選び方で試すので、終わり方には数えない）。
    */
-  ran?(run: { index: number; result: RunResult; walk: Walk; merged: boolean }): void | Promise<void>;
+  ran?(run: { index: number; result: RunResult; walk: Walk; merged: boolean; choiceLimit: boolean }): void | Promise<void>;
 }
 
 export interface Exploration {
@@ -248,7 +264,7 @@ export interface Exploration {
  *   試していない組が無くなれば、すべての選び方を試し終えたので止める（complete）。小さな作品は上限までにすべての道を通る。
  * - なぞった先の、初めて出る選択肢では、その場所でまだ選ばれた数の少ない選択肢を選ぶ（同じ選択肢へ戻る輪も、いずれ別のものを選んで抜ける）。
  * - 前の回で通ったのと同じ状態（場所、変数、呼び出し、舞台など）の選択肢に別の選び方で来たら、その先は同じ流れになるので、その回をそこで止める
- *   （merged）。ラベルに入った回数と選んだ回数は 2 回以上を同じとみなす（外れを選ぶと戻る輪を何周しても同じ状態にするため）。
+ *   （merged）。ラベルに入った回数と選んだ回数も条件式から読めるので、値が異なる場合は別の状態とする。
  * - random は seed で決まるので、同じ選び方なら同じ流れになる（なぞれる）。
  */
 export async function explore(o: ExploreOptions): Promise<Exploration> {
@@ -262,15 +278,23 @@ export async function explore(o: ExploreOptions): Promise<Exploration> {
   const prefixOf = (w: Walk) => w.choices.map((c) => c.picked).join(",");
   let plan: number[] = [];
   let runs = 0;
+  let truncated = false;
+  const depthLimit = Math.min(512, Math.max(32, limit * 4));
   while (runs < limit && !signal?.aborted) {
     const index = runs++;
     begin?.(index);
     let merged = false;
+    let choiceLimit = false;
     const { result, walk: w } = await walk({
       ...rest,
       start,
+      ...(signal ? { signal } : {}),
       choice: (at, options, w, targets) => {
         if (choice?.(at, options, w, targets)) return true;
+        if (w.choices.length >= depthLimit) {
+          choiceLimit = true;
+          return true;
+        }
         const prefix = prefixOf(w);
         if (nodes.has(prefix)) return false;
         // 初めて出た選択肢。前に通った状態なら、その先は前の回で試すので止める
@@ -305,7 +329,8 @@ export async function explore(o: ExploreOptions): Promise<Exploration> {
         return picked;
       },
     });
-    await ran?.({ index, result, walk: w, merged });
+    if (choiceLimit || result.reason === "max-steps") truncated = true;
+    await ran?.({ index, result, walk: w, merged, choiceLimit });
     // 次に試す組: まだ選ばれていない選択肢を先に、次に浅いものを先に
     let next: { node: ExploreNode; n: number; count: number } | null = null;
     for (const node of list) {
@@ -315,26 +340,21 @@ export async function explore(o: ExploreOptions): Promise<Exploration> {
         if (!next || count < next.count || (count === next.count && node.prefix.length < next.node.prefix.length)) next = { node, n, count };
       }
     }
-    if (!next) return { runs, complete: true };
+    if (!next) return { runs, complete: !truncated && !signal?.aborted };
     plan = [...next.node.prefix, next.n];
   }
   return { runs, complete: false };
 }
 
-/** 状態の比べ合わせで、ラベルに入った回数と選んだ回数をこの回数までで区別する。 */
-const COUNT_CAP = 2;
-
 /**
  * 選択肢を出す時点の状態の鍵。同じ鍵なら、その先の流れ（通る行、終わり方、実行時の診断）は同じになる。
- * 場所、出した選択肢、呼び出しの戻り先、変数（game、system、temp、局所変数）、乱数の種、舞台（NVL の読んだ文は除く）、
- * 取っておいた状態、ラベルに入った回数と選んだ回数（COUNT_CAP まで）を見る。本文の出し分けの進み（variants）は流れを変えないので見ない。
+ * 場所、出した選択肢、呼び出しの戻り先、変数（game、system、temp、局所変数）、乱数の種、舞台、
+ * 取っておいた状態、ラベルに入った回数と選んだ回数を見る。
  */
 function stateKey(runtime: Runtime, at: { file: string; line: number }, options: string[]): string {
   const s = runtime.save();
   const place = (p: { unit: string; index: number }) => [p.unit, p.index];
-  const capped = (r: Record<string, number> | undefined) => (r ? Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Math.min(v, COUNT_CAP)])) : null);
-  const { nvlPages: _pages, noclickPage: _noclick, ...stage } = s.stage;
-  return stableJson([
+  return JSON.stringify([
     at.file,
     at.line,
     options,
@@ -343,23 +363,19 @@ function stateKey(runtime: Runtime, at: { file: string; line: number }, options:
     s.locals,
     s.game,
     s.seed,
-    capped(s.visits),
-    capped(s.chosen),
-    stage,
+    s.visits ?? null,
+    s.chosen ?? null,
+    s.variants ?? null,
+    s.clock ?? null,
+    s.gameVersion ?? null,
+    s.stage,
+    s.plugins ?? null,
+    s.interaction ?? null,
+    s.choice ?? null,
+    s.dialogue ?? null,
     s.sleep ?? null,
     s.checkpoints ?? null,
     runtime.state.temp,
     runtime.system,
   ]);
-}
-
-/** キーの順によらない JSON（同じ変数を違う順に入れた状態を同じにする）。 */
-function stableJson(v: unknown): string {
-  if (v === null || typeof v !== "object") return JSON.stringify(v) ?? "null";
-  if (Array.isArray(v)) return `[${v.map(stableJson).join(",")}]`;
-  const o = v as Record<string, unknown>;
-  const keys = Object.keys(o)
-    .filter((k) => o[k] !== undefined)
-    .sort();
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableJson(o[k])}`).join(",")}}`;
 }

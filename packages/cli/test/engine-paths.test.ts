@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { packageName } from "../bin/hooks.mjs";
-import { bundledCatalogDir, CLI_ROOT, desktopDir, electronVersion, installedFromPackage, nodeEngines, webDir } from "../src/engine-paths.ts";
+import { CLI_ROOT, desktopDir, electronVersion, installedFromPackage, nodeEngines, webDir } from "../src/engine-paths.ts";
 
 /** lim と一緒に動かすエンジンの場所（このリポジトリ、制作アプリ、npm で入れた lim のどれでも見つける）。npm の形は scripts/npm-pack.mjs。 */
 
@@ -16,7 +16,6 @@ describe("エンジンの場所", () => {
     expect(webDir()).toBe(join(repo, "packages/web"));
     expect(installedFromPackage()).toBe(false);
     // 公式のプラグインの一覧はリポジトリの catalog/ を読む（cli の中の plugins/ は npm で配る形にだけある）
-    expect(bundledCatalogDir()).toBeNull();
   });
 
   it("Node の版は直下の package.json の engines、Electron の版は electron のパッケージから", () => {

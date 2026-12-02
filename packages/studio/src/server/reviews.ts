@@ -1,10 +1,12 @@
+import { readPlayRecording, type PlayRecording } from "@liminalia/editor/play-recording";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { pageKeys, parse, textHash } from "@liminalia/lang";
 import type { Project } from "@liminalia/project";
 import { moveReviewThreads } from "@liminalia/editor/label-follow";
-import type { ReviewAction, ReviewComment, ReviewList, ReviewThread } from "../protocol.ts";
+import { PICK_DETAIL_KINDS, type PickDetailKind } from "@liminalia/editor/pick";
+import { TEST_PLAY_COMMENT_ID, TEST_PLAY_COMMENT_MAX, TEST_PLAY_OPEN_COMMENTS, testPlayThreadId, type ReviewAction, type ReviewComment, type ReviewList, type ReviewStageBox, type ReviewStageMark, type ReviewThread } from "../protocol.ts";
 import { readStudioState } from "./studio-state.ts";
 import { StudioError, writeAtomic } from "./workspace.ts";
 
@@ -19,6 +21,7 @@ export const REVIEWS_DIR = "reviews";
 /** コメントの長さの上限（文字）。 */
 const BODY_LIMIT = 10_000;
 
+const RECORDINGS = ".liminalia/play-recordings";
 const ID = /^[a-z0-9-]{1,64}$/;
 
 function dir(project: Project): string {
@@ -47,6 +50,35 @@ export function readReviews(project: Project): ReviewThread[] {
   return out.sort((a, b) => (a.comments[0]?.time ?? "").localeCompare(b.comments[0]?.time ?? "") || a.id.localeCompare(b.id));
 }
 
+const STAGE_KINDS: ReadonlySet<string> = new Set(PICK_DETAIL_KINDS);
+/** 要素の名前の長さの上限（文字）。 */
+const STAGE_NAME_LIMIT = 200;
+
+/**
+ * プレビューで付けたコメントの場所（形の合うものだけ。x と y は 0 から 1 の数、box は矩形範囲）。合わなければ null（スレッドは、場所の無いコメントとして読む）。
+ * 要素は、決まった種類のどれかのときだけ残す。
+ */
+export function cleanStageMark(raw: unknown): ReviewStageMark | null {
+  if (!raw || typeof raw !== "object") return null;
+  const m = raw as { x?: unknown; y?: unknown; box?: unknown; element?: unknown };
+  const unit = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1;
+  if (!unit(m.x) || !unit(m.y)) return null;
+  let box: ReviewStageBox | undefined;
+  if (m.box && typeof m.box === "object") {
+    const b = m.box as { x?: unknown; y?: unknown; width?: unknown; height?: unknown };
+    if (unit(b.x) && unit(b.y) && unit(b.width) && unit(b.height) && b.width > 0 && b.height > 0) {
+      const round = (n: number) => Math.round(n * 10000) / 10000;
+      const width = round(Math.min(b.width, 1 - b.x));
+      const height = round(Math.min(b.height, 1 - b.y));
+      if (width > 0 && height > 0) box = { x: round(b.x), y: round(b.y), width, height };
+    }
+  }
+  const e = m.element && typeof m.element === "object" ? (m.element as { kind?: unknown; name?: unknown }) : null;
+  const kind = e && typeof e.kind === "string" && STAGE_KINDS.has(e.kind) ? (e.kind as PickDetailKind) : null;
+  const name = e && typeof e.name === "string" ? e.name.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, STAGE_NAME_LIMIT) : "";
+  return { x: m.x, y: m.y, ...(box ? { box } : {}), ...(kind ? { element: { kind, ...(name ? { name } : {}) } } : {}) };
+}
+
 function clean(raw: unknown): ReviewThread | null {
   if (!raw || typeof raw !== "object") return null;
   const t = raw as Partial<ReviewThread>;
@@ -59,12 +91,15 @@ function clean(raw: unknown): ReviewThread | null {
       time: c.time,
       body: c.body,
       ...(typeof c.edited === "string" ? { edited: c.edited } : {}),
-      ...(c.feedback && typeof c.feedback === "object" ? { feedback: typeof c.feedback.build === "string" ? { build: c.feedback.build } : {} } : {}),
+      ...(c.feedback && typeof c.feedback === "object"
+        ? { feedback: { ...(typeof c.feedback.build === "string" ? { build: c.feedback.build } : {}), ...(c.feedback.recording === true ? { recording: true as const } : {}) } }
+        : {}),
       ...(typeof c.image === "string" && /^shots\/[a-z0-9-]{1,64}\.(jpg|png)$/.test(c.image) ? { image: c.image } : {}),
     }));
   const text = typeof t.text === "string" ? t.text : "";
   const line = Math.max(1, Math.floor(t.line));
   const end = t.end && typeof t.end === "object" && typeof t.end.line === "number" && t.end.line > line && typeof t.end.text === "string" ? t.end : null;
+  const stage = cleanStageMark(t.stage);
   return {
     id: t.id,
     file: t.file,
@@ -72,6 +107,8 @@ function clean(raw: unknown): ReviewThread | null {
     text,
     hash: typeof t.hash === "string" && t.hash !== "" ? t.hash : textHash(text),
     ...(end ? { end: { line: Math.floor(end.line), text: end.text, hash: typeof end.hash === "string" && end.hash !== "" ? end.hash : textHash(end.text) } } : {}),
+    ...(stage ? { stage } : {}),
+    ...(t.via === "test-play" ? { via: "test-play" as const } : {}),
     resolved: t.resolved === true,
     ...(typeof t.resolvedBy === "string" ? { resolvedBy: t.resolvedBy } : {}),
     ...(typeof t.resolvedAt === "string" ? { resolvedAt: t.resolvedAt } : {}),
@@ -155,6 +192,12 @@ export const FEEDBACK_SHOTS = "shots";
 /** 一つのスクリーンショットの大きさの上限（base64 を戻したもの）。 */
 const SHOT_LIMIT = 4 * 1024 * 1024;
 
+/**
+ * プレビューで付けたコメントのスクリーンショットの大きさの上限。開発サーバーが作品の画面の大きさで撮る PNG なので、
+ * テスト版の指摘（縮めた JPEG）より大きい（フル HD の一枚絵で数 MB）。
+ */
+const STAGE_SHOT_LIMIT = 16 * 1024 * 1024;
+
 /** 読み込んだ指摘の一つ（テスト版の packages/web/src/feedback.ts の FeedbackRecord）。 */
 interface FeedbackRecordIn {
   kind?: unknown;
@@ -166,6 +209,7 @@ interface FeedbackRecordIn {
   author?: unknown;
   time?: unknown;
   shot?: unknown;
+  recording?: unknown;
 }
 
 /** 取り込めなかった理由（画面が文言に直す）。name は送られたファイルの名前。 */
@@ -238,14 +282,29 @@ export function importFeedback(project: Project, files: unknown): { imported: nu
           writeAtomic(join(dir(project), ...image.split("/")), data);
         }
       }
+      const recording = readPlayRecording(r.recording);
+      if (recording?.project === project.config.id) writeAtomic(recordingFile(project, id), `${JSON.stringify(recording, null, 2)}\n`);
       const via = [typeof r.version === "string" && r.version ? r.version : "", typeof r.variant === "string" ? r.variant : ""].filter(Boolean).join(" ");
       const time = Number.isFinite(Date.parse(r.time)) ? new Date(r.time).toISOString() : new Date().toISOString();
-      write(project, { id, file: at.file, line, text, hash: textHash(text), resolved: false, comments: [{ id: newId("c"), author, time, body, feedback: { ...(via ? { build: via } : {}) }, ...(image ? { image } : {}) }] });
+      write(project, { id, file: at.file, line, text, hash: textHash(text), resolved: false, comments: [{ id: newId("c"), author, time, body, feedback: { ...(via ? { build: via } : {}), ...(recording?.project === project.config.id ? { recording: true } : {}) }, ...(image ? { image } : {}) }] });
       known.add(id);
       imported++;
     }
   }
   return { imported, skipped, list: listReviews(project) };
+}
+
+function recordingFile(project: Project, id: string): string {
+  return join(project.root, RECORDINGS, `${id}.json`);
+}
+
+export function feedbackRecording(project: Project, id: string | null): PlayRecording {
+  const thread = id && ID.test(id) ? readReviews(project).find((t) => t.id === id) : null;
+  if (!thread?.comments.some((c) => c.feedback?.recording)) throw new StudioError(404, "操作記録がありません");
+  const path = recordingFile(project, thread.id);
+  const record = existsSync(path) ? readPlayRecording(JSON.parse(readFileSync(path, "utf8"))) : null;
+  if (record?.project !== project.config.id) throw new StudioError(404, "操作記録がありません");
+  return record;
 }
 
 /** 指摘のスクリーンショットを読む（reviews/shots/ の中のものだけ）。 */
@@ -254,6 +313,44 @@ export function feedbackShot(project: Project, path: unknown): { data: Buffer; t
   const file = join(dir(project), ...path.split("/"));
   if (!existsSync(file)) throw new StudioError(404, "スクリーンショットがありません");
   return { data: readFileSync(file), type: path.endsWith(".png") ? "image/png" : "image/jpeg" };
+}
+
+/**
+ * コメントにスクリーンショットを付ける（プレビューで付けたコメント。画像は reviews/shots/<コメントの id>.png に置く）。
+ * 画像は開発サーバーが自分で撮った PNG（server/shot.ts の captureShot）で、画面から送られた画像は受けない。大きすぎる画像は付けない。
+ */
+export function attachReviewShot(project: Project, id: unknown, comment: unknown, png: Buffer): ReviewList {
+  const t = typeof id === "string" && ID.test(id) ? readReviews(project).find((x) => x.id === id) : null;
+  const c = typeof comment === "string" && ID.test(comment) ? t?.comments.find((x) => x.id === comment) : null;
+  if (!t || !c) throw new StudioError(404, "コメントがありません（ほかで削除されたかもしれません）");
+  if (png.length === 0 || png.length > STAGE_SHOT_LIMIT) throw new StudioError(400, "スクリーンショットが大きすぎます");
+  const image = `${FEEDBACK_SHOTS}/${c.id}.png`;
+  writeAtomic(join(dir(project), ...image.split("/")), png);
+  c.image = image;
+  write(project, t);
+  return listReviews(project);
+}
+
+/**
+ * テストプレイのウィンドウで付けたコメントを書く。本文は、ゲームのオリジンから知らせとして届いたもの（作品のスクリプトも同じ形の知らせを送れる）なので、
+ * 制作画面で書くコメントより狭く受ける。
+ * - スレッドの id は知らせの id から決める（ファイル名になるので、形を確かめる）。同じ id のスレッドがあれば、書かずに 409（一度だけ書く。上書きしない）
+ * - シナリオのファイルが実際にあり、行がその行数の内のときだけ書く
+ * - 本文は TEST_PLAY_COMMENT_MAX 字まで。未解決の「テストプレイで追加」が TEST_PLAY_OPEN_COMMENTS 件あれば、書かない（session は送る側が名乗る値で、
+ *   制作画面の session ごとの上限は名乗り直せば越えられる。ここは、書いたものを数える）
+ * - 出どころの印（via）を付ける。範囲、画面の上の場所、要素は付けない
+ */
+function createFromTestPlay(project: Project, threads: readonly ReviewThread[], c: { id: unknown; file: string; line: number; text: string; body: unknown; author: string; time: string }): void {
+  if (typeof c.id !== "string" || !TEST_PLAY_COMMENT_ID.test(c.id)) throw new StudioError(400, "testPlay（小文字の英数字 32 字まで）を送ってください");
+  const id = testPlayThreadId(c.id);
+  if (!ID.test(id)) throw new StudioError(400, "testPlay（小文字の英数字 32 字まで）を送ってください");
+  if (threads.some((t) => t.id === id) || existsSync(join(dir(project), `${id}.json`))) throw new StudioError(409, "同じコメントが保存済みです");
+  const path = join(project.paths.scenario, ...`${c.file}.lim`.split("/"));
+  if (c.file.split("/").some((p) => p === "" || p === "." || p === "..") || c.file.includes("\\") || !existsSync(path)) throw new StudioError(400, "シナリオのファイルがありません");
+  if (c.line > readFileSync(path, "utf8").split("\n").length) throw new StudioError(400, "行がシナリオの範囲の外です");
+  if (typeof c.body === "string" && c.body.length > TEST_PLAY_COMMENT_MAX) throw new StudioError(400, "コメントが長すぎます");
+  if (threads.filter((t) => t.via === "test-play" && !t.resolved).length >= TEST_PLAY_OPEN_COMMENTS) throw new StudioError(400, "テストプレイで追加した未解決のコメントが上限に達しています");
+  write(project, { id, file: c.file, line: c.line, text: c.text, hash: textHash(c.text), via: "test-play", resolved: false, comments: [{ id: newId("c"), author: c.author, time: c.time, body: body(c.body) }] });
 }
 
 /** 頼みを受けて reviews/ を書き換え、書いたあとの一覧を返す。 */
@@ -271,7 +368,12 @@ export function applyReview(project: Project, action: ReviewAction, now = new Da
       if (typeof action.file !== "string" || action.file === "" || !Number.isInteger(action.line) || action.line < 1) throw new StudioError(400, "file と line を送ってください");
       const text = typeof action.text === "string" ? action.text.trim() : "";
       const end = rangeEnd(action.line, action.end);
-      write(project, { id: newId("r"), file: action.file, line: action.line, text, hash: textHash(text), ...(end ? { end } : {}), resolved: false, comments: [{ id: newId("c"), author, time, body: body(action.body) }] });
+      const stage = cleanStageMark(action.stage);
+      if (action.testPlay !== undefined) {
+        createFromTestPlay(project, threads, { id: action.testPlay, file: action.file, line: action.line, text, body: action.body, author, time });
+        break;
+      }
+      write(project, { id: newId("r"), file: action.file, line: action.line, text, hash: textHash(text), ...(end ? { end } : {}), ...(stage ? { stage } : {}), resolved: false, comments: [{ id: newId("c"), author, time, body: body(action.body) }] });
       break;
     }
     case "edit": {
@@ -305,9 +407,13 @@ export function applyReview(project: Project, action: ReviewAction, now = new Da
     }
     case "delete": {
       const t = find(action.id);
+      const removed = t.comments.find((c) => c.id === action.comment);
       t.comments = t.comments.filter((c) => c.id !== action.comment);
       if (t.comments.length === 0) rmSync(join(dir(project), `${t.id}.json`), { force: true });
       else write(project, t);
+      if (removed?.feedback?.recording) rmSync(recordingFile(project, t.id), { force: true });
+      // プレビューで付けたコメントのスクリーンショット（コメントの id の名前で置いたもの）は、コメントと一緒に消す
+      if (removed && removed.image === `${FEEDBACK_SHOTS}/${removed.id}.png`) rmSync(join(dir(project), FEEDBACK_SHOTS, `${removed.id}.png`), { force: true });
       break;
     }
     case "anchor": {

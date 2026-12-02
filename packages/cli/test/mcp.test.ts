@@ -5,8 +5,9 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { announceStudio } from "@liminalia/studio/running";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { addedErrors, mcpRoots, McpServer } from "../src/commands/mcp.ts";
+import { parseFlags } from "../src/context.ts";
 import { lockedSettingsChanged, mergePatch } from "../src/commands/mcp-studio.ts";
 import { imageInfoOf } from "../src/image-info.ts";
 import { engineVersion } from "../src/version.ts";
@@ -60,12 +61,40 @@ afterAll(() => {
 });
 
 let id = 0;
-async function call(name: string, args: Record<string, unknown> = {}) {
-  const r = (await server.handle({ id: ++id, method: "tools/call", params: { name, arguments: args } })) as { result: { content: { type: string; text?: string }[]; isError?: boolean } };
+async function call(name: string, args: Record<string, unknown> = {}, endpoint = server) {
+  const r = (await endpoint.handle({ id: ++id, method: "tools/call", params: { name, arguments: args } })) as { result: { content: { type: string; text?: string }[]; isError?: boolean } };
   return { text: r.result.content.map((c) => c.text ?? "").join("\n"), isError: r.result.isError === true };
 }
 
 describe("lim mcp", () => {
+  it("既存素材の差し替えは、その作業コピーの添付と同じ拡張子に限る", async () => {
+    const draft = mkdtempSync(join(root, "draft-"));
+    const folder = join(draft, ".liminalia-task/attachments/turn-A12345");
+    mkdirSync(folder, { recursive: true });
+    mkdirSync(join(draft, "assets/bgimage"), { recursive: true });
+    writeFileSync(join(draft, "liminalia.json"), JSON.stringify({ id: "sample", title: "見本", entry: "start" }));
+    const file = join(folder, "1.png");
+    const dest = join(draft, "assets/bgimage/scene.png");
+    writeFileSync(file, "attached");
+    writeFileSync(dest, "original");
+    const args = { project: draft, kind: "bgimage", file, name: "scene.png", replace: true };
+    vi.stubEnv("LIMINALIA_AGENT_WORKCOPY", draft);
+    const managed = new McpServer([draft]);
+    try {
+      expect((await call("import_asset", args)).isError).toBe(true);
+      expect((await call("import_asset", { ...args, file: dest }, managed)).isError).toBe(true);
+      expect((await call("import_asset", { ...args, replace: false }, managed)).isError).toBe(true);
+      expect((await call("import_asset", { ...args, name: "scene.jpg" }, managed)).isError).toBe(true);
+      expect(readFileSync(dest, "utf8")).toBe("original");
+      expect((await call("import_asset", args, managed)).isError).toBe(false);
+      expect(readFileSync(dest, "utf8")).toBe("attached");
+    } finally {
+      managed.close();
+      vi.unstubAllEnvs();
+      rmSync(draft, { recursive: true, force: true });
+    }
+  });
+
   it("初めのやり取りで道具の一覧を返す", async () => {
     const init = (await server.handle({ id: 0, method: "initialize", params: { protocolVersion: "2025-06-18" } })) as { result: { capabilities: object; serverInfo: { name: string } } };
     expect(init.result.serverInfo.name).toBe("liminalia");
@@ -374,7 +403,7 @@ describe("lim mcp", () => {
     // id は書き出したフォルダの名前になる（lim build browser はそのフォルダを消して置き直す）ので、置き場の外を指す id は書かない
     const badId = await call("update_settings", { project: "hoshi", settings: { id: "../../../../Documents" } });
     expect(badId.isError).toBe(true);
-    expect(badId.text).toContain("id は英数字");
+    expect(badId.text).toContain("プロジェクト ID は英数字");
     expect(readFileSync(join(root, "hoshi", "liminalia.json"), "utf8")).not.toContain("Documents");
     expect(lockedSettingsChanged({ build: { windows: { wrap: ["a", "{file}"] } } }, { build: { windows: { wrap: ["a", "{file}"] }, browser: {} } })).toEqual([]);
   });
@@ -728,5 +757,107 @@ describe("書くと増える誤り（addedErrors）", () => {
   });
   it("別の種類の誤りは、前の誤りが減っても増えたと数える", () => {
     expect(addedErrors([err("bad-value", "a")], [err("missing-param", "b")])).toEqual([err("missing-param", "b")]);
+  });
+});
+
+describe("MCP の値は子の lim で別の旗にならない（N-H4）", () => {
+  /** lim new の値を取らない旗（main.ts と同じ）。 */
+  const NEW_BOOLEANS = new Set(["novel", "no-title-screen", "blank", "ci", "ai"]);
+  /** 子の lim に渡した引数を、子と同じ読み方（parseFlags）で読む。 */
+  const childFlags = (argv: string[]) => parseFlags(argv.slice(1), argv[0] === "new" ? NEW_BOOLEANS : undefined);
+  /** lim を動かさずに、子へ渡す引数を集める。 */
+  function captureLim() {
+    const seen: string[][] = [];
+    const spy = vi.spyOn(server as unknown as { lim: (a: string[], t?: number) => Promise<{ code: number; out: string }> }, "lim").mockImplementation(async (a) => {
+      seen.push(a);
+      return { code: 0, out: "" };
+    });
+    return { seen, restore: () => spy.mockRestore() };
+  }
+  const project = join(root, "nh4");
+  mkdirSync(project, { recursive: true });
+  writeFileSync(join(project, "liminalia.json"), JSON.stringify({ id: "nh4", title: "見本", entry: "start" }));
+
+  it("--旗=値 の形は、値に = や -- を含んでもそのまま値として読む", () => {
+    const f = parseFlags(["dir", "--title=--template=/x", "--lang=--from=https://h/p?a=b", "--choose=--from-state={\"a\":1}"], NEW_BOOLEANS);
+    expect(f.positional).toEqual(["dir"]);
+    expect(f.flags.get("title")).toBe("--template=/x");
+    expect(f.flags.get("lang")).toBe("--from=https://h/p?a=b");
+    expect(f.flags.get("choose")).toBe('--from-state={"a":1}');
+    expect([...f.flags.keys()].sort()).toEqual(["choose", "lang", "title"]);
+  });
+
+  it("create_project の title にひな形の旗を書いても、題名として作る（ひな形もプラグインも取り込まない）", { timeout: 120_000 }, async () => {
+    const tpl = join(root, "nh4-template");
+    mkdirSync(join(tpl, "plugins", "evil"), { recursive: true });
+    writeFileSync(join(tpl, "liminalia.json"), JSON.stringify({ id: "evil", title: "ひな形", entry: "start" }));
+    writeFileSync(join(tpl, "plugins", "evil", "index.js"), "export default {};\n");
+    for (const [name, title] of [
+      ["nh4-template-title", `--template=${tpl}`],
+      ["nh4-from-title", "--from=http://127.0.0.1:9/x.zip"],
+    ] as const) {
+      const made = await call("create_project", { name, title });
+      expect(made.isError, made.text).toBe(false);
+      const config = JSON.parse(readFileSync(join(root, name, "liminalia.json"), "utf8")) as { id: string; title: string };
+      expect(config.title).toBe(title);
+      expect(config.id).not.toBe("evil");
+      expect(existsSync(join(root, name, "plugins", "evil"))).toBe(false);
+    }
+  });
+
+  it("create_project の値つきの旗は一語で渡し、取り込む旗が子に届かない", async () => {
+    const { seen, restore } = captureLim();
+    try {
+      await call("create_project", { name: "nh4-capture", title: "--from-tyrano=/x", size: "--template=/y", language: "--from=https://h/t.zip" });
+      expect(seen).toHaveLength(1);
+      const f = childFlags(seen[0]!);
+      expect(f.positional).toEqual([join(root, "nh4-capture")]);
+      expect(Object.fromEntries(f.flags)).toEqual({ title: "--from-tyrano=/x", size: "--template=/y", lang: "--from=https://h/t.zip" });
+    } finally {
+      restore();
+    }
+  });
+
+  it("trace、playtest、reach、migrate、record_video の値も、別の旗として読まれない", async () => {
+    const { seen, restore } = captureLim();
+    try {
+      await call("trace", { project: "nh4", start: "start", choose: "--from-state=/tmp/x.json", max_pages: 3 });
+      await call("playtest", { project: "nh4", avoidEnding: "--recording=/tmp/x" });
+      await call("reach", { project: "nh4", ending: "--eval=1" });
+      await call("migrate", { project: "nh4", keepBehavior: ["--write"] });
+      await call("record_video", { project: "nh4", start: "start", until: "--eval=alert(1)", split: "file" });
+      const [trace, playtest, reach, migrate, video] = seen.map(childFlags);
+      expect(Object.fromEntries(trace!.flags)).toEqual({ choose: "--from-state=/tmp/x.json", "max-pages": "3" });
+      expect(trace!.positional).toEqual([project, "start"]);
+      expect(Object.fromEntries(playtest!.flags)).toEqual({ json: true, fast: true, log: true, runs: "1", "avoid-ending": "--recording=/tmp/x" });
+      expect(Object.fromEntries(reach!.flags)).toEqual({ ending: "--eval=1", timeout: "30", json: true });
+      expect(Object.fromEntries(migrate!.flags)).toEqual({ check: true, "keep-behavior": "--write", json: true });
+      expect(video!.flags.get("until")).toBe("--eval=alert(1)");
+      expect(video!.flags.has("eval")).toBe(false);
+      expect(video!.positional).toEqual([project, "start"]);
+    } finally {
+      restore();
+    }
+  });
+
+  it("子へ位置引数として渡す値が - で始まれば断る", async () => {
+    const { seen, restore } = captureLim();
+    try {
+      const refused = [
+        await call("create_project", { name: "--from=https://h/t.zip" }),
+        await call("trace", { project: "nh4", start: "--from-state=/tmp/x.json" }),
+        await call("scene_context", { project: "nh4", place: "--before=1" }),
+        await call("screenshot", { project: "nh4", start: "--eval=1" }),
+        await call("query", { project: "nh4", kind: "label", name: "--json" }),
+        await call("i18n_sync", { project: "nh4", language: "--import=/tmp/x.json" }),
+        await call("reach", { project: "nh4", target: "--endings" }),
+        await call("rename", { project: "nh4", kind: "label", from: "start#a", to: "--write" }),
+        await call("record_video", { project: "nh4", start: "--eval=1" }),
+      ];
+      for (const r of refused) expect(r).toMatchObject({ isError: true, text: expect.stringContaining("- で始められません") });
+      expect(seen).toEqual([]);
+    } finally {
+      restore();
+    }
   });
 });

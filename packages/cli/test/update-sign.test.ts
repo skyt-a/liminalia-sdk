@@ -70,6 +70,6 @@ describe("アップデートの一覧の署名（Ed25519）", () => {
   it("書き出しは公開鍵を game.json に入れ、読めない鍵なら止める", () => {
     const { publicKey } = u.generateSigningKey();
     expect(updateFor({ url: "https://example.com/u.json", publicKey }, null, {})).toEqual({ url: "https://example.com/u.json", startup: true, publicKey: [publicKey] });
-    expect(() => updateFor({ url: "https://example.com/u.json", publicKey: "short" }, null, {})).toThrow(/publicKey/);
+    expect(() => updateFor({ url: "https://example.com/u.json", publicKey: "short" }, null, {})).toThrow(/公開鍵/);
   });
 });

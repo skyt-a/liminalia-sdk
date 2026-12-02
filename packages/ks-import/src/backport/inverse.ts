@@ -1,4 +1,4 @@
-import { normalizeBooleanArgs, parseArgs, type Argument, type Registry } from "@liminalia/lang";
+import { normalizeBooleanArgs, parseArgs, splitSetOp, type Argument, type Registry } from "@liminalia/lang";
 import { convert, type ConvertOptions } from "../convert.ts";
 import type { TagMapping } from "../mapping.ts";
 import { parseTag } from "../lexer.ts";
@@ -478,9 +478,9 @@ export function attrEscape(v: string): string {
 
 /** `@set` の引数（`game.x = "a"`）を TyranoScript の代入文（`f.x='a'`）にする。 */
 export function jsAssignment(rest: string): string | null {
-  const s = /^(.+?)\s*(\+=|-=|\*=|\/=|=)\s*(.*)$/.exec(rest);
+  const s = splitSetOp(rest);
   if (!s) return null;
-  return `${jsExpression(s[1]!)}${s[2]}${jsExpression(s[3]!)}`;
+  return `${jsExpression(s.target)}${s.op}${jsExpression(s.value)}`;
 }
 
 /** .lim の命令の行の字面（字下げなし）。 */

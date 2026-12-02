@@ -37,4 +37,4 @@ export type {
   Script,
   Statement,
 } from "@liminalia/lang";
-export type { Args, CommandContext, StageState, TextOrigin, Value } from "@liminalia/runtime";
+export type { Args, CommandContext, InteractionDefinition, PluginContract, StateSchema, StageState, TextOrigin, Value } from "@liminalia/runtime";

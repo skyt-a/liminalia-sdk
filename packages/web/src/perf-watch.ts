@@ -260,8 +260,8 @@ export function installPerfWatch(stage: HTMLElement): PerfMonitor {
       row(devText("一番長いフレーム", "Longest frame"), `${s.frames.longest} ms`, s.frames.longest > LONG_FRAME),
     ];
     if (s.longTasks) rows.push(row(devText("長いタスク", "Long tasks"), devText(`${s.longTasks.count}（${s.longTasks.total} ms）`, `${s.longTasks.count} (${s.longTasks.total} ms)`), s.longTasks.count > 0));
-    rows.push(row(devText("JS のメモリ", "JS memory"), s.memory ? `${formatBytes(s.memory.used)} / ${formatBytes(s.memory.limit)}` : devText("取得できません", "Not available")));
-    rows.push(row(devText("DOM の要素", "DOM elements"), String(s.dom)));
+    rows.push(row(devText("メモリ", "Memory"), s.memory ? `${formatBytes(s.memory.used)} / ${formatBytes(s.memory.limit)}` : devText("取得できません", "Not available")));
+    rows.push(row(devText("画面の要素数", "Screen elements"), String(s.dom)));
     rows.push(head(devText("読み込んだ素材", "Loaded assets")));
     for (const k of ["image", "audio", "video", "font", "other"] as ResourceKind[]) {
       const n = s.resources[k].count;

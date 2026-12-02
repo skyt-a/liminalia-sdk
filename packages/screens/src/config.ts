@@ -21,7 +21,7 @@ import type { StandardScreen } from "@liminalia/lang";
  * 押すと起きること（data-role）: close（閉じる。Esc と右クリックも同じ）、page（タブ）、reset（初期設定に戻す）、export と import（セーブデータの書き出しと読み込み）、
  * reset-controls（操作を初期値に戻す）、binding の change（次に押したキーかボタンを割り当てる。もう一度押すとやめる）。
  */
-export const CONFIG_TEMPLATE = `<template data-part="screen" data-version="1">
+export const CONFIG_TEMPLATE = `<template data-part="screen" data-version="2">
 <div class="lm-screen lm-config">
   <header class="lm-screen-header">
     <h2 class="lm-screen-title" data-text="config.heading"></h2>
@@ -259,6 +259,11 @@ export const CONFIG_TEMPLATE = `<template data-part="screen" data-version="1">
       <div class="lm-config-control"><span class="lm-config-end">0</span><input class="lm-range"><span class="lm-config-end">100</span></div>
       <output class="lm-config-value" data-field="se"></output>
     </div>
+    <div class="lm-config-row" data-setting="ambience">
+      <span class="lm-config-label" data-text="config.ambience"></span>
+      <div class="lm-config-control"><span class="lm-config-end">0</span><input class="lm-range"><span class="lm-config-end">100</span></div>
+      <output class="lm-config-value" data-field="ambience"></output>
+    </div>
     <div class="lm-config-row" data-setting="voice">
       <span class="lm-config-label" data-text="config.voice"></span>
       <div class="lm-config-control"><span class="lm-config-end">0</span><input class="lm-range"><span class="lm-config-end">100</span></div>
@@ -353,7 +358,7 @@ export const CONFIG_TEMPLATE = `<template data-part="screen" data-version="1">
 export const CONFIG_SCREEN: StandardScreen = {
   template: CONFIG_TEMPLATE,
   roles: ["close", "page", "reset", "export", "import", "reset-controls", "change"],
-  fields: ["textSpeed", "autoWait", "windowOpacity", "textScale", "master", "bgm", "se", "voice", "filter-label", "preview", "controls", "label", "lang", "volume", "keys", "waiting"],
+  fields: ["textSpeed", "autoWait", "windowOpacity", "textScale", "master", "bgm", "se", "ambience", "voice", "filter-label", "preview", "controls", "label", "lang", "volume", "keys", "waiting"],
   required: [["close"]],
   replacedBy: ["screens.config", "system"],
   settings: [
@@ -387,6 +392,7 @@ export const CONFIG_SCREEN: StandardScreen = {
     "mute",
     "bgm",
     "se",
+    "ambience",
     "voice",
     "voiceStopOnPage",
     "duckBgm",

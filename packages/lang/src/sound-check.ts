@@ -503,7 +503,7 @@ export function checkSound(input: SoundCheckInput): Diagnostic[] {
             message: "@stop-bgm の時点で BGM は鳴っていません（どの流れから来ても止める曲がありません）",
             file: w.file,
             line: at,
-            hint: "要らなければこの行を消します（BGM を鳴らすつもりだったなら、前に @bgm を書きます）",
+            hint: "不要であればこの行を削除します（BGM を鳴らすつもりだったなら、前に @bgm を書きます）",
             ...deleteLine,
           });
         }
@@ -527,7 +527,7 @@ export function checkSound(input: SoundCheckInput): Diagnostic[] {
                 message: "stop-bgm=true の時点で BGM は鳴っていません（どの流れから来ても止める曲がありません）",
                 file: w.file,
                 line: at,
-                hint: "要らなければ stop-bgm=true を消します（BGM を鳴らすつもりだったなら、前に @bgm を書きます）",
+                hint: "不要であれば stop-bgm=true を削除します（BGM を鳴らすつもりだったなら、前に @bgm を書きます）",
                 fix: { kind: "replace", find: " stop-bgm=true", with: "" },
               });
             }
@@ -556,7 +556,7 @@ export function checkSound(input: SoundCheckInput): Diagnostic[] {
             message: `@stop-se の時点でチャンネル ${c} の効果音は鳴っていません（どの流れから来ても止める音がありません）`,
             file: w.file,
             line: at,
-            hint: "要らなければこの行を消します（ループの効果音を鳴らすつもりだったなら、前に @se … loop=true を書きます）",
+            hint: "不要であればこの行を削除します（ループの効果音を鳴らすつもりだったなら、前に @se … loop=true を書きます）",
             ...deleteLine,
           });
         }
@@ -771,7 +771,7 @@ export function checkSound(input: SoundCheckInput): Diagnostic[] {
         message: `ここから BGM も環境音も鳴らないまま、本文が ${count} 行続きます（${end.file}:${end.line} まで）`,
         file: start.file,
         line: start.line,
-        hint: `この前で @bgm か、環境音（@se … loop=true）を鳴らします。わざと音を消した場面なら、liminalia.json の check.sound.quiet に "${start.scene}" を足します（知らせる行数は check.sound.silence。既定 ${DEFAULT_SILENCE_LINES}）`,
+        hint: `この前で @bgm か、環境音（@se … loop=true）を鳴らします。わざと音を消したシーンなら、liminalia.json の check.sound.quiet に "${start.scene}" を追加します（知らせる行数は check.sound.silence。既定 ${DEFAULT_SILENCE_LINES}）`,
       });
     }
   }
@@ -783,7 +783,7 @@ export function checkSound(input: SoundCheckInput): Diagnostic[] {
       message: `${from} で鳴らしたループの効果音 ${loop.file}（チャンネル ${c}）が、${file} でも鳴り続けています`,
       file,
       line,
-      hint: `場面が替わったなら、${file} へ移る前か ${file} の頭で @stop-se channel=${c} を書きます。続けて鳴らすなら liminalia.json の check.sound.carry に "${loop.file}" を足します`,
+      hint: `シーンが替わったなら、${file} へ移る前か ${file} の頭で @stop-se channel=${c} を書きます。続けて鳴らすなら liminalia.json の check.sound.carry に "${loop.file}" を追加します`,
     });
   }
   return out;
@@ -844,7 +844,7 @@ function readSoundConfig(raw: unknown, scripts: ReadonlyMap<string, Script>, out
     const [file = "", label] = q.split("#");
     const script = scripts.get(file);
     if (!script || (label !== undefined && !script.body.some((s) => s.kind === "label" && s.name === label))) {
-      out.push({ severity: "warning", code: "bad-config", message: `check.sound.quiet の ${q} の場面がシナリオにありません`, file: FILE, line: 1 });
+      out.push({ severity: "warning", code: "bad-config", message: `check.sound.quiet の ${q} のシーンがシナリオにありません`, file: FILE, line: 1 });
     }
     config.quiet.add(q);
   }

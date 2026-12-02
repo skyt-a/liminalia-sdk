@@ -45,13 +45,14 @@ const full: Required<RuntimeOptions> = {
   cast: {},
   autoLayout: { enter: "start" },
   voiceLock: { version: 1, lines: {} } as unknown as NonNullable<RuntimeOptions["voiceLock"]>,
-  afterLoad: "a#after",
   cg: () => true,
   chatDialogue: { me: "わたし" },
   inlineChoices: true,
   stripQuotes: () => true,
   gameVersion: "1.2.0",
+  saveMigrations: [],
   programCache: new Map(),
+  fastHeadless: false,
 };
 
 describe("「次の選択肢へ」「次の未読へ」の先流しの実行器の設定", () => {

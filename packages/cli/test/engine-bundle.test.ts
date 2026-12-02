@@ -3,10 +3,10 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writ
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createPackage } from "@electron/asar";
-import { parseAst } from "rollup/parseAst";
+import { parseAst } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { engineBundle } from "../src/commands/size.ts";
-import { squeezeTemplates, stripDocs } from "../src/strip-docs.ts";
+import { docHelpers, squeezeTemplates, stripDocs } from "../src/strip-docs.ts";
 
 const TEMPLATE = resolve(import.meta.dirname, "../../../templates/default");
 const LIM = resolve(import.meta.dirname, "../bin/lim.mjs");
@@ -22,10 +22,13 @@ const LIM = resolve(import.meta.dirname, "../bin/lim.mjs");
 // 利用者が決めてすべての目安を 270 KB に上げた（書き直したあとは 260.9 KB）。遊び始める前に読む分の目安 240 KB は変えない
 // 段 f3 でコンフィグをテンプレートで書き直したあとは、遊び始める前に読むものが 227.4 KB から 226.7 KB、すべてが 260.9 KB から 261.6 KB
 // 2026-11-22: @define・@with の中のラベルへ飛んだときのエラーを足したらすべてが 270.1 KB になったので、すべての目安を 272 KB に上げた
-const ENGINE_GZIP_BUDGET = 240 * 1024;
+// 2026-11-27: 遊び始める前に読むものが 240.0 KB（245,790 バイト）で目安を 30 バイト超えたので、利用者が決めて 248 KB に上げた
+const ENGINE_GZIP_BUDGET = 248 * 1024;
 // 2026-11-22: プラグインとの約束（@liminalia/sdk）を約束だけにし、描画の部品を sdk へ登録する口（web の index.ts）を足したら、
 // ゲームが使っていない描画の部品も束に残るようになり 273.2 KB になったので、すべての目安を 276 KB に上げた
-const ENGINE_ALL_GZIP_BUDGET = 276 * 1024;
+// 2026-11-27: 遊び始める前に読む分の確かめが先に落ちていたので見えていなかったが、すべてが 279.8 KB（286,490 バイト）で目安を超えていた。
+// 作業の前の HEAD と比べて増えたのは 31 バイトで、前から超えていた。利用者が決めて 284 KB に上げた
+const ENGINE_ALL_GZIP_BUDGET = 284 * 1024;
 
 const strip = (code: string, table = false) => stripDocs(code, parseAst(code), table);
 
@@ -63,6 +66,24 @@ export const SPEC = { params: { ...filterParam("このボイスのフィルタ�
     const out = strip(code);
     expect(out).not.toMatch(/こもった音|このボイスのフィルター|見出し|Label|説明|"Doc"|場所の名前/);
     expect(out).toContain('"places"');
+    expect(() => parseAst(out)).not.toThrow();
+  });
+
+  it("説明にしか使わない引数を持つ部品と、ほかのファイルから読んだ説明の部品の引数も外す", () => {
+    // registry-play.ts の soundFilterParam(doc) を registry.ts が読み、説明の切れ端を渡す形
+    const play = `export function soundFilterParam(doc, required = false) { return { filter: { doc: \`\${doc}（muffled）\` } }; }`;
+    const exported = docHelpers(parseAst(play)).exported;
+    expect([...exported]).toEqual([["soundFilterParam", [0]]]);
+    const code = `import { soundFilterParam } from "./registry-play.ts";
+const soundFilterParams = (what) => ({ ...soundFilterParam(\`\${what}に掛ける音のフィルター\`) });
+const targetParams = (what, layers) => ({ name: t.string(\`\${what}対象の名前\`), layer: t.enum(layers, \`\${what}レイヤー\`) });
+const kept = (what) => ({ name: what, doc: \`\${what}の説明\` });
+export const SPEC = { params: { ...soundFilterParams("効果音"), ...targetParams("動かす", LAYERS), ...kept("残す名前") } };`;
+    const out = stripDocs(code, parseAst(code), false, (source) => (source === "./registry-play.ts" ? exported : undefined));
+    expect(out).not.toMatch(/に掛ける音のフィルター|効果音|対象の名前|動かす|レイヤー|の説明/);
+    // 説明のほかにも使う引数（kept の name）と、説明でない引数（layers）は残す
+    expect(out).toContain('kept("残す名前")');
+    expect(out).toContain('targetParams("", LAYERS)');
     expect(() => parseAst(out)).not.toThrow();
   });
 

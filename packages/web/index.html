@@ -75,8 +75,8 @@
         lmNotice.id = "lm-file-notice";
         lmNotice.setAttribute("role", "alert");
         (lmJa
-          ? ["ファイルを直接開いても遊べません（ブラウザがゲームの読み込みを止めるため）。", "Web に置いたページで開くか、Liminalia Studio の書き出しの画面の「ブラウザで開く」で開いてください。"]
-          : ["This game can't be played by opening the file directly (the browser blocks loading the game).", "Open it from a web page, or with Open in browser on the Export screen of Liminalia Studio."]
+          ? ["このファイルは直接開いて遊ぶことができません。", "公開先の Web ページ、または Web サーバー経由でブラウザから開いてください。"]
+          : ["This game can't be played by opening the file directly.", "Open it from a web page or through a web server in your browser."]
         ).forEach(function (text) {
           var p = document.createElement("p");
           p.textContent = text;

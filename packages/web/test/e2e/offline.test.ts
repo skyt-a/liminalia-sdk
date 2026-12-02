@@ -104,15 +104,11 @@ describe.skipIf(!e2e)("オフラインで遊ぶ（書き出したブラウザ版
         await p.goto(url);
         await p.waitForFunction(() => !!window.__liminalia, null, { timeout: 60_000 });
         await p.waitForFunction(() => !!navigator.serviceWorker?.controller, null, { timeout: 30_000 });
-        await p.waitForFunction(
-          async (file) => {
-            const names = await caches.keys();
-            const n = names.find((x) => x.startsWith("lm-"));
-            return !!n && !!(await (await caches.open(n)).match(new URL(`project/scenario/${file}`, location.href).toString()));
-          },
-          scenario,
-          { timeout: 30_000, polling: 500 },
-        );
+        await expect.poll(() => p.evaluate(async (file) => {
+          const names = await caches.keys();
+          const n = names.find((x) => x.startsWith("lm-"));
+          return !!n && !!(await (await caches.open(n)).match(new URL(`project/scenario/${file}`, location.href).toString()));
+        }, scenario), { timeout: 30_000 }).toBe(true);
         expect(await p.evaluate(() => window.__liminalia!.checkBuild!()), name).toBe(false);
         // 新しい版を置く（版の印、台本、Service Worker）
         writeFileSync(join(dir, "project/build.json"), JSON.stringify({ ...cfg, date: new Date(Date.now() + 60_000).toISOString() }));
@@ -122,9 +118,8 @@ describe.skipIf(!e2e)("オフラインで遊ぶ（書き出したブラウザ版
         expect(await p.evaluate(() => window.__liminalia!.checkBuild!()), name).toBe(true);
         expect(await p.locator(".lm-update").isVisible(), name).toBe(true);
         // 前の版の Service Worker が動いている間は、台本も前の版のまま
-        await p.waitForFunction(() => navigator.serviceWorker.getRegistration().then((r) => !!r?.waiting), null, { timeout: 30_000, polling: 300 });
         expect(await read(), name).toBe(before);
-        // 読み直すと、新しい版の Service Worker に替わって新しい台本を読む
+        // 更新の表示が出たら、Worker のインストールを自分で待たなくても読み直せる。
         await Promise.all([p.waitForEvent("load", { timeout: 30_000 }), p.locator(".lm-update-reload").click()]);
         await p.waitForFunction(() => !!window.__liminalia, null, { timeout: 60_000 });
         expect(await read(), name).toContain("新しい版の行。");
