@@ -22,7 +22,7 @@ export { applyCastToTatieSettings, castFromTatieSettings, mergeCast, type TatieS
 export { imageSize } from "./image-size.ts";
 export { convertJsAssignments, convertJsExpression } from "./js-expr.ts";
 export { hasInlineRuby, inlineRubyPlain, splitInlineRuby, type InlineRubyPart } from "./inline-ruby.ts";
-// 取り込み（ファイルを読み書きする）は Node 専用の入口 @liminalia/ks-import/node から。ここでは型だけ出す
+// 取り込み（ファイルを読んで書き出す）は Node 専用の入口 @liminalia/ks-import/node から。ここでは型だけ出す
 export type { AfterImportContext, AfterImportResult, ImportOptions, ImportReport, TyranoImportProfile, WriteCastContext } from "./import.ts";
 
 // プラグインの約束（@liminalia/sdk/import）が呼ぶ実装を登録する

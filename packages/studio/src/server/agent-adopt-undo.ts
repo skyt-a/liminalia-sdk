@@ -75,7 +75,7 @@ const isAsset = (v: unknown): v is AdoptUndoAsset => {
   return !!a && typeof a === "object" && insideProject(a.from) && insideProject(a.to) && typeof a.overwrote === "boolean" && typeof a.size === "number" && typeof a.stamp === "number";
 };
 
-/** 控えの置き場の読み書きと片付け。 */
+/** 控えの置き場への出し入れと片付け。 */
 export class AdoptUndoStore {
   private swept = false;
 

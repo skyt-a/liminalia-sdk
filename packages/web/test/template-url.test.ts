@@ -2,7 +2,7 @@ import { checkScreenTemplates } from "@liminalia/lang";
 import { screenTemplateRules } from "@liminalia/screens/rules";
 import { describe, expect, it } from "vitest";
 import { STANDARD_TEMPLATES } from "@liminalia/screens";
-import { pageLink, safeCss, safeUrl, unsafeUrl } from "../src/system/template.ts";
+import { attrValue, pageLink, safeCss, safeUrl, unsafeUrl } from "../src/system/template.ts";
 
 /**
  * 画面の型の URL の関門（src/system/template.ts の safeUrl、pageLink、unsafeUrl）。
@@ -91,6 +91,104 @@ describe("型の URL の関門", () => {
   });
 });
 
+/** CSS のエスケープを、ブラウザが読むときと同じに解く（16 進の後の空白一つも食う）。掃除の結果を確かめる物差し。 */
+const unescapeCss = (css: string) =>
+  css.replace(/\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\n\r\f])?|([^\n\r\f]))/g, (_w, hex: string | undefined, ch: string | undefined) => {
+    if (hex === undefined) return ch!;
+    const n = Number.parseInt(hex, 16);
+    return n === 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff) ? "\ufffd" : String.fromCodePoint(n);
+  });
+
+describe("見た目の掃除（safeCss）", () => {
+  /** 掃除のあとも外（e.example）を読みに行っていた書き方。 */
+  const LOADS = [
+    '@im@import x;port "https://e.example/a.css";',
+    "@im@import x;port url(https://e.example/a.css);",
+    "@i@im@import x;port y;mport 'https://e.example/a.css';",
+    "@\\69mport 'https://e.example/a.css';",
+    "@IMPORT 'https://e.example/a.css';",
+    "a{background:\\75rl(https://e.example/x.png)}",
+    "a{background:\\75 rl(https://e.example/x.png)}",
+    "a{background:\\55\\52\\4c(https://e.example/x.png)}",
+    "a{background:u\\rl(https://e.example/x.png)}",
+    'a{background:image-set("https://e.example/x.png" 1x)}',
+    "a{background:image-set('https://e.example/x.png' 1x, 'b.png' 2x)}",
+    'a{background:-webkit-image-set("https://e.example/x.png" 1x)}',
+    'a{background:image("https://e.example/x.png")}',
+    'a{background:IMAGE-SET("//e.example/x.png" 1x)}',
+    'a{background:image\\2dset("https://e.example/x.png" 1x)}',
+    'a{background:image-set(url(https://e.example/x.png) 1x)}',
+    "a{background:url(\\2f\\2f e.example/x.png)}",
+    'a{background:url("https\\3a //e.example/x.png")}',
+    'a{background:url("\\68ttps://e.example/x.png")}',
+    'a{background:url("https://e.example/x\'y.png")}',
+    'a{background:url("https://e.example/a).png")}',
+    "a{background:url('https://e.example/a\"b.png')}",
+    "a{background:uexpression(rl(https://e.example/x.png))}",
+    "a{background:u-moz-bindingrl(https://e.example/x.png)}",
+    '@im-moz-bindingport "https://e.example/a.css";',
+    "a{background:url(  https://e.example/x.png  )}",
+    'a{background:url(\n"https://e.example/x.png"\n)}',
+  ];
+
+  /** 掃除の結果のエスケープを解いて、外（e.example）を読む形が残っているか（名前の頭が別の字につながったもの、uexpression( などは関数として読まれない）。 */
+  const loads = (css: string) => /(?<![\w-])(?:url|(?:-webkit-)?image-set|image|src)\([^;}]*e\.example|@import[^;]*e\.example/i.test(unescapeCss(css));
+
+  it("外を読む書き方は、どの形でも残らない（掃除の結果のエスケープを解いても、外を読む形が無い）", () => {
+    expect(loads('@import "https://e.example/a.css";') && loads("a{background:url(https://e.example/x.png)}") && loads('a{background:image-set("https://e.example/x.png" 1x)}')).toBe(true);
+    for (const css of LOADS) expect(loads(safeCss(css)), JSON.stringify(css)).toBe(false);
+  });
+
+  it("image-set() の中で var()、env()、attr() を使ったもの（中の URL を前もって確かめられない）は外す", () => {
+    for (const css of ['a{--u:"https://e.example/x.png";background:image-set(var(--u) 1x)}', "a{background:-webkit-image-set(env(x) 1x)}", "a{background:image-set(attr(data-u) 1x)}", "a{background:image-set(\\76 ar(--u) 1x)}"])
+      expect(safeCss(css), JSON.stringify(css)).not.toMatch(/image-set\(/i);
+  });
+
+  it("正しい書き方は変えない（エスケープ、相対の url()、絵の data:、相対の image-set）", () => {
+    const KEEP = [
+      'q::before{content:"\\201C"}',
+      ".a\\:hover{color:red}",
+      ".\\31 0{color:red}",
+      'a{font-family:"\\30d2\\30e9\\30ae\\30ce"}',
+      "a{background:url(assets/image/a.png)}",
+      'a{background:url("assets/image/a b.png")}',
+      "a{background:url( './a.png' )}",
+      "a{background:url(data:image/png;base64,AAAA)}",
+      'a{background:image-set("assets/a.png" 1x, "assets/a@2x.png" 2x)}',
+      'a{background:image-set("a.avif" type("image/avif"), "a.png" type("image/png"))}',
+      "a{clip-path:url(#m)}",
+      'a::after{content:"@import url(x)"}',
+      "a{color:red}/* url(https://e.example/x.png) */",
+      "a{--url:1px;width:calc(var(--url) * 2)}",
+    ];
+    for (const css of KEEP) expect(safeCss(css), JSON.stringify(css)).toBe(css);
+  });
+});
+
+describe("data-attr-* で書く値", () => {
+  const BASE_URL = "http://localhost:5173/game/index.html";
+  it("style は見た目の掃除を通す", () => {
+    expect(unescapeCss(attrValue("style", "background:\\75rl(https://e.example/x.png)", BASE_URL) ?? "")).not.toContain("e.example");
+    expect(attrValue("style", "background:url(https://e.example/x.png)", BASE_URL)).toBe("background:none");
+    expect(attrValue("STYLE", 'background:image-set("https://e.example/x.png" 1x)', BASE_URL)).toBe("background:none");
+    expect(attrValue("style", "color:red", BASE_URL)).toBe("color:red");
+  });
+
+  it("URL の属性は、相対、同じオリジン、絵の data:、blob: だけ。外のオリジンは書かない", () => {
+    for (const v of ["https://e.example/x.png", "http://localhost:5174/assets/a.png", "//e.example/x.png", "https://localhost:5173/assets/a.png", "javascript:alert(1)", "data:text/html,x", "liminalia://game/assets/a.png"])
+      expect(attrValue("src", v, BASE_URL), JSON.stringify(v)).toBe(null);
+    for (const v of ["assets/image/a.png", "packs/p/assets/image/a.png", "/__liminalia/studio/api/agents/draft-image?id=1&path=image%2Fa.png", "http://localhost:5173/game/assets/a.png?studioImage=2", "data:image/jpeg;base64,AAAA", "blob:http://localhost:5173/0b6f"])
+      expect(attrValue("src", v, BASE_URL), JSON.stringify(v)).toBe(v);
+    // デスクトップ版（liminalia://game）とスマホのアプリ（https://appassets.androidplatform.net、app://）の同じ場所の絶対 URL
+    expect(attrValue("src", "liminalia://game/assets/a.png", "liminalia://game/index.html")).toBe("liminalia://game/assets/a.png");
+    expect(attrValue("src", "liminalia://other/assets/a.png", "liminalia://game/index.html")).toBe(null);
+    expect(attrValue("src", "https://appassets.androidplatform.net/assets/a.png", "https://appassets.androidplatform.net/index.html")).toBe("https://appassets.androidplatform.net/assets/a.png");
+    expect(attrValue("src", "app://game/assets/a.png", "app://game/index.html")).toBe("app://game/assets/a.png");
+    expect(attrValue("srcset", "assets/a.png 1x, https://e.example/a.png 2x", BASE_URL)).toBe(null);
+    expect(attrValue("srcset", "assets/a.png 1x, assets/a@2x.png 2x", BASE_URL)).toBe("assets/a.png 1x, assets/a@2x.png 2x");
+  });
+});
+
 describe("標準の画面の型の見た目", () => {
   it("<style> と style 属性は、安全にしても直す前と同じ（外す url() が無い）", () => {
     for (const [name, html] of Object.entries(STANDARD_TEMPLATES)) {
@@ -111,6 +209,15 @@ describe("lim check の写し（@liminalia/lang）と、遊ぶ側の判定がそ
 </template>`;
     return checkScreenTemplates({ templates: { confirm: FILE }, rules, read: (f) => (f === FILE ? html : null) }).some((d) => d.code === "template-unsafe");
   };
+
+  it("見た目（<style> と style 属性）: lim check が知らせるのは、遊ぶ側の掃除が変えるときだけ", () => {
+    const CSS = ['@im@import x;port "https://e.example/a.css";', "a{background:\\75rl(https://e.example/x.png)}", 'a{background:image-set("https://e.example/x.png" 1x)}', 'a{background:url("https://e.example/a).png")}', "a{background:url(\\2f\\2f e.example/x.png)}", 'q::before{content:"\\201C"}', ".\\31 0{color:red}", "a{background:url(assets/a.png)}", 'a{background:image-set("assets/a.png" 1x)}'];
+    for (const css of CSS) {
+      expect(warned(`<style>${css}</style>`), `<style> ${JSON.stringify(css)}`).toBe(safeCss(css) !== css);
+      const inline = css.replace(/^[^{]*\{|\}$/g, "");
+      if (!inline.startsWith("@")) expect(warned(`<p style="${attr(inline)}">x</p>`), `style ${JSON.stringify(inline)}`).toBe(safeCss(inline) !== inline);
+    }
+  });
 
   it("src の値", () => {
     for (const v of [...GOOD.filter((g) => g !== ""), ...BAD]) expect(warned(`<img src="${attr(v)}">`), JSON.stringify(v)).toBe(!safeUrl(v));

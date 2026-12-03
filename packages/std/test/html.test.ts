@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { check, CORE_COMMANDS, createRegistry, parse } from "@liminalia/lang";
+import { check, CORE_COMMANDS, createRegistry, parse, scanHtml } from "@liminalia/lang";
 import { HeadlessHost, Runtime, type PresentEvent, type SaveData, type Value } from "@liminalia/runtime";
 import { combinePlugins } from "@liminalia/plugin-host";
 import std, { htmlState as H, imageState as S } from "../src/commands/index.ts";
@@ -117,5 +117,33 @@ describe("@html", () => {
       // @html の例は data-jump のボタンを持つので wait=true を書く（書かないと html-jump-without-wait の警告になる）
       expect([name, check(parse(src, "t.lim"), { registry }).map((d) => d.code)]).toEqual([name, []]);
     }
+  });
+});
+
+describe("@html の style 属性の掃除（src/web/html.ts の unsafeStyle と、lim check の html-external-url）", () => {
+  /** 外を読む書き方（エスケープ、url() を使わない書き方も）。 */
+  const LOADS = [
+    "background:url(https://e.example/x.png)",
+    "background:\\75rl(https://e.example/x.png)",
+    "background:\\75 rl(https://e.example/x.png)",
+    "background:u\\rl(https://e.example/x.png)",
+    'background:image-set("https://e.example/x.png" 1x)',
+    'background:-webkit-image-set("https://e.example/x.png" 1x)',
+    'background:image\\2dset("https://e.example/x.png" 1x)',
+    "background:uexpression(rl(https://e.example/x.png))",
+    "background:image-set(var(--u) 1x)",
+  ];
+  const KEEP = ["color:red", 'font-family:"\\30d2\\30e9\\30ae\\30ce"', "margin:0 auto;padding:4px"];
+  const warned = (style: string) => scanHtml(`<div style='${style}'>x</div>`).issues.some((i) => i.code === "html-external-url");
+
+  it("外を読むものは捨てる", async () => {
+    const { unsafeStyle } = await import("../src/web/html.ts");
+    for (const s of LOADS) expect(unsafeStyle(s), JSON.stringify(s)).toBe(true);
+    for (const s of KEEP) expect(unsafeStyle(s), JSON.stringify(s)).toBe(false);
+  });
+
+  it("lim check も同じものを知らせる", () => {
+    for (const s of LOADS) expect(warned(s), JSON.stringify(s)).toBe(true);
+    for (const s of KEEP) expect(warned(s), JSON.stringify(s)).toBe(false);
   });
 });

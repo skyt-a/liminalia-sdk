@@ -90,7 +90,7 @@ export async function backportTyrano(o: BackportOptions): Promise<BackportReport
   const base = new Map<string, { ks: string; lim: string; file: (typeof entries)[number][1] }>();
   const notes: string[] = [];
   for (const [lim, f] of entries) {
-    // 対応表の .ks のパスは基準のフォルダの中だけ（../ や絶対パスで外を読み書きしない）
+    // 対応表の .ks のパスは基準のフォルダの中だけ（../ や絶対パスで外のファイルに触れない）
     if (!isPlainRelative(f.source!) || !isPlainRelative(lim)) throw new Error(`対応表の ${lim}（${f.source}）が基準のフォルダの外を指しています`);
     const ksPath = join(o.baseKs, f.source!);
     const limPath = join(o.baseLim, lim);

@@ -1,3 +1,4 @@
+import { cleanCss } from "@liminalia/lang";
 import { button as uiButton, type UiSoundKind } from "../ui-parts.ts";
 import { TEXT } from "./strings.ts";
 import { runScreenScript, type ScreenScriptApi } from "./screen-script.ts";
@@ -118,12 +119,30 @@ export function unsafeUrl(value: string): boolean {
   return /^(javascript|vbscript):|^data:(?!image\/(?!svg))/i.test(urlForm(value));
 }
 
-/** 見た目の文字から、外を読むもの（@import、外の url()、古いブラウザの expression と -moz-binding）を外す。 */
+/**
+ * 見た目の文字から、外を読むもの（@import、外の URL の url() と image-set()、古いブラウザの expression と -moz-binding）を外す。
+ * ブラウザと同じ読み方で探す（CSS のエスケープ、引用の中の括弧も。@liminalia/lang の css-urls.ts）。外したあとにつながって出来たものも外す。
+ */
 export function safeCss(css: string): string {
-  return css
-    .replace(/@import[^;]*;?/gi, "")
-    .replace(/url\(\s*(['"]?)([^)'"]*)\1\s*\)/gi, (whole, _q: string, url: string) => (safeUrl(url) ? whole : "none"))
-    .replace(/expression\s*\(|-moz-binding/gi, "");
+  return cleanCss(css, safeUrl).css;
+}
+
+/**
+ * data-attr-* で URL の属性に書いてよい値: 型と同じもの（相対、#、絵の data:、blob:）と、ページと同じ場所（スキームとホスト）の絶対 URL
+ * （制作画面のプレビューの絵の版つきの URL、デスクトップ版の liminalia://game など。エンジンが作る形）。外の場所と、動くものは書かない。
+ * スキームとホストで比べる（liminalia: や app: の origin は "null" になり、比べられないため）。
+ */
+export function attrUrl(value: string, base: string): boolean {
+  if (unsafeUrl(value)) return false;
+  if (safeUrl(value)) return true;
+  try {
+    const url = new URL(urlForm(value), base);
+    const page = new URL(base);
+    return url.protocol === page.protocol && url.host === page.host && url.host !== "";
+  } catch {
+    // URL として読めない。書かない
+    return false;
+  }
 }
 
 /**
@@ -140,6 +159,9 @@ interface ElementApi {
   remove(el: Element): void;
   localName(el: Element): string;
   setText(el: Element, text: string): void;
+  /** el の中で selector に合う要素（el は含まない）。 */
+  find(el: Element, selector: string): Element[];
+  listen(el: Element, type: string, fn: (e: Event) => void): void;
 }
 let elementApi: ElementApi | undefined;
 function dom(): ElementApi {
@@ -147,7 +169,8 @@ function dom(): ElementApi {
   const p = Element.prototype;
   const localName = Object.getOwnPropertyDescriptor(p, "localName")!.get!;
   const textContent = Object.getOwnPropertyDescriptor(Node.prototype, "textContent")!.set!;
-  const { getAttributeNames, getAttribute, setAttribute, removeAttribute, remove } = p;
+  const { getAttributeNames, getAttribute, setAttribute, removeAttribute, remove, querySelectorAll } = p;
+  const { addEventListener } = EventTarget.prototype;
   elementApi = {
     names: (el) => Reflect.apply(getAttributeNames, el, []) as string[],
     get: (el, name) => Reflect.apply(getAttribute, el, [name]) as string | null,
@@ -156,6 +179,8 @@ function dom(): ElementApi {
     remove: (el) => Reflect.apply(remove, el, []),
     localName: (el) => Reflect.apply(localName, el, []) as string,
     setText: (el, text) => Reflect.apply(textContent, el, [text]),
+    find: (el, selector) => [...(Reflect.apply(querySelectorAll, el, [selector]) as NodeListOf<Element>)],
+    listen: (el, type, fn) => Reflect.apply(addEventListener, el, [type, fn]),
   };
   return elementApi;
 }
@@ -315,6 +340,7 @@ export function renderPart(t: ScreenTemplate, part: string, data: TemplateData =
     }
   }
   fill(el, data);
+  stopSubmit(el);
   let fields = data.fields;
   return {
     el,
@@ -340,6 +366,24 @@ export function renderPart(t: ScreenTemplate, part: string, data: TemplateData =
   };
 }
 
+/**
+ * 部品の中の <form> の送信を止める（要素は残す。method="dialog" の送信は止めない）。送信のボタン、欄で Enter、requestSubmit で、ゲームのページを好きな引数つきで
+ * 開き直させない（送り先の属性は掃除で外すので、送り先は同じページになる）。submit の知らせは届くので、画面の JS の受け取りは動く。
+ * 中身を別の要素へ移す画面（選択肢の層）でも効くよう、部品の根ではなく、写した form のそれぞれに付ける。
+ * 欄の name で form の addEventListener などが上書きされうるので、要素のプロパティを直に読まない（dom()）。
+ */
+function stopSubmit(el: HTMLElement): void {
+  const d = dom();
+  const forms = d.localName(el) === "form" ? [el, ...d.find(el, "form")] : d.find(el, "form");
+  for (const form of forms)
+    d.listen(form, "submit", (e) => {
+      // method="dialog" の送信は、ページを移らず <dialog> を閉じるだけなので止めない（送信のボタンの formmethod が先）
+      const submitter = (e as SubmitEvent).submitter;
+      const method = (submitter ? d.get(submitter, "formmethod") : null) ?? d.get(form, "method");
+      if (method?.trim().toLowerCase() !== "dialog") e.preventDefault();
+    });
+}
+
 /** 値を書く（data-field の文字と data-attr-* の属性）。 */
 function values(el: HTMLElement, fields: TemplateData["fields"]): void {
   // 要素のプロパティは直に読まない（form の欄の name で上書きされる。上の dom()）
@@ -354,13 +398,25 @@ function values(el: HTMLElement, fields: TemplateData["fields"]): void {
       const name = attr.slice("data-attr-".length);
       const v = fields?.[d.get(e, attr) ?? ""];
       if (!name || UNSAFE_ATTR.test(name)) continue;
-      const lower = name.toLowerCase();
-      // リンクは型と同じくページの中の # だけ。ほかの URL は動くもの（javascript: など）だけを断る（素材の URL はエンジンが作る）
-      const bad = LINK_ATTRS.has(lower) ? !pageLink(String(v)) : URL_ATTRS.has(lower) && unsafeUrl(String(v));
-      if (v === undefined || v === "" || bad) d.unset(e, name);
-      else d.set(e, name, String(v));
+      const out = attrValue(name, v, document.baseURI);
+      if (out === null) d.unset(e, name);
+      else d.set(e, name, out);
     }
   }
+}
+
+/** data-attr-* で属性に書く文字（書かないなら null）。base は URL を解く元（ページの baseURI）。 */
+export function attrValue(name: string, v: string | number | undefined, base: string): string | null {
+  if (v === undefined || v === "") return null;
+  const value = String(v);
+  const lower = name.toLowerCase();
+  // リンクは型と同じくページの中の # だけ。ほかの URL は、型の許すものと、ページと同じ場所の絶対 URL（素材の URL はエンジンが作る）
+  if (LINK_ATTRS.has(lower)) return pageLink(value) ? value : null;
+  if (lower === "srcset") return value.split(",").every((s) => attrUrl(s.trim().split(/\s+/)[0] ?? "", base)) ? value : null;
+  if (URL_ATTRS.has(lower)) return attrUrl(value, base) ? value : null;
+  // 見た目は静的な style 属性と同じく掃除する
+  if (lower === "style") return safeCss(value);
+  return value;
 }
 
 function fill(el: HTMLElement, data: TemplateData): void {

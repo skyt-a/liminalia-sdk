@@ -153,7 +153,7 @@ describe("型付きの状態", () => {
   interface Stamps {
     list: { image: string; x: number }[];
   }
-  it("as unknown as Value と書かずに読み書きし、写しを入れる", () => {
+  it("as unknown as Value と書かずに値を読んで書き、写しを入れる", () => {
     const stamps = defineState<Stamps>("demo.stamps", () => ({ list: [] }));
     const extra: Record<string, Value> = {};
     expect(stamps.get(extra)).toBeUndefined();

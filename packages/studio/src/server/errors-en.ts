@@ -104,7 +104,7 @@ const CATALOG: readonly CatalogEntry[] = [
   ["{0} のフォルダには{1}（{2}）だけを置けます。{3} は別の種類のフォルダへ追加してください", "The {0} folder only holds {1} ({2}). Add {3} to a folder of another kind"],
   ["空のファイルは追加できません", "An empty file can't be added"],
   ["ファイルが大きすぎます", "The file is too large"],
-  ["プロジェクトのデータは .json だけを読み書きできます: {0}", "Only .json files can be read and written as project data: {0}"],
+  ["プロジェクトのデータとして扱えるのは .json だけです: {0}", "Only .json files can be used as project data: {0}"],
   ["{0}の名前として使えません: {1}", "Not a usable {0} name: {1}"],
   ["files（{ name, data } の並び）を送ってください", "Send files (a list of { name, data })"],
   ["スクリーンショットがありません", "The screenshot doesn't exist"],

@@ -2,7 +2,7 @@ import { lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /**
- * インポート元（他人のプロジェクトかもしれない）のファイルを読み書きするときの、パスの確かめ。
+ * インポート元（他人のプロジェクトかもしれない）のファイルを読んだり書いたりするときの、パスの確かめ。
  * シンボリックリンクや ../ で、プロジェクトのフォルダの外のファイルを読んだり上書きしたりしないようにする。
  */
 

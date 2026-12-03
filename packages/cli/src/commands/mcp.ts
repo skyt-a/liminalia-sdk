@@ -33,7 +33,7 @@ import { engineVersion } from "../version.ts";
  * MCP の通信に混ざる）。命令のリファレンスだけは、出力を書かないのでこのプロセスで集める。
  *
  * 触れてよい場所は「作品の置き場」（--root か環境変数 LIMINALIA_MCP_ROOTS。無ければ ~/Liminalia）の中だけ。
- * 作品の指定は置き場の中のフォルダ名か、置き場の中を指す絶対パス。台本の読み書きはシナリオのフォルダ（既定 scenario/）の .lim に限る。
+ * 作品の指定は置き場の中のフォルダ名か、置き場の中を指す絶対パス。読んだり書いたりできる台本は、シナリオのフォルダ（既定 scenario/）の .lim に限る。
  *
  * 台本の書き込みと書く前の検査は、制作画面の開発サーバーと同じもの（@liminalia/studio/server の StudioWorkspace）を使う。
  * 読んだときの hash を書くときに確かめ（制作画面などでの直しを上書きしない）、前の版を .liminalia/history/ に残す。
@@ -171,7 +171,7 @@ export class McpServer {
     return { name, path };
   }
 
-  /** 制作画面と同じ作品の読み書き（呼ぶたびに作品を読み直す。ほかで変わったキャラクターやプラグインも反映する）。 */
+  /** 制作画面と同じ規則で作品を読み、書き換える（呼ぶたびに作品を読み直す。ほかで変わったキャラクターやプラグインも反映する）。 */
   private async workspace(dir: string) {
     const { StudioWorkspace, setUiStringTable, setScreenTemplateRules } = await studio();
     // 訳の道具（read_translation など）に、システム画面の文言を英語の原文と並べさせる（制作画面は描画側を読まないので、ここで渡す）

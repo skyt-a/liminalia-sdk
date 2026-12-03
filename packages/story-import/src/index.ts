@@ -1,4 +1,4 @@
-// Ink・Yarn Spinner・Ren'Py・Twine のシナリオを .lim に変換する（ブラウザでも動く部分）。ファイルを読み書きする取り込みは ./node から。
+// Ink・Yarn Spinner・Ren'Py・Twine のシナリオを .lim に変換する（ブラウザでも動く部分）。ファイルを読んで書き出す取り込みは ./node から。
 export { importInk, type InkImportOptions } from "./ink.ts";
 export { importYarn, type YarnSource } from "./yarn.ts";
 export { importRenpy, renpyLanguageCode, type RenpyAsset, type RenpyCast, type RenpyOptions, type RenpyResult, type RenpySource, type RenpyTranslation } from "./renpy.ts";

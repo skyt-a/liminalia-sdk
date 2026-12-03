@@ -39,7 +39,7 @@ export function writeTatieSettings(source: string, cast: Cast, o: WriteTatieOpti
   const file = join(source, o.file ?? TATIE_SETTINGS);
   const variable = o.global ?? "TYRANO_TATIE_SETTINGS";
   if (!existsSync(file)) return null;
-  // シンボリックリンクや ../ でプロジェクトの外のファイルを読み書きしない
+  // シンボリックリンクや ../ でプロジェクトの外のファイルに触れない
   if (!realWithin([source], file)) throw new Error(`${file} はインポート元のプロジェクトの外を指すため、読み込みません`);
   let assigned: Map<string, unknown>;
   try {

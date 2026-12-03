@@ -1,5 +1,6 @@
 import type { Diagnostic } from "./ast.ts";
 import { typoDistance } from "./check.ts";
+import { cleanCss } from "./css-urls.ts";
 
 /**
  * 作品が登録した画面のテンプレート（liminalia.json の ui.templates）の検査（docs/design/screen-templates.md）。
@@ -200,20 +201,9 @@ function decodeRefs(value: string): string {
   });
 }
 
-/** CSS の中で外すもの（@import、外の URL の url()、expression と -moz-binding）と、CSS の中の行（0 始まり）。 */
+/** CSS の中で外すもの（@import、外の URL の url() と image-set()、expression と -moz-binding）と、CSS の中の行（0 始まり）。web の safeCss と同じ読み方（css-urls.ts）。 */
 function unsafeCss(css: string): { what: string; line: number }[] {
-  const out: { what: string; index: number }[] = [];
-  const imports: [number, number][] = [];
-  for (const m of css.matchAll(/@import[^;]*;?/gi)) {
-    out.push({ what: "@import", index: m.index });
-    imports.push([m.index, m.index + m[0].length]);
-  }
-  for (const m of css.matchAll(/url\(\s*(['"]?)([^)'"]*)\1\s*\)/gi)) {
-    // @import の中の url() は @import と一緒に外れる
-    if (!safeUrl(m[2]!) && !imports.some(([a, b]) => m.index >= a && m.index < b)) out.push({ what: `url(${m[2]!.trim()})`, index: m.index });
-  }
-  for (const m of css.matchAll(/expression\s*\(|-moz-binding/gi)) out.push({ what: /binding/i.test(m[0]) ? "-moz-binding" : "expression()", index: m.index });
-  return out.sort((a, b) => a.index - b.index).map(({ what, index }) => ({ what, line: (css.slice(0, index).match(/\n/g) ?? []).length }));
+  return cleanCss(css, safeUrl).removed;
 }
 
 /** 要素から遊ぶ側が外すもの（知らせる文の頭）。 */
@@ -226,7 +216,7 @@ function unsafeOf(tag: Tag): string[] {
       // リンクはどの要素でもページの中の # だけ
       if (!urlForm(decodeRefs(value)).startsWith("#")) out.push(`${tag.name} の ${name} 属性（${value.trim()}）`);
     } else if (URL_ATTRS.has(name) && !(name === "srcset" ? decodeRefs(value).split(",").every((s) => safeUrl(s.trim())) : safeUrl(decodeRefs(value)))) out.push(`${tag.name} の ${name} 属性（${value.trim()}）`);
-    else if (name === "style") for (const u of unsafeCss(value)) out.push(`${tag.name} の style 属性の ${u.what}`);
+    else if (name === "style") for (const u of unsafeCss(decodeRefs(value))) out.push(`${tag.name} の style 属性の ${u.what}`);
   }
   if (/^(animate|set)$/i.test(tag.name) && /href/i.test(tag.attrs.find((a) => a.name === "attributename")?.value ?? "")) out.push(`<${tag.name}>`);
   return out;

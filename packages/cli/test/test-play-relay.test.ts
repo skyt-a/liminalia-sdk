@@ -20,7 +20,7 @@ describe("テストプレイの知らせの中継", () => {
     expect([...TEST_PLAY_FROM_PLAY, ...TEST_PLAY_FROM_STUDIO]).toEqual(["test-play-start", "test-play-diagnostic", "test-play-open", "test-play-comment", "test-play-reviews", "test-play-ack", "test-play-comments"]);
   });
 
-  it("ゲームのオリジンからは案の台本と画像を読める。コメントの読み書きや撮影は制作画面だけ", () => {
+  it("ゲームのオリジンからは案の台本と画像を読める。コメントを読んだり書いたり、撮影したりできるのは制作画面だけ", () => {
     expect(GAME_ORIGIN_ALLOWED).toEqual([
       { method: "GET", path: `${STUDIO_API}/ui/themes` },
       { method: "GET", path: `${STUDIO_API}/play-from/save` },

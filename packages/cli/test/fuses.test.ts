@@ -65,7 +65,7 @@ describe("書き出したゲームの Fuses", () => {
     expect(await readFuses(file)).toEqual({ RunAsNode: false, EnableNodeOptionsEnvironmentVariable: false, EnableNodeCliInspectArguments: false, EnableEmbeddedAsarIntegrityValidation: false, OnlyLoadAppFromAsar: true });
   });
 
-  // asar を作り、plutil を起こして Info.plist を読み書きする
+  // asar を作り、plutil を起こして Info.plist を読んで書き換える
   it("Mac: assets.asar を Info.plist の完全性の一覧に足し、Electron Framework の中の要約を書き直す", { skip: process.platform !== "darwin", timeout: 30_000 }, async () => {
     const dir = temp();
     const app = join(dir, "Game.app");

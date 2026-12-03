@@ -140,7 +140,7 @@ export function exprSiteAt(line: string, offset: number, block: Block): ExprSite
   return null;
 }
 
-/** 作品で使っている変数（台本で読み書きするものと、liminalia.json の variables の初期値）。 */
+/** 作品で使っている変数（台本で読んだり代入したりするものと、liminalia.json の variables の初期値）。 */
 export function knownVariables(project: LimProject): Map<string, { initial?: unknown; writes: number; reads: number }> {
   const out = new Map<string, { initial?: unknown; writes: number; reads: number }>();
   const get = (path: string) => {

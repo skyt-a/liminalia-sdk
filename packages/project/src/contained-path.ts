@@ -44,7 +44,7 @@ function prospectivePath(path: string): string | null {
   }
 }
 
-/** 設定されたフォルダ内の読み書きか。新規ファイルと、フォルダ内を指すリンクも扱う。 */
+/** 触れてよい、設定されたフォルダの中のパスか。新規ファイルと、フォルダ内を指すリンクも扱う。 */
 export function containedPath(root: string, path: string): boolean {
   if (!within(root, path)) return false;
   const base = prospectivePath(root);
@@ -55,6 +55,6 @@ export function containedPath(root: string, path: string): boolean {
 /** フォルダ内のファイルを扱うパス。作成前のファイルは存在する親まで確かめる。 */
 export function containedFile(root: string, name: string): string {
   const path = resolve(root, name);
-  if (!name || path === resolve(root) || !containedPath(root, path)) throw new Error(`フォルダの外は読み書きできません: ${name}`);
+  if (!name || path === resolve(root) || !containedPath(root, path)) throw new Error(`フォルダの外のファイルは扱えません: ${name}`);
   return path;
 }

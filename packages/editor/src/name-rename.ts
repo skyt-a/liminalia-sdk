@@ -31,7 +31,7 @@ import type { TranslationMoves } from "./label-follow.ts";
 /**
  * 名前の変更（変数、キャラクター、話者、素材、シナリオのファイル、マクロ）で、.lim と設定の字面を書き換える中身（画面なし・ファイルなし）。
  * 制作画面の開発サーバー（server/manage.ts。lim rename もこれを通す）と VS Code の拡張機能（packages/vscode の rename.ts）が使う。
- * ファイルの読み書きと、書けなかったときに元へ戻すのは使う側がする。シーン（ラベル）の名前の変更は label-rename.ts と label-follow.ts。
+ * ファイルを開いて書き込むことと、書けなかったときに元へ戻すことは、使う側の役目。シーン（ラベル）の名前の変更は label-rename.ts と label-follow.ts。
  *
  * 台本の書き換えはどれも行の数を変えない（書き換えた行の番号を changed に返す）。訳の鍵と voice-lock.json の鍵は原文から作るので、
  * 本文の中を書き換えた行は、使う側が label-follow.ts の translationMoves・voiceLockMoves と moveTranslationEntries で付け替える。

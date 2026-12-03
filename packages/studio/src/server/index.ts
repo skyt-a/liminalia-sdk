@@ -123,7 +123,7 @@ export { installPlugin };
 export { HISTORY_DIR, HISTORY_KEEP, setSweepPause, StudioWorkspace, StudioError, categoryOf, hashText, writeAtomic } from "./workspace.ts";
 // MCP の fmt が、制作画面の書き込みの口を通らないパックの台本の前の版を、同じ変更履歴に残すのに使う
 export { keepVersion } from "./versions.ts";
-// AI の MCP（packages/cli の mcp-studio.ts）が、制作画面と同じ規則と履歴で読み書きするのに使う
+// AI の MCP（packages/cli の mcp-studio.ts）が、制作画面と同じ規則と履歴で作品を読み、書き換えるのに使う
 export { setScreenTable, setScreenTemplateRules } from "./screens.ts";
 export { assetUsage, configPartHash, listVariables, readSettings, readTranslation, renameAsset, replaceAsset, renameCast, renameMacro, renameScenario, renameVariable, setSettings, setUiStringTable, setVariable, translationContext, writeTranslation } from "./manage.ts";
 export { renameLabel } from "./labels.ts";

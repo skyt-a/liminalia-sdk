@@ -388,7 +388,7 @@ describe("作品（おまけ・翻訳・プラグイン）", () => {
     expect(config().extra).toBeUndefined();
   });
 
-  it("作品の設定（基本と書き出し）を読み書きする。足す項目は決まった並びに入れ、起動し直しが要るかを返す", () => {
+  it("作品の設定（基本と書き出し）を読み、書き換える。足す項目は決まった並びに入れ、起動し直しが要るかを返す", () => {
     const settings = readSettings(ws);
     expect(settings).toMatchObject({ id: "hoshi_wo_matsu_oka", entry: "start", screen: { width: 1280, height: 720 } });
     // 書き出しの設定だけなら起動し直さない。空の値は外す

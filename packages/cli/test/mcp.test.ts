@@ -687,7 +687,7 @@ describe("lim mcp", () => {
     expect((await call("screen_shot", { project: "nothing", screen: "saveload" })).isError).toBe(true);
   });
 
-  it("標準の画面のテンプレートを写し、画面のファイルを読み書きし、標準との違いを見る（写す → 直す → 撮って確かめる）", { timeout: 120_000 }, async () => {
+  it("標準の画面のテンプレートを写し、画面のファイルを読んで書き換え、標準との違いを見る（写す → 直す → 撮って確かめる）", { timeout: 120_000 }, async () => {
     const list = (await server.handle({ id: ++id, method: "tools/list" })) as { result: { tools: { name: string; inputSchema: { required?: string[] } }[] } };
     expect(list.result.tools.map((t) => t.name)).toEqual(expect.arrayContaining(["copy_screen", "read_screen_files", "write_screen_file", "diff_screen"]));
     expect((await call("create_project", { name: "waku" })).isError).toBe(false);

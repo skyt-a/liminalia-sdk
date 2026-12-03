@@ -655,7 +655,7 @@ export { afterGame, afterSave, lineAssigned, lineChoices, lineSave, type AfterSt
  * 取り込みで作る作品（ProjectInfo.importManaged）で、取り込み元（TyranoScript の .ks）からもう一度取り込む（lim import と同じ）。
  * 書き換わった .lim は、ファイルの見張りから file-changed などで届く。取り込みで作らない作品では 400。
  */
-// ---- GET・PUT /data（作品のデータ。プラグインの画面が読み書きする） ----
+// ---- GET・PUT /data（作品のデータ。プラグインの画面が読んで書き換える） ----
 
 /**
  * 作品のデータのファイル（paths.data からの相対パス。拡張子 .json まで書く。例: "items.json"、"maps/town.json"）。

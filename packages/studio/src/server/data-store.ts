@@ -58,7 +58,7 @@ export function assetProblem(assets: string, kind: string, path: string, bytes: 
 }
 
 /**
- * 作品のデータ（paths.data の .json）と素材の、制作画面からの読み書き。プラグインの画面（作品独自の記録や図鑑など）が使う。
+ * 作品のデータ（paths.data の .json）と素材の、制作画面からの読み取りと書き込み。プラグインの画面（作品独自の記録や図鑑など）が使う。
  * - データは JSON として読めるものだけ書き、前の版を .liminalia/history/@data/<名前>/ に日時付きで残す（シナリオの変更履歴と同じく間引く。./versions.ts）
  * - 読んだあとにほかで書き換えられていたら書かずに今の中身を返す（.lim の書き込み口と同じ）
  * - 自分で書いた内容は覚えておき、ファイルの見張りが拾っても知らせない
@@ -127,7 +127,7 @@ export class DataStore {
   }
 
   private path(name: string): string {
-    if (extname(name) !== ".json") throw new StudioError(400, `プロジェクトのデータは .json だけを読み書きできます: ${name}`);
+    if (extname(name) !== ".json") throw new StudioError(400, `プロジェクトのデータとして扱えるのは .json だけです: ${name}`);
     return managedPath(this.project.paths.data, name, "データ");
   }
 

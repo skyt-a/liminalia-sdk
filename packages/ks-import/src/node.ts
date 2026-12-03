@@ -1,4 +1,4 @@
-// Node 専用（ファイルを読み書きする）。ブラウザで動く部分は @liminalia/ks-import から。
+// Node 専用（ファイルを読んで書き出す）。ブラウザで動く部分は @liminalia/ks-import から。
 export { importTyrano, prepareImport, readTatieSettings, readTyranoConfig } from "./import.ts";
 export {
   backportProject,

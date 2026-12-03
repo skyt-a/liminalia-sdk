@@ -155,7 +155,7 @@ export interface StudioContext {
    * ```
    */
   stream<T = unknown>(path: string, init?: StudioServerInit): AsyncIterable<T>;
-  /** シナリオのタブで書いているもの（開いている台本・カーソル・選んでいる範囲）と、その本文の読み書き。 */
+  /** シナリオのタブで書いているもの（開いている台本・カーソル・選んでいる範囲）と、その本文の読み取りと書き換え。 */
   readonly script: StudioScript;
   /** プラグインの口の版（STUDIO_PLUGIN_API_VERSION。これより古い制作画面では undefined）。 */
   readonly apiVersion?: number;

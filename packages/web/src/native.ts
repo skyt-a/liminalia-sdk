@@ -33,13 +33,31 @@ function askIos(message: Record<string, unknown>): boolean {
 
 /**
  * URL を外のブラウザで開く（@open-url）。スマホのアプリはゲームの WebView の中で開かず、端末のブラウザに渡す
- * （アプリが受けるのは http・https・mailto だけ）。デスクトップ版とブラウザ版は新しいウィンドウ（タブ）で開く。
+ * （アプリが受けるのは http、https、mailto だけ）。デスクトップ版とブラウザ版は新しいウィンドウ（タブ）で開く。
+ * 開けない URL（openableUrl）は、どこでも何もしない（開発サーバーではコンソールに知らせる）。
  */
 export function openExternal(url: string): void {
+  if (!openableUrl(url)) {
+    if (import.meta.hot) console.warn(`@open-url で開けるのは http、https、mailto の URL だけです: ${url}`);
+    return;
+  }
   const android = androidApp();
   if (typeof android?.openUrl === "function") return android.openUrl(url);
   if (askIos({ method: "open-url", url })) return;
   window.open(url, "_blank", "noopener");
+}
+
+/**
+ * 外で開ける URL か。命令の説明と、スマホのアプリとデスクトップ版の窓の側にそろえて、絶対の http、https、mailto だけ。
+ * 相対の URL（ブラウザ版では同じ場所の別のページを開けてしまう）と、javascript: などのほかのスキームは開かない。
+ */
+export function openableUrl(url: string): boolean {
+  try {
+    return ["http:", "https:", "mailto:"].includes(new URL(url).protocol);
+  } catch {
+    // 絶対の URL として読めない（相対の URL など）。開かない
+    return false;
+  }
 }
 
 /** ゲームからアプリを閉じられるか（デスクトップ版と Android のアプリ。iOS のアプリとブラウザは閉じられない）。 */

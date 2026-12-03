@@ -200,7 +200,7 @@ export interface RenderSystem {
   openScreen<T = unknown, S extends Value = Value>(content: ScreenContent<T, S>, options?: ScreenOptions<S>): ScreenHandle<T, S>;
   /** 作品の画面の作り方を名前で登録する（SystemController.defineScreen と同じ）。 */
   defineScreen<T = unknown, S extends Value = Value>(key: string, build: ScreenContent<T, S>, options?: DefineScreenOptions<S>): void;
-  /** 全セーブ共通の変数（system.○○）。読み書きでき、書いたらすぐ残すなら saveSystemVariables を呼ぶ。 */
+  /** 全セーブ共通の変数（system.○○）。読むことも書くこともでき、書いたらすぐ残すなら saveSystemVariables を呼ぶ。 */
   readonly systemVariables: Record<string, Value>;
   saveSystemVariables(): void;
   /**
@@ -1096,7 +1096,7 @@ export interface SystemController {
   /** テスト用セーブをスロットに入れる。 */
   installSeedSaves(seeds: SeedSave[]): void;
   /**
-   * 全セーブ共通の変数（system.○○。CG・回想の解放など）。タイトルでも読み書きでき、システムがセーブと一緒に保存する。
+   * 全セーブ共通の変数（system.○○。CG・回想の解放など）。タイトル画面でも読んだり書いたりでき、システムがセーブと一緒に保存する。
    * 書き換えたらすぐ残したいときは importData({ system }) を使う。
    */
   readonly systemVariables?: Record<string, Value>;

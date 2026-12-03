@@ -1,4 +1,5 @@
 import { parseTargetText } from "./args.ts";
+import { styleLoadsUrl } from "./css-urls.ts";
 import type { Expr } from "./ast.ts";
 import { ExprError, parseExpr } from "./expr.ts";
 
@@ -228,7 +229,7 @@ export function scanHtml(src: string): HtmlScan {
         }
         continue;
       }
-      if (attr === "style" && /url\s*\(|expression\s*\(|@import/i.test(value)) {
+      if (attr === "style" && styleLoadsUrl(value)) {
         issues.push({ code: "html-external-url", message: "style= に url() は書けません（外の画像や URL は読み込めません）", offset: a.offset, hint: "画像は <img src=\"image フォルダの中のパス\"> で置きます" });
         continue;
       }

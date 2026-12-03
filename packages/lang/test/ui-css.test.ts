@@ -118,7 +118,7 @@ describe("作品の CSS（ui.css）", () => {
     expect(setCssRule(".x {}\r\n.y {}", ".a", "color", "red")).toBe(".x {}\r\n.y {}\r\n.a { color: red; }\r\n");
   });
 
-  it("部品の欄の一行: BOM 付きのファイルの一行目の規則も読み書きし、BOM は残す", () => {
+  it("部品の欄の一行: BOM 付きのファイルの一行目の規則も読んで書き換え、BOM は残す", () => {
     const css = "\uFEFF.lm-menu { color: #fff; }\n.lm-title { color: #000; }\n";
     expect(cssRuleValue(css, ".lm-menu", "color")).toBe("#fff");
     expect(setCssRule(css, ".lm-menu", "color", "#123")).toBe("\uFEFF.lm-menu { color: #123; }\n.lm-title { color: #000; }\n");

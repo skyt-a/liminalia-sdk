@@ -49,7 +49,7 @@ describe("lim query", () => {
     expect(await queryProject(root, "label", "intro")).toEqual(r);
     expect(await queryProject(root, "label", "start")).toMatchObject({ found: true });
   });
-  it("変数の初期値、複合代入の読み書き、入れ子とテストを数える", async () => {
+  it("変数の初期値、複合代入の読み取りと書き込み、入れ子とテストを数える", async () => {
     const r = await queryProject(root, "var", "game.count.value");
     if (!("found" in r)) throw new Error("detail expected");
     expect(r).toMatchObject({ found: true, name: "game.count", definitions: [expect.objectContaining({ file: "liminalia.json", role: "def" })] });

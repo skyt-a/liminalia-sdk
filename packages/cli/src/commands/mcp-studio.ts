@@ -38,7 +38,7 @@ type StudioServerModule = typeof import("@liminalia/studio/server");
 export interface StudioToolHost {
   /** 作品のフォルダ（置き場の中にあり、liminalia.json がある）。 */
   project(args: Record<string, unknown>): string;
-  /** 制作画面と同じ作品の読み書き（呼ぶたびに読み直す）。 */
+  /** 制作画面と同じ規則で作品を読み、書き換える（呼ぶたびに読み直す）。 */
   workspace(dir: string): Promise<StudioWorkspace>;
   studio(): Promise<StudioServerModule>;
 }

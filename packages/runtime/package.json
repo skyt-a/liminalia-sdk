@@ -1,6 +1,6 @@
 {
   "name": "@liminalia/runtime",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "private": true,
   "type": "module",
   "description": ".lim を実行する。状態は JSON にできる素のデータだけで持ち、描画・音・入力は外から差し込む",
@@ -9,8 +9,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@liminalia/lang": "0.10.1",
-    "@liminalia/sdk": "0.10.1"
+    "@liminalia/lang": "0.11.0",
+    "@liminalia/sdk": "0.11.0"
   },
   "repository": {
     "type": "git",

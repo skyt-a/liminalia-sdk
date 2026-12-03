@@ -4,7 +4,7 @@ import { assetTextUses, type AssetTextSource } from "@liminalia/project/asset-us
 import type { AssetUse } from "./protocol.ts";
 
 /**
- * 素材の名前の変更のうち、ファイルを読み書きせずに決めるもの（作品の CSS の書き換えと、手で直す所）。
+ * 素材の名前の変更のうち、ファイルを開かずに決められるもの（作品の CSS の書き換えと、手で直す所）。
  * lim rename asset と制作画面（manage.ts の renameAsset）と、VS Code の F2（packages/vscode の rename.ts）が同じものを使う。
  * 台本は name-rename.ts の rewriteAssetInScript、訳文は rewriteInlineAssets で書き換える（どちらも作品のマクロの仕様 projectMacros を渡す）。
  */

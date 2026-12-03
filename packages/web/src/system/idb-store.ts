@@ -5,7 +5,7 @@ import type { KeyValueStore } from "./storage.ts";
  * localStorage は 5MB ほどしか入らず、縮小画像つきのセーブが数十枠で埋まる。IndexedDB はずっと大きい。
  *
  * 置き方は Android 版のアプリ（SharedPreferences）とデスクトップ版（ファイル）と同じで、起動したときに作品の分を全部読んでおき、
- * そのあとの読み書きはメモリの写しで同期的に答え（KeyValueStore。システム画面は今までどおり同期で読む）、書いたものは裏で IndexedDB へ書く。
+ * そのあとの読み取りと書き込みはメモリの写しで同期的に答え（KeyValueStore。システム画面は今までどおり同期で読む）、書いたものは裏で IndexedDB へ書く。
  * - 前の版が localStorage に書いたもの（"liminalia:<作品の id>:" で始まる鍵）は、起動するたびに見つけたものを移して localStorage から消す
  *   （移した後に localStorage へ書くのは前の版のエンジンだけなので、見つかったものの方が新しい）
  * - 書き終わる前にページが閉じられたときのために、裏へ回っている間に書いたものと、閉じるときに書き終わっていないものは

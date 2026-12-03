@@ -1,4 +1,4 @@
-// Node 専用（ファイルを読み書きする）。ブラウザで動く変換は @liminalia/story-import から。
+// Node 専用（ファイルを読んで書き出す）。ブラウザで動く変換は @liminalia/story-import から。
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { collectTranslatable, mediaKindOf, parse, parseInline, plainText, translationKeyKind, updateTranslation, type Registry, type TranslationFile } from "@liminalia/lang";

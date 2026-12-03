@@ -2,7 +2,7 @@ import { forwardClass, forwardFunction } from "./host.ts";
 import type * as Plugin from "@liminalia/studio/plugin";
 
 /**
- * 制作画面のプラグイン（作品のプラグインの "./studio"）の約束。定義の関数と型はここにあり、画面の部品（区切り線、データの読み書き、
+ * 制作画面のプラグイン（作品のプラグインの "./studio"）の約束。定義の関数と型はここにあり、画面の部品（区切り線、データの読み取りと書き込み、
  * 素材の欄、確かめの窓）は制作画面の実装を呼ぶ。
  */
 

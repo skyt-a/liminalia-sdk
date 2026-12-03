@@ -4,7 +4,7 @@
  * 作品を書き換える命令（lim rename と Studio の名前の変更、lim migrate、lim fmt、lim i18n --stamp-ids、lim new --template など）は、
  * ここに並べた種類をどれも扱う: 名前を書き換えるか、関わらないか、扱えないもの（UTF-8 で読めないシナリオ）を知らせて何も書かずに止めるか。
  * 種類を足したら、packages/cli/test/project-files.test.ts の表に、命令ごとの扱いを書き足す（書き足さないと型の確認とテストが落ちる）。
- * 読み書きの口: シナリオは scenario-files.ts の readScenarioFile と assertScenariosUtf8、テストは listScenarioTestFiles。
+ * 読む口と書く口: シナリオは scenario-files.ts の readScenarioFile と assertScenariosUtf8、テストは listScenarioTestFiles。
  */
 export const PROJECT_FILE_KINDS = {
   /** シナリオ（paths.scenario の下の .lim。サブフォルダも）。 */

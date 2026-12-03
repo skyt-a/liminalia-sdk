@@ -7,7 +7,7 @@
  *   名前を入れた本文、セーブ、変数、端末を見分ける番号は送らない。起動ごとに新しく作る印（session）だけでまとめる
  * - 送り先は作者が決める（作者のサーバー。Liminalia の提供者には届かない）。本文は JSON（ブラウザの事前の問い合わせを避けるため Content-Type は text/plain）
  *   受け取る形は docs/distribution.md の「遊ばれ方の統計」
- * このモジュールは build.analytics を書いた作品の書き出しにだけ入る（main.ts の __LIMINALIA_ANALYTICS__）。答えの読み書きは analytics-consent.ts。
+ * このモジュールは build.analytics を書いた作品の書き出しにだけ入る（main.ts の __LIMINALIA_ANALYTICS__）。答えの読み取りと保存は analytics-consent.ts。
  */
 export { analyticsAskable, analyticsConsent, setAnalyticsConsent } from "./analytics-consent.ts";
 

@@ -76,7 +76,7 @@ const SCRIPT_RUNNERS: Readonly<Record<string, readonly string[]>> = {
   bun: ["run", "x"],
   deno: ["run", "task"],
 };
-/** 読み書きしてよい作業コピーの外の場所（捨てる先と出力）。 */
+/** 作業コピーの外で、読んだり書いたりしてよい場所（捨てる先と出力）。 */
 const HARMLESS = new Set(["/dev/null", "/dev/stdout", "/dev/stderr"]);
 const URL = /\bhttps?:\/\/\S/i;
 

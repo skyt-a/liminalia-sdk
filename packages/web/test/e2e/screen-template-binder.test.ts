@@ -335,6 +335,36 @@ describe.skipIf(!e2e)("画面の型の読み方と印（ブラウザ）", { time
     }
   });
 
+  it("<form> は残すが、送信してもページを移らない（送信のボタン、欄で Enter、requestSubmit。欄の name で addEventListener を上書きしても）", async () => {
+    const screen = `<template data-part="screen" data-version="1"><form class="lm-f" method="get"><input name="q" value="x"><input name="addEventListener"><button class="go">送る</button></form></template>
+<template data-part="row" data-version="1"><div><form class="lm-g"><input name="r" value="y"><button class="go2">送る</button></form></div></template>`;
+    for (const { name, browser } of list) {
+      const p = await openPlayer(browser, project.url, "a");
+      const before = p.url();
+      const out = await run(
+        p,
+        `const tpl = t.parseTemplate(${JSON.stringify(screen)});
+        const v = t.renderPart(tpl, "screen", {});
+        const row = t.renderPart(tpl, "row", {});
+        document.body.append(v.el, row.el);
+        let seen = 0;
+        EventTarget.prototype.addEventListener.call(v.el, "submit", () => seen++);
+        HTMLElement.prototype.click.call(v.el.querySelector(".go"));
+        HTMLFormElement.prototype.requestSubmit.call(v.el);
+        HTMLElement.prototype.click.call(row.el.querySelector(".go2"));
+        await new Promise((r) => setTimeout(r, 300));
+        const left = Element.prototype.getAttribute.call(v.el, "method");
+        v.el.remove();
+        row.el.remove();
+        return { seen, left };`,
+      );
+      await p.waitForTimeout(300);
+      expect(out, name).toEqual({ seen: 2, left: "get" });
+      expect(p.url(), name).toBe(before);
+      await p.close();
+    }
+  });
+
   it("標準の画面の型は、安全にしても要素も属性も一つも外れない（直す前と同じ）", async () => {
     for (const { name, browser } of list) {
       const p = await openPlayer(browser, project.url, "a");

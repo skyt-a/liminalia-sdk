@@ -85,7 +85,7 @@ async function render(target: ModelThumbnailRequest, factory: SpritePartFactory,
   }
 }
 
-/** ゲームと同じ素材を読む。システム画面の起動、作品の画面の JS、セーブの読み書きは行わない。 */
+/** ゲームと同じ素材を読む。システム画面の起動、作品の画面の JS、セーブの読み込みと書き込みは行わない。 */
 function connectModelThumbnails(origin: string): void {
   const parent = window.parent;
   if (parent === window || origin === location.origin) return;

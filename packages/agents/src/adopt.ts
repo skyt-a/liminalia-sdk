@@ -22,7 +22,7 @@ export interface AdoptWriter {
   remove(path: string): void;
 }
 
-/** 作品のフォルダをそのまま読み書きする writer（テストと CLI 用）。 */
+/** 作品のフォルダのファイルをそのまま読んで書き換える writer（テストと CLI 用）。 */
 export function folderWriter(root: string): AdoptWriter {
   return {
     read: (p) => (existsSync(workFile(root, p)) ? readFileSync(workFile(root, p), "utf8") : null),

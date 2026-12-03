@@ -1,7 +1,7 @@
 import type { Value } from "@liminalia/runtime";
 
 /**
- * 型の付いたプラグインの状態（セーブに入る stage.extra の一つの鍵）。命令の apply・run と、描画側の renderers・restorers の両方から同じ形で読み書きする。
+ * 型の付いたプラグインの状態（セーブに入る stage.extra の一つの鍵）。命令の apply・run と、描画側の renderers・restorers の両方から同じ形で読み、書き換える。
  * ```ts
  * interface Stamps { list: { image: string; x: number }[] }
  * export const stamps = defineState<Stamps>("stamp.list", () => ({ list: [] }));
@@ -9,7 +9,7 @@ import type { Value } from "@liminalia/runtime";
  * // 描画: restorers: [(ctx, stage) => draw(stamps.read(stage.extra))]
  * ```
  * 値は JSON にできる素の値だけにする（関数・Map・Date・undefined は入れない）。鍵はプラグインの名前を頭に付けて、ほかと重ならないようにする。
- * `as unknown as Value` と書かずに済むように、読み書きの型をここで合わせる（中身の形までは確かめない。古いセーブの形を直すなら read の後で直す）。
+ * `as unknown as Value` と書かずに済むように、読むときと書くときの型をここで合わせる（中身の形までは確かめない。古いセーブの形を直すなら read の後で直す）。
  */
 export interface PluginState<T> {
   /** stage.extra の鍵。 */

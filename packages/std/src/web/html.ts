@@ -1,4 +1,4 @@
-import { HTML_ATTRIBUTES, HTML_TAGS } from "@liminalia/lang";
+import { HTML_ATTRIBUTES, HTML_TAGS, styleLoadsUrl } from "@liminalia/lang";
 import type { Value } from "@liminalia/runtime";
 import { ui, type RenderContext, type Renderer } from "@liminalia/web";
 import * as H from "../commands/html.ts";
@@ -15,7 +15,14 @@ type Args = Record<string, Value>;
 
 const num = (v: Value | undefined, d = 0): number => (typeof v === "number" ? v : d);
 const EXTERNAL_URL = /^\s*(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
-const UNSAFE_STYLE = /url\s*\(|expression\s*\(|@import|javascript\s*:/i;
+
+/**
+ * style 属性の値を捨てるか（外を読むもの、動くもの）。url() と image-set() は、CSS のエスケープ（\75rl( など）で書いたものも
+ * ブラウザと同じに読んで見つける（@liminalia/lang の styleLoadsUrl。lim check の html-external-url と同じ判定）。
+ */
+export function unsafeStyle(value: string): boolean {
+  return styleLoadsUrl(value) || /javascript\s*:/i.test(value);
+}
 
 /** 評価し終えた HTML を、使えるタグと属性だけの要素にする。 */
 export function sanitizeHtml(ctx: Pick<RenderContext, "asset">, html: string): DocumentFragment {
@@ -43,7 +50,7 @@ export function sanitizeHtml(ctx: Pick<RenderContext, "asset">, html: string): D
           el.setAttribute("src", ctx.asset("image", value.trim()));
           continue;
         }
-        if (name === "style" && UNSAFE_STYLE.test(value)) continue;
+        if (name === "style" && unsafeStyle(value)) continue;
         el.setAttribute(name, value);
       }
       if (tag === "button") el.setAttribute("type", "button");

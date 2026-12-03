@@ -17,7 +17,7 @@ import type { AgentCapabilities, AgentDefinition, AgentEvent, AgentOption, Agent
  * - session/update の知らせ（agent_message_chunk、agent_thought_chunk、tool_call、tool_call_update、plan）を出来事に直す
  * - session/request_permission は作者に尋ねる（approval の出来事を出し、answer で答える）
  * - session/cancel で止める
- * - ファイルの読み書き（fs/*）とターミナルは申告しない（エージェントが自分で作業コピーを読み書きする）
+ * - ファイルの読み取りと書き込み（fs/*）とターミナルは申告しない（エージェントが自分で作業コピーのファイルを開き、書き換える）
  */
 
 const PROTOCOL_VERSION = 1;

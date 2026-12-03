@@ -4,7 +4,7 @@ import { rewriteInlineTargets, type LabelTarget, type SpecOf } from "./label-ren
 
 /**
  * シーン（ラベル）の名前の変更で、台本のほかに付け替えるものの中身（画面なし・ファイルなし）。開発サーバーの server/labels.ts と
- * VS Code の拡張機能（packages/vscode の actions.ts）が使う。ファイルの読み書きは使う側がする。
+ * VS Code の拡張機能（packages/vscode の actions.ts）が使う。ファイルを開いて書き込むのは使う側の役目。
  *
  * - 訳の鍵と voice-lock.json の鍵は、ファイルと原文から作るのでラベルを持たない。ただ本文の中の `{@…}` の飛び先を書き換えると
  *   原文が変わるので、その行の分だけ付け替える（行の数を変えない書き換えのあと。書き換える前と後の台本の同じ行を比べる）

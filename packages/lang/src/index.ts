@@ -64,6 +64,7 @@ export { BOM, encodingDiagnostic, notUtf8StopMessage, scenarioEncoding, splitBom
 export { configValueProblems, jsonSyntaxError, lineColumn, placeConfigLines, PROJECT_ID_SHAPE, readConfigJson, unknownConfigKeys, VARIABLE_KEY, type JsonSchema } from "./config-check.ts";
 export { assetNameResolver, dynamicAssetUses, isLfsPointer, LFS_HEAD_BYTES, missingAssets, referencedAssetKeys, svgExternalImages, unexportedAssets, type AssetSources, type MissingAssetSources, missingAssetHint, nearestAsset } from "./missing-assets.ts";
 export { extensionOf, MEDIA_EXTENSIONS, MEDIA_TYPES, mediaKindOf, type MediaKind } from "./media.ts";
+export { cleanCss, styleLoadsUrl } from "./css-urls.ts";
 export { escapeHtml, fillHtml, htmlPosition, HTML_ATTRIBUTES, HTML_TAGS, HTML_VOID_TAGS, scanHtml, type HtmlIssue, type HtmlJump, type HtmlScan, type HtmlSource, type HtmlValue } from "./html.ts";
 export {
   checkTranslation,

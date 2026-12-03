@@ -10,7 +10,7 @@ import { keepVersion, writeAtomic } from "./versions.ts";
 import { ENGINE_VERSION, HISTORY_DIR, StudioError, type StudioWorkspace } from "./workspace.ts";
 
 /**
- * ゲームの画面のタブのテンプレートの欄が使う、作品の画面のテンプレートと画面の JS の読み書き（docs/design/screen-templates.md の「写し出し」）。
+ * ゲームの画面のタブのテンプレートの欄が使う、作品の画面のテンプレートと画面の JS の読み取りと書き込み（docs/design/screen-templates.md の「写し出し」）。
  * 中身は lim screens と同じ @liminalia/project/screen-copy。書いたものは、ゲームの画面のタブの ⌘Z で戻せる控え（undo）にする
  * （写したファイル、元の文字、liminalia.json。標準に戻すときに名前を変えて残したファイルも、前の名前に戻る）。
  */

@@ -660,7 +660,7 @@ export function loadProject(dir: string, o: { skipBrokenPlugins?: boolean; restr
       if (!warnedOutsidePaths.has(`${root}\0${key}`)) console.warn(`[設定] paths.${key} ${JSON.stringify(v)} は作品のフォルダの外を指すので、制限付きでは既定の場所 ${d} を使います`);
       warnedOutsidePaths.add(`${root}\0${key}`);
     }
-    if (workcopy && within(workcopy, root) && !containedPath(workcopy, path)) throw new Error(`作業コピーの外は読み書きできません: ${v ?? d}`);
+    if (workcopy && within(workcopy, root) && !containedPath(workcopy, path)) throw new Error(`作業コピーの外のファイルは扱えません: ${v ?? d}`);
     return path;
   };
   const pluginErrors: PluginLoadError[] = [];

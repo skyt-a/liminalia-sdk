@@ -19,7 +19,7 @@ import { engineVersion } from "../version.ts";
  * 撮るのは lim shot --screen（shot-screen.ts）を子のプロセスで動かす（開発サーバーの経過が MCP の通信に混ざらないように）。
  *
  * 画面の形を変えるときの道具（copy_screen、read_screen_files、write_screen_file、diff_screen）も置く。標準の画面のテンプレートを作品に写し
- * （lim screens copy と同じ。@liminalia/project/screen-copy）、テンプレートと作品の CSS と画面の JS を読み書きし、書いたらテンプレートの検査
+ * （lim screens copy と同じ。@liminalia/project/screen-copy）、テンプレートと作品の CSS と画面の JS を読んで書き換え、書いたらテンプレートの検査
  * （lim check と同じ checkScreenTemplates と checkUiCss）を流して返す。「写す → 直す → 撮って確かめる（screen_shot）」の流れ。
  */
 
