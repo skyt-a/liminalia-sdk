@@ -37,6 +37,25 @@ export interface ServerInfo {
 const fileOf = (root: string) => join(root, RUNNING_FILE);
 const trimUrl = (url: string) => url.replace(/\/+$/, "");
 
+/**
+ * この機械の開発サーバーの URL か（http で、名前が 127.0.0.1、localhost、[::1] のどれかで、番号だけを持つ）。そうなら末尾の / を外した形を、違えば null を返す。
+ * 控えは作品の中にあり、受け取った作品や AI の作業コピーでは誰でも書けるので、ほかの場所を指す控えは読まない（MCP の screenshot などが
+ * 作品の書いた先へ問い合わせ、返事しだいで送ってしまわないように）。
+ */
+export function localServerUrl(url: unknown): string | null {
+  if (typeof url !== "string") return null;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    // URL として読めない控えは、この機械の開発サーバーを指していないものとして扱う
+    return null;
+  }
+  if (u.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(u.hostname) || u.username || u.password || u.search || u.hash) return null;
+  if (u.pathname !== "/" || !/^\d+$/.test(u.port)) return null;
+  return trimUrl(u.origin);
+}
+
 /** 制作画面の URL（開発サーバーの URL から）。 */
 export const studioPageUrl = (url: string) => `${trimUrl(url)}${STUDIO_PAGE}`;
 
@@ -83,7 +102,7 @@ function alive(pid: number): boolean {
 }
 
 /**
- * その作品を開いている制作画面。書いてあるものを、プロセスが生きていて、開発サーバーが同じ作品だと答えるときだけ返す。
+ * その作品を開いている制作画面。書いてあるものを、この機械の開発サーバーの URL で、プロセスが生きていて、開発サーバーが同じ作品だと答えるときだけ返す。
  * 無ければ null。
  */
 export async function findRunningStudio(root: string, timeoutMs = 2000): Promise<RunningStudio | null> {
@@ -95,9 +114,12 @@ export async function findRunningStudio(root: string, timeoutMs = 2000): Promise
   } catch {
     return null;
   }
-  if (typeof info.url !== "string" || !Number.isInteger(info.pid) || !alive(info.pid)) return null;
+  const url = localServerUrl(info.url);
+  if (url === null || !Number.isInteger(info.pid) || !alive(info.pid)) return null;
+  info = { ...info, url };
   try {
-    const res = await fetch(`${info.url}${STUDIO_API}${SERVER_INFO_ROUTE}`, { signal: AbortSignal.timeout(timeoutMs) });
+    // 転送はたどらない（この機械の開発サーバーから、ほかの場所へ向けさせない）
+    const res = await fetch(`${url}${STUDIO_API}${SERVER_INFO_ROUTE}`, { signal: AbortSignal.timeout(timeoutMs), redirect: "error" });
     if (!res.ok) return null;
     const me = (await res.json()) as Partial<ServerInfo>;
     return typeof me.root === "string" && resolve(me.root) === resolve(root) ? info : null;

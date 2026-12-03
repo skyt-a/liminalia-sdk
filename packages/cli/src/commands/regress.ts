@@ -1,7 +1,9 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
 import { chromium, type Page } from "playwright-core";
 import { loadProject, projectFlow } from "@liminalia/project";
+import { containedPath, within } from "@liminalia/project/contained-path";
+import { removeStoreEntry } from "@liminalia/project/store-dir";
 import { findChromium } from "../chromium.ts";
 import { writeProgress } from "../english-output.ts";
 import { startPlayerServer } from "../web.ts";
@@ -30,13 +32,7 @@ export async function runRegress(dirArg: string, o: RegressOptions): Promise<boo
   const project = loadProject(dirArg);
   const flow = await projectFlow(project);
   const scenes = flow.scenes.filter((s) => s.anchor && (!o.only || s.id.includes(o.only)));
-  const root = resolve(project.root, o.dir ?? ".liminalia/regress");
-  const current = join(root, "current");
-  const baseline = join(root, "baseline");
-  const diff = join(root, "diff");
-  rmSync(current, { recursive: true, force: true });
-  rmSync(diff, { recursive: true, force: true });
-  for (const d of [current, baseline, diff]) mkdirSync(d, { recursive: true });
+  const { root, current, baseline, diff } = prepareRegressDirs(project.root, o.dir);
   const fileOf = (id: string) => `${id.replace(/[#/\\:*?"<>|]/g, "_")}.png`;
 
   const { server, gameUrl: url } = await startPlayerServer(project, 0, true);
@@ -61,6 +57,7 @@ export async function runRegress(dirArg: string, o: RegressOptions): Promise<boo
         names.add(name);
         const label = name.replace(/\.png$/, "");
         const base = join(baseline, name);
+        dropLink(base);
         if (o.update || !existsSync(base)) {
           if (!existsSync(base)) added.push(label);
           copyFileSync(shot, base);
@@ -79,7 +76,7 @@ export async function runRegress(dirArg: string, o: RegressOptions): Promise<boo
     await server.close();
   }
   // 今の台本に無い場面の基準は消す
-  if (!o.only && failed.length === 0) for (const f of readdirSync(baseline)) if (!names.has(f)) rmSync(join(baseline, f));
+  if (!o.only && failed.length === 0) pruneBaseline(baseline, names);
 
   const where = relative(process.cwd(), root) || ".";
   console.log(`${scenes.length} シーンを撮影しました（${where}）`);
@@ -91,6 +88,48 @@ export async function runRegress(dirArg: string, o: RegressOptions): Promise<boo
     for (const c of changed.sort((a, b) => b.ratio - a.ratio)) console.log(`  ${c.id}  ${(c.ratio * 100).toFixed(2)}%`);
   } else if (!o.update) console.log("見た目が変わったシーンはありません");
   return changed.length === 0 && failed.length === 0;
+}
+
+/**
+ * 画面写真の置き場（root と、その下の current、baseline、diff）を用意する。current と diff は前のものを消して作り直す。
+ * 受け取った作品の .liminalia/regress などがリンクだと、片付けがリンク先の中身を消し、基準の書き込みや間引きがリンク先へ届く。
+ * そこで、置き場が作品の中なら、作品から三つまでの各段がリンクでない実フォルダ（まだ無い段はよい）で、実体が作品の中のときだけ使う。
+ * --dir で作品の外を選んだときは、そのフォルダは使う人が選んだものとして、その下の三つがリンクでないことだけを確かめる。
+ * 使えなければ何も消さずに止める。
+ */
+export function prepareRegressDirs(projectRoot: string, dir?: string): { root: string; current: string; baseline: string; diff: string } {
+  const root = resolve(projectRoot, dir ?? ".liminalia/regress");
+  const [current, baseline, diff] = (["current", "baseline", "diff"] as const).map((kind) => join(root, kind)) as [string, string, string];
+  for (const d of [current, baseline, diff]) {
+    const usable = within(projectRoot, d) ? realDirsBelow(projectRoot, d) && containedPath(projectRoot, d) : realDirsBelow(root, d);
+    if (!usable) throw new Error(`スクリーンショットの保存先がリンクかファイルになっているので使えません: ${relative(process.cwd(), d) || "."}`);
+  }
+  removeStoreEntry(current);
+  removeStoreEntry(diff);
+  for (const d of [current, baseline, diff]) mkdirSync(d, { recursive: true });
+  return { root, current, baseline, diff };
+}
+
+/** base から path までの、base より下の各段が、リンクでない実フォルダか（まだ無い段から先は見ない）。 */
+function realDirsBelow(base: string, path: string): boolean {
+  let at = resolve(base);
+  for (const part of relative(at, resolve(path)).split(sep).filter(Boolean)) {
+    at = join(at, part);
+    const st = lstatSync(at, { throwIfNoEntry: false });
+    if (!st) return true;
+    if (st.isSymbolicLink() || !st.isDirectory()) return false;
+  }
+  return true;
+}
+
+/** 基準の画像がリンクなら、リンクそのものを外す（リンク先を読んだり、そこへ写したりしない）。 */
+export function dropLink(path: string): void {
+  if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(path);
+}
+
+/** 今の台本に無い場面の基準を消す。フォルダは消さず、リンクはリンクそのものだけを外す。 */
+export function pruneBaseline(baseline: string, names: ReadonlySet<string>): void {
+  for (const e of readdirSync(baseline, { withFileTypes: true })) if (!names.has(e.name) && !e.isDirectory()) unlinkSync(join(baseline, e.name));
 }
 
 /** 場面の頭から始め、頭から count ページを、出し切ったところで撮る（演出を弱め、動きを止める）。撮ったファイルを返す。 */

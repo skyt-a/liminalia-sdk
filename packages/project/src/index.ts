@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -7,6 +7,7 @@ import { UI_THEMES, type UiThemePreset, type UiThemeValues } from "@liminalia/la
 import { checkPluginManifest, combinePlugins, engineMismatches, PLUGIN_API_VERSION, type CommandPlugin } from "@liminalia/plugin-host";
 import { listPackSources, listScenarioFiles, packScenarioPlace, readScenarioFile } from "./scenario-files.ts";
 import { containedPath, within } from "./contained-path.ts";
+import { outerLimit, realFilesUnder } from "./store-dir.ts";
 import { RESTRICTED_PLUGIN_MESSAGE, restrictedFromEnv } from "./trust.ts";
 import { stdWebFeaturesOf } from "./std-features.ts";
 import { enabledFeaturesFromPlugins, isStdCommandEnabled } from "./optional-features.ts";
@@ -587,7 +588,8 @@ export function listUiThemes(dir: string): UiThemePreset[] {
   if (existsSync(root)) {
     for (const id of readdirSync(root).sort()) {
       const file = join(root, id, "theme.json");
-      if (!existsSync(file)) continue;
+      // themes、テーマのフォルダ、theme.json のどれかがリンクで作品の外を指すものは並べない（外のテーマを作品のものとして使わない）
+      if (!existsSync(file) || !containedPath(dir, file)) continue;
       const t = JSON.parse(readFileSync(file, "utf8")) as { name?: string; nameEn?: string; orientation?: unknown; ui?: UiThemeValues };
       local.push({ id, name: t.name ?? id, nameEn: t.nameEn ?? t.name ?? id, ui: t.ui ?? {}, local: true, ...(t.orientation === "portrait" ? { orientation: "portrait" as const } : {}) });
     }
@@ -596,15 +598,27 @@ export function listUiThemes(dir: string): UiThemePreset[] {
   return [...UI_THEMES.filter((t) => !local.some((l) => l.id === t.id)), ...local];
 }
 
-/** テーマの素材を作品へ写す（用意したテーマの assets と、作品の中のテーマの themes/<id>/assets/）。既にあるものは書き直す。 */
+/**
+ * テーマの素材を作品へ写す（用意したテーマの assets と、作品の中のテーマの themes/<id>/assets/）。既にあるものは書き直す。
+ * 作品のテーマの素材は、作品の中の実際のファイルだけを写す（リンクは写さず、作品の外のファイルの中身やリンクを素材へ持ち込まない）。
+ * 写す元や写す先がリンクを通って外を指すときは、何も書かずに断る。
+ */
 export function copyUiThemeAssets(dir: string, theme: UiThemePreset, assetsDir = join(dir, "assets")): void {
   const to = join(assetsDir, "image", themeAssetDir(theme.id));
-  for (const [name, content] of Object.entries(theme.assets ?? {})) {
-    mkdirSync(to, { recursive: true });
-    writeFileSync(join(to, name), content);
-  }
+  const puts: { name: string; dest: string; data: () => string | Uint8Array }[] = Object.entries(theme.assets ?? {}).map(([name, content]) => ({ name, dest: join(to, name), data: () => content }));
   const from = join(dir, "themes", theme.id, "assets");
-  if (theme.local && existsSync(from)) cpSync(from, to, { recursive: true });
+  if (theme.local && existsSync(from)) {
+    if (!containedPath(dir, from)) throw new Error(`テーマの素材がフォルダの外を指すリンクを通るので写せません: themes/${theme.id}/assets`);
+    for (const f of realFilesUnder(from)) puts.push({ name: f, dest: join(to, ...f.split("/")), data: () => readFileSync(join(from, ...f.split("/"))) });
+  }
+  // 写す先が、リンクを通って素材のフォルダの外にならないか（image そのものがリンクのときも。書く前にすべて確かめる）
+  const limit = outerLimit(dir, assetsDir);
+  const outside = puts.filter((p) => !containedPath(limit, p.dest));
+  if (outside.length > 0) throw new Error(`テーマの素材がフォルダの外を指すリンクを通るので写せません: ${outside.map((p) => `image/${themeAssetDir(theme.id)}/${p.name}`).join("、")}`);
+  for (const p of puts) {
+    mkdirSync(dirname(p.dest), { recursive: true });
+    writeFileSync(p.dest, p.data());
+  }
 }
 
 /**

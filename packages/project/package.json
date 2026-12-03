@@ -1,6 +1,6 @@
 {
   "name": "@liminalia/project",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "private": true,
   "type": "module",
   "description": "プロジェクト設定（liminalia.json）の読み込みとプラグインの解決（Node 用）",
@@ -14,6 +14,7 @@
     "./build-lines-en": "./src/build-lines-en.ts",
     "./psd": "./src/psd.ts",
     "./contained-path": "./src/contained-path.ts",
+    "./store-dir": "./src/store-dir.ts",
     "./asset-copy": "./src/asset-copy.ts",
     "./trust": "./src/trust.ts",
     "./screen-templates": "./src/screen-templates.ts",
@@ -21,9 +22,9 @@
     "./asset-uses": "./src/asset-uses.ts"
   },
   "dependencies": {
-    "@liminalia/lang": "0.10.0",
-    "@liminalia/plugin-host": "0.10.0",
-    "@liminalia/std": "0.10.0",
+    "@liminalia/lang": "0.10.1",
+    "@liminalia/plugin-host": "0.10.1",
+    "@liminalia/std": "0.10.1",
     "ag-psd": "31.0.3"
   },
   "repository": {

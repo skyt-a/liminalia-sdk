@@ -525,6 +525,7 @@ export const LIM_MESSAGES_EN: readonly CatalogEntry[] = [
   ["撮影できなかったシーン: {0}（{1}）", "Scene that couldn't be captured: {0} ({1})"],
   ["見た目が変わったシーン: {0}（差分を赤で示した画像は {1}）", "Scenes that look different: {0} (images with the differences in red are in {1})"],
   ["見た目が変わったシーンはありません", "No scenes look different"],
+  ["スクリーンショットの保存先がリンクかファイルになっているので使えません: {0}", "The screenshot folder is a link or a file, so it can't be used: {0}"],
 
   // ---- lim shot、lim shot --video ----
   ["{0} はこの作品の言語ではありません（liminalia.json の languages: {1}）", "{0} isn't one of this project's languages (languages in liminalia.json: {1})"],
