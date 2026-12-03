@@ -29,6 +29,11 @@ export interface AutoLayoutRules {
    * 位置を名前で明示した立ち絵（自動配置の人物と x= を書いた人物は除く）を読み替え先に置く。
    */
   byCount?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  /**
+   * 退場した人物が戻ってきたとき、前の並びの位置に入れるか。舞台から全員が消えるまで、自動配置の人物の左からの順を覚えておく
+   * （at= などで位置を明示した人物は覚えない）。既定 true。false なら戻ってきた人物も新しく来た人物と同じく enter の場所に入れる。
+   */
+  remember?: boolean;
 }
 
 /** 並べるときに使うもの（規則と人物ごとの定位置）。省けば前からの並べ方。 */
@@ -76,7 +81,7 @@ export function castSideProblems(cast: Readonly<Record<string, unknown>>): { who
 export function autoLayoutRules(raw: unknown): AutoLayoutRules | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const r = raw as Record<string, unknown>;
-  const out: { positions?: Record<string, string[]>; enter?: AutoLayoutEnter; exit?: AutoLayoutExit; byCount?: Record<string, Record<string, string>> } = {};
+  const out: { positions?: Record<string, string[]>; enter?: AutoLayoutEnter; exit?: AutoLayoutExit; byCount?: Record<string, Record<string, string>>; remember?: boolean } = {};
   if (r.positions && typeof r.positions === "object" && !Array.isArray(r.positions)) {
     const positions: Record<string, string[]> = {};
     for (const [count, list] of Object.entries(r.positions)) {
@@ -87,6 +92,7 @@ export function autoLayoutRules(raw: unknown): AutoLayoutRules | undefined {
   }
   if (r.enter === "end" || r.enter === "start" || r.enter === "middle") out.enter = r.enter;
   if (r.exit === "reflow" || r.exit === "keep") out.exit = r.exit;
+  if (r.remember === false) out.remember = false;
   if (r.byCount && typeof r.byCount === "object" && !Array.isArray(r.byCount)) {
     const byCount: Record<string, Record<string, string>> = {};
     for (const [count, map] of Object.entries(r.byCount)) {
@@ -181,7 +187,7 @@ export function autoLayoutName(slot: AutoSlot, rules?: AutoLayoutRules): string 
 /** 規則で、枠に入れたものの並び（状態に残すか）を使うか。人数ごとの位置だけなら、出した順で決まるので残さない。 */
 export function autoLayoutKeepsSlots(ctx: AutoLayoutContext | undefined, cast?: Readonly<Cast>): boolean {
   const rules = ctx?.rules;
-  if ((rules?.enter !== undefined && rules.enter !== "end") || rules?.exit === "keep") return true;
+  if ((rules?.enter !== undefined && rules.enter !== "end") || rules?.exit === "keep" || rules?.remember !== false) return true;
   return Object.values(cast ?? {}).some((entry) => entry.side === "left" || entry.side === "right");
 }
 
@@ -255,8 +261,10 @@ export function autoLayoutSlots<T extends AutoLayoutSprite>(items: ReadonlyArray
  * 自動配置に新しく入った人物（newcomer。items の中にいて、枠はまだ無い）を並びに入れ、自動配置の人物全員の枠を決める。
  * 退場しても動かさない規則で空いた枠があれば、ほかの人物は動かさずにそこへ入れる（定位置が left なら一番左の、right なら一番右の空き。
  * 無ければ enter の側に近い空き）。空きが無ければ、enter の場所に入れ、定位置で寄せて並べ直す。
+ * remembered（覚えておいた左からの順。autoLayout の remember）に newcomer がいれば、enter の場所の代わりに、覚えた順で自分より右にいた
+ * 最初の人物の左へ入れる（いなければ右の端）。
  */
-export function assignAutoSlots<T extends AutoLayoutSprite>(items: ReadonlyArray<readonly [string, T]>, newcomer: string, ctx?: AutoLayoutContext): Map<string, AutoSlot> {
+export function assignAutoSlots<T extends AutoLayoutSprite>(items: ReadonlyArray<readonly [string, T]>, newcomer: string, ctx?: AutoLayoutContext, remembered?: readonly string[]): Map<string, AutoSlot> {
   const rules = ctx?.rules;
   const participants = items.filter(([, sprite]) => sprite.at !== AUTO_POSITION || sprite.autoLayout === true);
   const others = participants.filter(([who]) => who !== newcomer);
@@ -281,12 +289,36 @@ export function assignAutoSlots<T extends AutoLayoutSprite>(items: ReadonlyArray
   const managed = others.filter(([, s]) => s.autoLayout === true);
   const order = orderManaged(managed, undefined);
   const enter = rules?.enter ?? "end";
-  if (enter === "start") order.unshift(newcomer);
+  const rank = remembered?.indexOf(newcomer) ?? -1;
+  if (rank >= 0) {
+    const right = order.findIndex((who) => (remembered!.indexOf(who)) > rank);
+    if (right >= 0) order.splice(right, 0, newcomer);
+    else order.push(newcomer);
+  } else if (enter === "start") order.unshift(newcomer);
   else if (enter === "middle") order.splice(Math.ceil(order.length / 2), 0, newcomer);
   else order.push(newcomer);
   const count = participants.length;
   const used = new Set(others.filter(([, s]) => !s.autoLayout).map(([, s]) => occupiedIndex(s.at, count, rules)));
   return fill(bySide(order, ctx?.side), count, used);
+}
+
+/**
+ * 覚えておく並びの順（autoLayout の remember）を、今の並び（current。自動配置の人物の左からの順）で更新する。覚えた順に無い人物は、
+ * 今の並びで左隣の人物のすぐ右（左隣がいなければ右隣のすぐ左）に入れる。今いない人物の覚えた位置はそのまま残す。
+ */
+export function rememberAutoOrder(remembered: readonly string[], current: readonly string[]): string[] {
+  const out = [...remembered];
+  current.forEach((who, i) => {
+    if (out.includes(who)) return;
+    if (i > 0) {
+      out.splice(out.indexOf(current[i - 1]!) + 1, 0, who);
+      return;
+    }
+    const right = current.find((other) => out.includes(other));
+    if (right !== undefined) out.splice(out.indexOf(right), 0, who);
+    else out.push(who);
+  });
+  return out;
 }
 
 /**
@@ -298,7 +330,7 @@ export function checkAutoLayout(raw: unknown, cast: Readonly<Record<string, unkn
   const out: Diagnostic[] = [];
   const error = (message: string, hint?: string) => out.push({ severity: "error", code: "bad-auto-layout", message, file: "liminalia.json", line: 1, ...(hint ? { hint } : {}) });
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    error("autoLayout は { positions, enter, exit, byCount } の形で書きます", '"autoLayout": { "positions": { "2": ["left", "right"] }, "enter": "end", "exit": "reflow" }');
+    error("autoLayout は { positions, enter, exit, remember, byCount } の形で書きます", '"autoLayout": { "positions": { "2": ["left", "right"] }, "enter": "end", "exit": "reflow" }');
     return out;
   }
   const r = raw as Record<string, unknown>;
@@ -306,6 +338,7 @@ export function checkAutoLayout(raw: unknown, cast: Readonly<Record<string, unkn
   checkByCount(r.byCount, names, error);
   if (r.enter !== undefined && !["end", "start", "middle"].includes(r.enter as string)) error(`autoLayout の enter は end、start、middle のどれかで書きます（${JSON.stringify(r.enter)}）`);
   if (r.exit !== undefined && !["reflow", "keep"].includes(r.exit as string)) error(`autoLayout の exit は reflow か keep で書きます（${JSON.stringify(r.exit)}）`);
+  if (r.remember !== undefined && typeof r.remember !== "boolean") error(`autoLayout の remember は true か false で書きます（${JSON.stringify(r.remember)}）`);
   if (r.positions === undefined) return out;
   if (!r.positions || typeof r.positions !== "object" || Array.isArray(r.positions)) {
     error("autoLayout の positions は、人数から立ち位置の並びへの辞書で書きます", '"positions": { "2": ["left", "right"] }');

@@ -237,6 +237,7 @@ export {
 } from "./cast.ts";
 export {
   assignAutoSlots,
+  rememberAutoOrder,
   autoLayoutKeepsSlots,
   autoLayoutName,
   autoLayoutPosition,

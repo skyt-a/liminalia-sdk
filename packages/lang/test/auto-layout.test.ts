@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignAutoSlots, autoLayoutName, autoLayoutPosition, autoLayoutRules, autoLayoutSlots, byCountPosition, castSideProblems, checkAutoLayout, shownPositions, type AutoLayoutContext, type AutoSlot } from "../src/index.ts";
+import { assignAutoSlots, rememberAutoOrder, autoLayoutName, autoLayoutPosition, autoLayoutRules, autoLayoutSlots, byCountPosition, castSideProblems, checkAutoLayout, shownPositions, type AutoLayoutContext, type AutoSlot } from "../src/index.ts";
 
 interface S {
   at: string;
@@ -151,5 +151,20 @@ describe("cast.json の定位置（side）", () => {
       ["A", 'キャラクター A の side は left か right で書きます（"center"）'],
       ["B", 'キャラクター B の side は left か right で書きます（"Left"）'],
     ]);
+  });
+});
+
+describe("autoLayout の remember", () => {
+  it("覚えた並びに、新しく来た人物を今の左隣のすぐ右へ入れ、いない人物の位置は残す", () => {
+    expect(rememberAutoOrder([], ["A"])).toEqual(["A"]);
+    expect(rememberAutoOrder(["A", "B"], ["B", "C"])).toEqual(["A", "B", "C"]);
+    expect(rememberAutoOrder(["A", "B"], ["C", "B"])).toEqual(["A", "C", "B"]);
+  });
+
+  it("true と false のほかは誤りにし、読み解いた規則には既定と違う false だけ残す", () => {
+    expect(checkAutoLayout({ remember: "yes" }, {}).map((d) => d.code)).toEqual(["bad-auto-layout"]);
+    expect(checkAutoLayout({ remember: true }, {})).toEqual([]);
+    expect(autoLayoutRules({ remember: true })).toBeUndefined();
+    expect(autoLayoutRules({ remember: false })).toEqual({ remember: false });
   });
 });

@@ -36,10 +36,6 @@ describe("機能トークンの集め方", () => {
     return path;
   };
 
-  it("liminalia-ai プラグインは、互換の機能トークン studio:ai を出し続ける（本体の AI はこのトークンを読まない）", () => {
-    expect(enabledFeaturesFromPlugins([plugin("ai", { name: "liminalia-ai" })])).toEqual(["studio:ai"]);
-  });
-
   it("liminalia.enables の機能トークンを集め、重ねて並べる", () => {
     const a = plugin("a", { name: "a", liminalia: { enables: ["studio:timeline", " std:hud "] } });
     const b = plugin("b", { name: "b", liminalia: { enables: ["studio:timeline", ""] } });

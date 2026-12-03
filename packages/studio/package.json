@@ -1,6 +1,6 @@
 {
   "name": "@liminalia/studio",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "private": true,
   "type": "module",
   "description": "制作画面（Liminalia Studio）。lim studio が開発サーバーに載せる。書き出すゲームには入らない",
@@ -26,13 +26,13 @@
     "./project-look": "./src/project-look.ts"
   },
   "dependencies": {
-    "@liminalia/agents": "0.11.0",
-    "@liminalia/editor": "0.11.0",
-    "@liminalia/lang": "0.11.0",
-    "@liminalia/plugin-host": "0.11.0",
-    "@liminalia/project": "0.11.0",
-    "@liminalia/runtime": "0.11.0",
-    "@liminalia/sdk": "0.11.0"
+    "@liminalia/agents": "0.12.0",
+    "@liminalia/editor": "0.12.0",
+    "@liminalia/lang": "0.12.0",
+    "@liminalia/plugin-host": "0.12.0",
+    "@liminalia/project": "0.12.0",
+    "@liminalia/runtime": "0.12.0",
+    "@liminalia/sdk": "0.12.0"
   },
   "devDependencies": {
     "vite": "^8.0.0"

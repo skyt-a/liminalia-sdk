@@ -74,9 +74,7 @@ export function enabledFeaturesFromPlugins(pluginDirs: readonly string[]): strin
     const pkgPath = join(dir, "package.json");
     if (!existsSync(pkgPath)) continue;
     try {
-      const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { name?: unknown; liminalia?: { enables?: unknown } };
-      // 既設の liminalia-ai プラグイン（enables 記載前の版を含む）の機能トークン。本体の AI はこのトークンを読まない（互換のため出し続ける）
-      if (pkg.name === "liminalia-ai") out.add("studio:ai");
+      const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { liminalia?: { enables?: unknown } };
       if (!Array.isArray(pkg.liminalia?.enables)) continue;
       for (const item of pkg.liminalia.enables) {
         if (typeof item === "string" && item.trim() !== "") out.add(item.trim());

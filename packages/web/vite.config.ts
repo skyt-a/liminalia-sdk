@@ -336,23 +336,6 @@ export function webManifest(p: Project): Plugin {
   };
 }
 
-/** プラグインのフォルダの package.json の name（読めない、name が無いときは null）。 */
-function packageNameOf(dir: string): string | null {
-  try {
-    const name = (JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { name?: unknown }).name;
-    return typeof name === "string" && name !== "" ? name : null;
-  } catch {
-    // 読めない package.json は、パッケージ名なしとして渡す（プラグインを読めない理由は、プラグインの検査が別に知らせる）
-    return null;
-  }
-}
-
-/**
- * 制作画面の入口に、そのパッケージの名前（package.json の name）を足して渡す（packageName。読み込めなかった入口と、名前の無いプラグインはそのまま）。
- * 公式プラグイン「AI 相談」（liminalia-ai）を、本体の AI と重ねて出さないための見分け（制作画面の legacy-ai-plugin.ts。互換の手当て）。
- */
-const TAG_PACKAGE = `const tagged = (plugin, packageName) => (plugin && typeof plugin === "object" && packageName ? { ...plugin, packageName } : plugin);`;
-
 /** 作品のプラグインの制作画面の入口（"./studio"）を、制作画面が import できる形にする（開発サーバーだけ。書き出しには入らない）。 */
 export function studioModule(p: Project): Plugin {
   const id = "virtual:liminalia/studio";
@@ -361,7 +344,7 @@ export function studioModule(p: Project): Plugin {
     resolveId: (source) => (source === id ? `\0${id}` : null),
     load(resolved) {
       if (resolved !== `\0${id}`) return null;
-      const lines: string[] = [TAG_PACKAGE];
+      const lines: string[] = [];
       const names: string[] = [];
       const skip = p.pluginErrors !== undefined;
       if (skip) lines.push(SKIP_BROKEN);
@@ -369,7 +352,7 @@ export function studioModule(p: Project): Plugin {
         const s = pluginEntry(dir, "studio");
         if (!s) return;
         lines.push(skip ? `const s${i} = await tryImport(() => import(${JSON.stringify(s)}), ${JSON.stringify(s)});` : `import s${i} from ${JSON.stringify(s)};`);
-        names.push(`tagged(s${i}, ${JSON.stringify(packageNameOf(dir))})`);
+        names.push(`s${i}`);
       });
       lines.push(`export const studioPlugins = [${names.join(", ")}]${skip ? ".filter(Boolean)" : ""};`);
       return lines.join("\n");

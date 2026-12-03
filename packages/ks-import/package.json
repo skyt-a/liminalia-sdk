@@ -1,6 +1,6 @@
 {
   "name": "@liminalia/ks-import",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "private": true,
   "type": "module",
   "description": "TyranoScript の .ks を読み、新形式へ移すための取り込み口（字句解析・構造解決・診断）",
@@ -10,14 +10,14 @@
     "./node": "./src/node.ts"
   },
   "dependencies": {
-    "@liminalia/lang": "0.11.0",
-    "@liminalia/plugin-host": "0.11.0",
-    "@liminalia/project": "0.11.0",
-    "@liminalia/sdk": "0.11.0"
+    "@liminalia/lang": "0.12.0",
+    "@liminalia/plugin-host": "0.12.0",
+    "@liminalia/project": "0.12.0",
+    "@liminalia/sdk": "0.12.0"
   },
   "devDependencies": {
-    "@liminalia/runtime": "0.11.0",
-    "@liminalia/std": "0.11.0"
+    "@liminalia/runtime": "0.12.0",
+    "@liminalia/std": "0.12.0"
   },
   "repository": {
     "type": "git",

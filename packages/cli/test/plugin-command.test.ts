@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { enabledFeaturesFromPlugins, loadCommandPlugins, loadProject } from "@liminalia/project";
+import { loadCommandPlugins, loadProject } from "@liminalia/project";
 
 const BIN = resolve(import.meta.dirname, "../bin/lim.mjs");
 const TEMPLATE = resolve(import.meta.dirname, "../../../templates/default");
@@ -54,20 +54,5 @@ describe("lim plugin コマンドと minimal 構成の切り分け", () => {
     expect(afterNames.has("investigate")).toBe(true);
     expect(afterNames.has("codex")).toBe(true);
     expect(afterNames.has("speedlines")).toBe(false);
-  }, 20_000);
-
-  it("ai プラグインの有無で機能トークン studio:ai が出る（互換のため残す。本体の AI はこのトークンを読まない）", () => {
-    if (!existsSync(join(OFFICIAL_PLUGINS_REPO, "catalog.json"))) return;
-    const dir = mkdtempSync(join(tmpdir(), "lim-plugin-ai-"));
-    temps.push(dir);
-    cpSync(TEMPLATE, dir, { recursive: true });
-    expect(enabledFeaturesFromPlugins(loadProject(dir).plugins)).not.toContain("studio:ai");
-
-    const inst = spawnSync(process.execPath, [BIN, "plugin", "install", dir, "ai"], {
-      encoding: "utf8",
-      env: { ...process.env, LIMINALIA_PLUGIN_CATALOG: OFFICIAL_PLUGINS_REPO },
-    });
-    expect(inst.status, inst.stderr).toBe(0);
-    expect(enabledFeaturesFromPlugins(loadProject(dir).plugins)).toContain("studio:ai");
   }, 20_000);
 });

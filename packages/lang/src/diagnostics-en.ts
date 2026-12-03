@@ -338,9 +338,10 @@ const CATALOG: readonly CatalogEntry[] = [
   // ---- 自動配置（auto-layout.ts） ----
   ["キャラクター {0} の side は left か right で書きます（{1}）", "side of the character {0} must be left or right ({1})"],
   ["定位置が無ければ side を削除します（登場順に並べます）", "Remove side if the character has no fixed side (characters are placed in order of entrance)"],
-  ["autoLayout は { positions, enter, exit, byCount } の形で書きます", "Write autoLayout as { positions, enter, exit, byCount }"],
+  ["autoLayout は { positions, enter, exit, remember, byCount } の形で書きます", "Write autoLayout as { positions, enter, exit, remember, byCount }"],
   ["autoLayout の enter は end、start、middle のどれかで書きます（{0}）", "enter in autoLayout must be end, start, or middle ({0})"],
   ["autoLayout の exit は reflow か keep で書きます（{0}）", "exit in autoLayout must be reflow or keep ({0})"],
+  ["autoLayout の remember は true か false で書きます（{0}）", "remember in autoLayout must be true or false ({0})"],
   ["autoLayout の positions は、人数から立ち位置の並びへの辞書で書きます", "Write positions in autoLayout as a map from a number of characters to a list of positions"],
   ["autoLayout の positions のキー {0} は人数（1 からの整数）で書きます", "The key {0} in autoLayout positions must be a number of characters (an integer from 1)"],
   ["autoLayout の positions の {0} 人は、立ち位置の名前か \"30%\" の並びで書きます", "autoLayout positions for {0|character} must be a list of position names or values like \"30%\""],

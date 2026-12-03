@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parse, updateVoiceLock } from "@liminalia/lang";
+import { autoLayoutSlots, parse, updateVoiceLock } from "@liminalia/lang";
 import { HeadlessHost, Runtime, type HeadlessOptions, type SaveData, type TraceEntry } from "../src/index.ts";
 
 const speakers = ["ユイ", "レン", "ハル"];
@@ -318,6 +318,26 @@ describe("状態とセーブ", () => {
     expect(runtime.save().stage.sprites.ソウ?.autoSlot).toEqual({ index: 1, count: 3 });
   });
 
+  it("既定（remember）は、全員が消えるまで並びを覚え、戻ってきた人物を前の位置に入れる", async () => {
+    const order = async (source: string, rules: Record<string, unknown> = {}) => {
+      const host = new HeadlessHost({ loadSource: async () => `${source}\n本文。` });
+      const runtime = new Runtime(host, { commandDefaults: { chara: { "auto-layout": true } }, autoLayout: rules });
+      await runtime.start("a");
+      return [...autoLayoutSlots(Object.entries(runtime.state.stage.sprites))].sort(([, p], [, q]) => p.index - q.index).map(([who]) => who);
+    };
+    // 左にユイカ、右にレン。ユイカが抜けて戻っても左
+    expect(await order("@chara ユイカ\n@chara レン\n@chara-hide ユイカ\n@chara ユイカ smile")).toEqual(["ユイカ", "レン"]);
+    // remember=false なら、戻った人物は右の端
+    expect(await order("@chara ユイカ\n@chara レン\n@chara-hide ユイカ\n@chara ユイカ smile", { remember: false })).toEqual(["レン", "ユイカ"]);
+    // 三人の真ん中も、抜けて戻ると真ん中。新しく来た人物は右の端
+    expect(await order("@chara ユイカ\n@chara ハル\n@chara レン\n@chara-hide ハル\n@chara ソウ\n@chara ハル")).toEqual(["ユイカ", "ハル", "レン", "ソウ"]);
+    // 抜けている間に来た人物をはさんでも、戻った二人は前の並び
+    expect(await order("@chara ユイカ\n@chara レン\n@chara-hide ユイカ\n@chara ソウ\n@chara-hide レン\n@chara レン\n@chara ユイカ")).toEqual(["ユイカ", "レン", "ソウ"]);
+    // 全員が消えたら覚え直す
+    expect(await order("@chara ユイカ\n@chara レン\n@chara-hide-all\n@chara レン\n@chara ユイカ")).toEqual(["レン", "ユイカ"]);
+    expect(await order("@chara ユイカ\n@chara レン\n@chara-hide ユイカ\n@chara-hide レン\n@chara レン\n@chara ユイカ")).toEqual(["レン", "ユイカ"]);
+  });
+
   it("規則の立ち位置の名前で replace できる", async () => {
     const host = new HeadlessHost({ loadSource: async () => "@chara ユイカ\n@chara レン\n@chara ハル replace=near\n本文。" });
     const runtime = new Runtime(host, { commandDefaults: { chara: { "auto-layout": true } }, autoLayout: { positions: { "2": ["far", "near"] } } });
@@ -352,9 +372,9 @@ describe("状態とセーブ", () => {
     expect(left.filter((m) => m.includes("レン"))).toEqual([expect.stringContaining("far")]);
   });
 
-  it("規則が無ければ自動配置の枠を状態に残さない（前と同じ状態）", async () => {
+  it("並びを覚えず（remember=false）、ほかの規則も無ければ自動配置の枠を状態に残さない", async () => {
     const host = new HeadlessHost({ loadSource: async () => "@chara ユイカ\n@chara レン\n本文。" });
-    const runtime = new Runtime(host, { commandDefaults: { chara: { "auto-layout": true } }, autoLayout: { positions: { "2": ["left", "center"] } } });
+    const runtime = new Runtime(host, { commandDefaults: { chara: { "auto-layout": true } }, autoLayout: { positions: { "2": ["left", "center"] }, remember: false } });
     await runtime.start("a");
     expect(Object.values(runtime.state.stage.sprites).some((s) => s.autoSlot !== undefined)).toBe(false);
   });

@@ -1,6 +1,6 @@
 {
   "name": "liminalia-sdk",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "private": true,
   "description": "Liminalia のプラグインを書く部品と、VS Code の拡張機能（公開している部品）",
   "license": "SEE LICENSE IN LICENSE",

@@ -179,10 +179,11 @@ export interface ProjectConfig {
    * 立ち絵の登場順の自動配置（commandDefaults.chara の auto-layout）の並べ方。positions は人数ごとの立ち位置（人数 → 左からの位置。
    * 立ち絵の枠の立ち位置の名前か、画面の幅に対する割合 "30%"。書かない人数は前からの並べ方）。enter は新しく来た人物を入れる場所
    * （end は右の端、start は左の端、middle は真ん中。既定 end）。exit は誰かが退場したとき（reflow は残った人物を並べ直す、keep は動かさずに空けておき、
-   * 次に来た人物をそこへ入れる。既定 reflow）。人物ごとの定位置は cast.json の side に書く。byCount は位置を名前で明示した立ち絵の読み替え
+   * 次に来た人物をそこへ入れる。既定 reflow）。remember は、舞台から全員が消えるまで並びの順を覚えておき、戻ってきた人物を前の位置に入れるか
+   * （既定 true）。人物ごとの定位置は cast.json の side に書く。byCount は位置を名前で明示した立ち絵の読み替え
    * （人数 → 書いた立ち位置の名前 → 置く立ち位置の名前。表示中の立ち絵がちょうどその人数のときだけ。x= を書いた立ち絵と自動配置の人物は読み替えない）。
    */
-  autoLayout?: { positions?: Record<string, string[]>; enter?: "end" | "start" | "middle"; exit?: "reflow" | "keep"; byCount?: Record<string, Record<string, string>> };
+  autoLayout?: { positions?: Record<string, string[]>; enter?: "end" | "start" | "middle"; exit?: "reflow" | "keep"; remember?: boolean; byCount?: Record<string, Record<string, string>> };
   /**
    * 整形（lim fmt と Studio の「整える」）の設定（フォーマットバージョンの format とは別）。indent は行頭の字下げ（ブロックの深さ一つにつき空白の数か "tab"。省くと字下げは変えない）。
    * expressions が false なら式の演算子の前後の空白を整えない（以前の lim fmt の動作）。

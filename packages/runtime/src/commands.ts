@@ -1,4 +1,4 @@
-import { assignAutoSlots, AUTO_POSITION, castPositionCheck, autoLayoutKeepsSlots, autoLayoutName, autoLayoutPosition, autoLayoutPositionNames, autoLayoutSlots, castSides, CORE_COMMANDS, FRAME_POSITIONS, layoutPercent, shownPositions, spriteProblem, type CommandSpec } from "@liminalia/lang";
+import { assignAutoSlots, rememberAutoOrder, AUTO_POSITION, castPositionCheck, autoLayoutKeepsSlots, autoLayoutName, autoLayoutPosition, autoLayoutPositionNames, autoLayoutSlots, castSides, CORE_COMMANDS, FRAME_POSITIONS, layoutPercent, shownPositions, spriteProblem, type CommandSpec } from "@liminalia/lang";
 import { clearChatMessages } from "./chat.ts";
 import { PLAY_HANDLERS } from "./commands-play.ts";
 import type { Args, CommandContext, CommandImpl } from "./runtime.ts";
@@ -181,11 +181,19 @@ const handlers: Record<string, (args: Args, ctx: CommandContext) => unknown> = {
     } else sprites[who] = sprite;
     // 新しく自動配置に入った人物を並びに入れ、全員の枠を決めて残す（入れる場所、退場しても動かさない並べ方、人物ごとの定位置を使う作品だけ）
     if (!current && !replacing && sprite.autoLayout && autoLayoutKeepsSlots({ rules: ctx.runtime.autoLayout }, ctx.runtime.cast)) {
-      const slots = assignAutoSlots(Object.entries(sprites), who, { rules: ctx.runtime.autoLayout, side: castSides(ctx.runtime.cast) });
+      // 戻ってきた人物を前の並びの位置に入れる（remember）。舞台に本人しかいなければ、全員が消えたあとなので覚え直す
+      const remember = ctx.runtime.autoLayout?.remember !== false;
+      const remembered = remember && Object.keys(sprites).length > 1 ? (ctx.state.stage.autoOrder ?? []) : [];
+      const slots = assignAutoSlots(Object.entries(sprites), who, { rules: ctx.runtime.autoLayout, side: castSides(ctx.runtime.cast) }, remember ? remembered : undefined);
       for (const [name, slot] of slots) {
         const value = sprites[name];
         if (value) sprites[name] = { ...value, autoSlot: slot };
       }
+      if (remember) ctx.state.stage.autoOrder = rememberAutoOrder(remembered, [...slots].sort(([, p], [, q]) => p.index - q.index).map(([name]) => name));
+    }
+    // 入れ替えた人物は、覚えた並びでも相手の位置を引き継ぐ
+    if (replacing && sprite.autoLayout && ctx.state.stage.autoOrder) {
+      ctx.state.stage.autoOrder = ctx.state.stage.autoOrder.filter((name) => name !== who).map((name) => (name === replacing ? who : name));
     }
     // 検査と同じ誤りを、実行時にも黙らずに知らせる（描画は既定・center に落として続ける）
     const cast = ctx.runtime.cast;

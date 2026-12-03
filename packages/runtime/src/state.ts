@@ -127,6 +127,11 @@ export interface StageState {
   planes?: Record<string, { image: string; depth: number; front?: boolean }>;
   /** 表示中の立ち絵。キーはキャスト名。重なり順は z、同じなら挿入順。 */
   sprites: Record<string, Sprite>;
+  /**
+   * 自動配置で覚えておく並び（liminalia.json の autoLayout の remember）。自動配置の人物の左からの順で、退場した人物も残し、
+   * 戻ってきたらその位置に入れる。舞台から全員が消えたあとに次の人物を出すとき、覚え直す。
+   */
+  autoOrder?: string[];
   /** 立ち絵を表示していないキャラクターの、顔ウィンドウの表情（@face。立ち絵を消したときは消す前のもの）。キーはキャスト名。 */
   faces?: Record<string, { appearance: string; variant: string }>;
   /** @face で出した顔（ui.face の show が explicit のとき、これだけを出す）。@face-off で消える。 */
