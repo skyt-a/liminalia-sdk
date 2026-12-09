@@ -102,6 +102,11 @@ const META: Readonly<Record<string, CommandMeta>> = {
   "chara-hide-all": sprite(["立ち絵をすべて消す", "全員退場"], { lines: ["@chara-hide-all time=500ms"], reset: ["@chara {who} at=center time=0ms"] }),
   "chara-move": sprite(["立ち絵を動かす", "移動", "位置"]),
   "chara-shake": sprite(["立ち絵を揺らす", "驚く", "ぴょん", "跳ねる", "震える"], { lines: ["@chara-shake {who} count=2 swing=20"] }),
+  "chara-act": sprite(
+    ["所作", "芝居", "うなずく", "首を振る", "びくっとする", "怯む", "跳ねる", "震える", "ため息", "よろめく", "お辞儀", "一礼", "かしげる", "踏み込む", "一歩引く", "しゃがむ", "息づかい"],
+    { lines: ["@chara-act {who} nod", "@wait 500ms", "@chara-act {who} hop"], reset: ["@chara-act-off"] },
+  ),
+  "chara-act-off": sprite(["所作を戻す", "姿勢を戻す", "芝居を止める"]),
   "chara-config": sprite(["立ち絵の設定", "話している人を明るく", "暗くする", "話者強調", "沈める"]),
   emote: sprite(["漫符", "汗", "怒りマーク", "驚き", "びっくり", "はてな", "ハート", "きらきら", "音符", "立ち絵に付ける"], { lines: ["@emote {who} sweat"], reset: ["@emote-off"] }),
   "emote-off": sprite(["漫符を消す"]),
@@ -279,7 +284,7 @@ const GROUP_OF: Readonly<Record<string, readonly string[]>> = {
   picture: ["image", "free-image", "html", "html-hide", "layer", "movie", "cg-unlock"],
   message: ["window", "window-image", "nvl", "vertical", "balloon", "clear", "peek", "name", "name-off"],
   wait: ["wait", "wait-click"],
-  sprite: ["chara", "chara-hide", "chara-hide-all", "chara-move", "chara-shake", "chara-config", "face", "face-off", "emote", "emote-off"],
+  sprite: ["chara", "chara-hide", "chara-hide-all", "chara-move", "chara-shake", "chara-act", "chara-act-off", "chara-config", "face", "face-off", "emote", "emote-off"],
   bgm: ["bgm", "stop-bgm", "pause-bgm", "resume-bgm", "bgm-volume", "wait-bgm"],
   se: ["se", "stop-se", "pause-se", "resume-se", "se-volume", "wait-se", "text-sound", "text-sound-off"],
   voice: ["voice", "voice-auto", "voice-auto-off", "voice-filter", "stop-voice", "wait-voice"],
@@ -295,6 +300,7 @@ const GROUP_OF: Readonly<Record<string, readonly string[]>> = {
 
 /** めったに使わない命令（パーツの欄では「詳しい命令」に畳む）。 */
 const ADVANCED = /* @__PURE__ */ new Set([
+  "chara-act-off",
   "emote-off",
   "hud-text-off",
   "hud-button-off",

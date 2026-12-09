@@ -90,8 +90,8 @@ export function startKanim(ctx: RenderContext, el: HTMLElement, frames: Frame[],
     offset: f.at / 100,
     transform: composeTransform(el, f.transform) || "none",
     ...styleProps(f.style),
-    // CSS アニメーションと同じく、緩急はコマとコマの間ごとにかかる。
-    easing: ease,
+    // CSS アニメーションと同じく、緩急はコマとコマの間ごとにかかる（コマに ease= があればその区間だけ上書きする）。
+    easing: f.easing ? easing(f.easing, ease) : ease,
   }));
   if (!o.loop && o.keep) {
     el.style.transform = composeTransform(el, plan.final.transform);

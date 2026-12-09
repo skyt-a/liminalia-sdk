@@ -7,6 +7,7 @@
  * DOM を使わないので、Node の道具（書き出しの組み立て）からも読める。
  */
 export const STD_WEB_FEATURES = {
+  act: ["chara-act", "chara-act-off"],
   chapter: ["chapter-card", "chapter-end"],
   chat: ["chat-open", "chat", "chat-chosen", "chat-close"],
   archive: ["archive-unlock", "archive"],

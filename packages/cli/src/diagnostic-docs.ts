@@ -422,6 +422,14 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
       "bad-chapters"
     ]
   },
+  "chara-act-hidden": {
+    "severity": "警告",
+    "summary": "`@chara-act`・`@emote` の人物の立ち絵が出ていないので、所作や漫符を行わなかった",
+    "section": "9. 構文チェック / 実行時の診断",
+    "related": [
+      "emote-hidden"
+    ]
+  },
   "chara-hide-per-line": {
     "severity": "警告",
     "summary": "台詞 2 行以内ごとに `@chara-hide-all` で全員を消して出し直すことを、3 回以上続けている（6 章）",
@@ -638,9 +646,11 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "emote-hidden": {
     "severity": "警告",
-    "summary": "`@emote` の人物の立ち絵が出ていないので、漫符を付けなかった",
+    "summary": "`@chara-act`・`@emote` の人物の立ち絵が出ていないので、所作や漫符を行わなかった",
     "section": "9. 構文チェック / 実行時の診断",
-    "related": []
+    "related": [
+      "chara-act-hidden"
+    ]
   },
   "empty-map": {
     "severity": "エラー、警告",

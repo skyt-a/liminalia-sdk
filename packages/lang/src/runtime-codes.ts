@@ -43,7 +43,7 @@ export const RUNTIME_REPORTED: ReadonlySet<string> = new Set([
   "bad-image", "bad-items", "bad-label", "bad-let", "bad-line-id", "bad-option", "bad-param", "bad-return", "bad-ruby", "bad-rules", "bad-scenes",
   "bad-set", "bad-set-target", "bad-size", "bad-speaker-name", "bad-speed", "bad-target", "bad-test", "bad-translation", "bad-ui", "bad-use",
   "bad-value", "bad-voice-lock", "bad-with", "branch-after-else", "call-without-return", "cast-ambiguous", "chapter-card-empty", "chapter-files",
-  "chara-replace-conflict", "chara-replace-target", "chara-replace-unknown", "choice-loop", "dangling-escape", "data-bad-expr", "data-duplicate",
+  "chara-act-hidden", "chara-replace-conflict", "chara-replace-target", "chara-replace-unknown", "choice-loop", "dangling-escape", "data-bad-expr", "data-duplicate",
   "data-flag-unread", "data-flag-unset", "data-missing", "data-missing-asset", "data-type", "data-unknown-cast", "data-unknown-ref",
   "data-unknown-scene", "define-shadows-command", "draft-entry", "draft-target", "draft-use", "duplicate-define", "duplicate-function",
   "duplicate-label", "duplicate-line-id", "duplicate-param", "effect-mask-ignored", "emote-hidden", "empty-map", "empty-option", "empty-ruby",

@@ -256,7 +256,8 @@ export const STD_COMMANDS_EN: Readonly<Record<string, CommandEnglish>> = {
     summary: "Define a named animation for @kanim. List the keyframes on one line as \"percent% property=value …\", separated by ;",
     params: {
       name: "Animation name",
-      frames: "Keyframes (for example \"0% x=0; 50% x=40 rotate=15deg opacity=0.5; 100% x=0\"). Transforms are x, y (px), scale, scale-x, scale-y, rotate, rotate-x, rotate-y, rotate-z, skew, skew-x, skew-y and perspective; anything else is a CSS property",
+      frames:
+        "Keyframes (for example \"0% x=0 ease=easeOutQuad; 50% x=40 rotate=15deg opacity=0.5; 100% x=0\"). Transforms are x, y (px), scale, scale-x, scale-y, rotate, rotate-x, rotate-y, rotate-z, skew, skew-x, skew-y and perspective; per-segment easing is ease (or easing); anything else is a CSS property",
     },
     keywords: ["keyframes", "define motion"],
   },
@@ -663,6 +664,29 @@ export const STD_COMMANDS_EN: Readonly<Record<string, CommandEnglish>> = {
     summary: "Remove a symbol attached with @emote (from every sprite if the character is omitted)",
     params: { who: "Character ID (every sprite if omitted)" },
     keywords: ["remove manga symbol", "remove emote"],
+  },
+  "chara-act": {
+    summary:
+      "Have a sprite perform an acting gesture (reactions like nodding, shaking the head, flinching, hopping, sighing or bowing; lasting poses like stepping in, stepping back or crouching; or continuous loops like shivering or breathing). Also works mid-line ({@chara-act …})",
+    params: {
+      who: "Character ID (animates a sprite on screen)",
+      act: "Kind of gesture. Reactions: nod, nod-deep, head-shake, flinch, hop, tremble, sigh, stagger, bow and tilt. Lasting poses: step-in, step-back, slide-left, slide-right and crouch. Loops: shiver and breathe",
+      strength: "Amplitude multiplier (1 is standard, 0.5 subtle, 1.5 larger)",
+      time: "Duration of one cycle (the standard duration for that gesture if omitted)",
+      count: "Repetitions for a reaction (such as nodding or hopping twice; unused for poses and loops)",
+      wait: "Wait until the motion finishes before continuing (never waits for shiver or breathe)",
+    },
+    keywords: ["acting", "gesture", "nod", "flinch", "hop", "jump", "sigh", "bow", "tilt", "step in", "step back", "shiver", "breathe"],
+  },
+  "chara-act-off": {
+    summary: "Return a sprite from poses or continuous gestures set by @chara-act (every sprite if the character is omitted)",
+    params: {
+      who: "Character ID (every sprite if omitted)",
+      only: "What to reset (pose resets only poses, loop stops only continuous gestures, all resets everything)",
+      time: "Time to return from a pose to the neutral stance",
+      wait: "Wait until the pose finishes returning before continuing",
+    },
+    keywords: ["reset gesture", "reset pose", "stop acting"],
   },
   speedlines: {
     summary: "Show focus lines (lines converging on a center) or speed lines (lines flowing one way) for a moment. For momentum, surprise, running and closing in",

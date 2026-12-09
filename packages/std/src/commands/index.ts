@@ -1,4 +1,5 @@
 import { defineCommandPlugin, withEnglish } from "@liminalia/plugin-host";
+import { COMMANDS as act } from "./act.ts";
 import { COMMANDS as anim } from "./anim.ts";
 import { COMMANDS as chapter } from "./chapter.ts";
 import { COMMANDS as chat } from "./chat.ts";
@@ -31,7 +32,7 @@ import { COMMANDS as text } from "./text.ts";
 export default defineCommandPlugin({
   name: "std",
   // 英語（summaryEn、docEn、keywordsEn、exampleEn）は en.ts の表から重ねる
-  commands: withEnglish([...image, ...movie, ...anim, ...screen, ...text, ...html, ...particles, ...effect, ...lighting, ...chat, ...staffRoll, ...notify, ...oneshot, ...investigate, ...mapChoice, ...archive, ...hud, ...chapter, ...emote, ...manga], STD_COMMANDS_EN),
+  commands: withEnglish([...image, ...movie, ...anim, ...screen, ...text, ...html, ...particles, ...effect, ...lighting, ...chat, ...staffRoll, ...notify, ...oneshot, ...investigate, ...mapChoice, ...archive, ...hud, ...chapter, ...emote, ...act, ...manga], STD_COMMANDS_EN),
   // 標準の命令が読む作品のデータの形（検査・制作画面のフォーム・名前を変えたときの書き換え）
   data: [INVESTIGATION_DATA, ARCHIVE_DATA],
   // 一回きりの演出（@flipbook のコマの並び）と、台本の @investigate・@archive-unlock などが指す名前を、作品全体で確かめる
@@ -53,6 +54,7 @@ export * as mapChoice from "./map-choice.ts";
 export * as archive from "./archive.ts";
 export * as hudState from "./hud.ts";
 export * as emoteState from "./emote.ts";
+export * as actState from "./act.ts";
 export { leaveParam, presentLeaving } from "./chapter.ts";
 
 // プラグインの約束（@liminalia/sdk/std の presentLeaving）が呼ぶ実装を登録する

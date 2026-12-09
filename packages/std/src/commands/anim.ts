@@ -35,11 +35,12 @@ export interface Look {
   loop?: KanimLoop;
 }
 
-/** @keyframe の一コマ。at は 0〜100（%）。 */
+/** @keyframe の一コマ。at は 0〜100（%）。easing はこのコマから次のコマまでのイージング。 */
 export interface Frame {
   at: number;
   transform: Record<string, string>;
   style: Record<string, string>;
+  easing?: string;
 }
 
 export interface KanimOptions {
@@ -299,7 +300,9 @@ export function parseFrames(source: string): Frame[] {
       if (!p) throw new EvalError(`@keyframe の「${kv}」は「項目=値」の形で書きます`);
       const [, key, value] = p as unknown as [string, string, string];
       const fn = TRANSFORM_KEYS[key];
-      if (fn === undefined) {
+      if (key === "ease" || key === "easing") {
+        frame.easing = value;
+      } else if (fn === undefined) {
         frame.style[key] = value;
       } else if (fn === "translate-x" || fn === "translate-y") {
         if (!/^-?\d+(\.\d+)?$/.test(value)) throw new EvalError(`@keyframe の ${key}=${value} は px の数値で書きます`);
@@ -331,7 +334,7 @@ const keyframeCommand: CommandDefinition = {
     name: t.required(t.string("アニメーションの名前")),
     frames: t.required(
       t.string(
-        "キーフレーム（例: \"0% x=0; 50% x=40 rotate=15deg opacity=0.5; 100% x=0\"）。変形は x、y（px）、scale、scale-x、scale-y、rotate、rotate-x、rotate-y、rotate-z、skew、skew-x、skew-y、perspective、ほかは CSS のプロパティ",
+        "キーフレーム（例: \"0% x=0 ease=easeOutQuad; 50% x=40 rotate=15deg opacity=0.5; 100% x=0\"）。変形は x、y（px）、scale、scale-x、scale-y、rotate、rotate-x、rotate-y、rotate-z、skew、skew-x、skew-y、perspective、区間ごとのイージングは ease（または easing）、ほかは CSS のプロパティ",
       ),
     ),
   },
@@ -361,8 +364,8 @@ function endFrameIndex(frames: Frame[], o: KanimOptions): number {
 }
 
 export interface KanimPlan {
-  /** 各コマの姿（前のコマの項目を引き継ぐ。TyranoScript の a3d の maintain と同じ）。 */
-  frames: { at: number; transform: Record<string, string>; style: Record<string, string> }[];
+  /** 各コマの姿（前のコマの項目を引き継ぐ。TyranoScript の a3d の maintain と同じ。easing はその区間だけなので引き継がない）。 */
+  frames: { at: number; transform: Record<string, string>; style: Record<string, string>; easing?: string }[];
   /** 動き終わったあとの姿（keep=false や繰り返しなら変わらない）。 */
   final: Look;
 }
@@ -380,9 +383,14 @@ export function planKanim(look: Look, frames: Frame[], o: KanimOptions): KanimPl
   for (const f of frames) {
     transform = { ...transform, ...f.transform };
     style = { ...style, ...f.style };
-    planned.push({ at: f.at, transform: { ...transform }, style: { ...style } });
+    const entry: KanimPlan["frames"][number] = { at: f.at, transform: { ...transform }, style: { ...style } };
+    if (f.easing !== undefined) entry.easing = f.easing;
+    planned.push(entry);
   }
-  if (planned.at(-1)!.at !== 100) planned.push({ ...planned.at(-1)!, at: 100 });
+  if (planned.at(-1)!.at !== 100) {
+    const last = planned.at(-1)!;
+    planned.push({ at: 100, transform: last.transform, style: last.style });
+  }
   if (o.loop || !o.keep) return { frames: planned, final: look };
   const end = planned[endFrameIndex(planned, o)]!;
   return { frames: planned, final: { ...look, transform: end.transform, style: { ...(look.style ?? {}), ...end.style } } };

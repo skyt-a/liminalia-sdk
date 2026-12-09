@@ -39,6 +39,19 @@ const original = `@window show
 `;
 const cleared = original.replace("@chara-hide-all time=300ms\n@chara アカリ at=left time=900ms", "@chara アカリ at=left clear=300ms time=900ms");
 
+const acting = `@window show
+@chara アカリ at=left time=0ms
+@chara ソウ at=right time=0ms
+@keyframe arc frames="0% y=0 ease=easeOutQuad; 50% y=-30 ease=easeInQuad; 100% y=0"
+@kanim ソウ keyframe=arc time=600ms loop=true
+@chara-act アカリ step-in time=100ms wait=true
+@chara-act アカリ shiver time=240ms
+一歩前へ。
+アカリ「{@chara アカリ surprised}{@chara-act アカリ hop time=240ms}あっ！」
+@chara-act-off アカリ time=100ms wait=true
+元通り。
+`;
+
 const sprite = (p: Page, who: string) =>
   p.evaluate(`(() => {
     const el = document.querySelector('.sprite[data-who="${who}"]');
@@ -52,7 +65,7 @@ describe.skipIf(!e2e)("立ち絵の出方と消え方、滑らせる指定、重
   let list: { name: string; browser: Browser }[];
   beforeAll(async () => {
     list = await browsers();
-    project = await startProject({ scenario: { a: scenario, concurrent, original, cleared }, config: { entry: "a" } });
+    project = await startProject({ scenario: { a: scenario, concurrent, original, cleared, acting }, config: { entry: "a" } });
   });
 
   it("全消しのあとは左右それぞれの位置から同時にフェードインする", async () => {
@@ -142,6 +155,59 @@ describe.skipIf(!e2e)("立ち絵の出方と消え方、滑らせる指定、重
       await text("消える");
       await p.waitForTimeout(700);
       expect(await sprite(p, "アカリ"), name).toBeNull();
+      await p.close();
+    }
+  });
+
+  it("@chara-act の姿勢・反応・繰り返しと @keyframe の区間別 ease= が DOM 構造を壊さず重なって動く", async () => {
+    for (const { name, browser } of list) {
+      const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      await p.goto(`${project.url}?autostart=1&start=acting`);
+      const text = (t: string) => p.waitForFunction(`document.querySelector(".message .text")?.textContent.includes(${JSON.stringify(t)})`);
+      await text("一歩前へ。");
+      await p.waitForTimeout(200);
+
+      const first = await p.evaluate(() => {
+        const akari = document.querySelector<HTMLElement>('.sprite[data-who="アカリ"]')!;
+        const sou = document.querySelector<HTMLElement>('.sprite[data-who="ソウ"]')!;
+        const kanim = sou.getAnimations().find((a) => a.id === "lim-kanim")!;
+        const kfs = (kanim.effect as KeyframeEffect).getKeyframes();
+        return {
+          directImg: akari.querySelector(":scope > img") !== null,
+          scale: akari.style.scale,
+          origin: akari.style.transformOrigin,
+          hasLoop: akari.getAnimations().some((a) => a.id === "lim-act-loop"),
+          easings: kfs.map((f) => f.easing),
+        };
+      });
+      expect(first.directImg, name).toBe(true);
+      expect(first.scale, name).toBe("1.07");
+      expect(first.origin, name).toBe("50% 100%");
+      expect(first.hasLoop, name).toBe(true);
+      expect(first.easings[0], name).not.toBe(first.easings[1]);
+
+      // 台詞の途中の表情変更と hop でも step-in の姿勢が消えない
+      await p.mouse.click(640, 80);
+      await text("あっ！");
+      await p.waitForTimeout(350);
+      const afterInline = await p.evaluate(() => {
+        const akari = document.querySelector<HTMLElement>('.sprite[data-who="アカリ"]')!;
+        return { scale: akari.style.scale, hasPose: Boolean(akari.dataset.actPose) };
+      });
+      expect(afterInline, name).toEqual({ scale: "1.07", hasPose: true });
+
+      // @chara-act-off で姿勢と繰り返しがどちらも外れ、インラインの変形も消える
+      await p.mouse.click(640, 80);
+      await text("元通り。");
+      const reset = await p.evaluate(() => {
+        const akari = document.querySelector<HTMLElement>('.sprite[data-who="アカリ"]')!;
+        return {
+          scale: akari.style.scale,
+          translate: akari.style.translate,
+          hasLoop: akari.getAnimations().some((a) => a.id === "lim-act-loop"),
+        };
+      });
+      expect(reset, name).toEqual({ scale: "", translate: "", hasLoop: false });
       await p.close();
     }
   });

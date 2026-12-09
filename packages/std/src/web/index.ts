@@ -1,5 +1,6 @@
 import { defineWebPlugin, type DialogueView, type DomHost, type Renderer, type Restorer, type SystemController } from "@liminalia/web";
 import type { StageState } from "@liminalia/runtime";
+import { actOf } from "../commands/act.ts";
 import { readChat } from "../commands/chat.ts";
 import { ARCHIVE_FILE } from "../commands/archive.ts";
 import { readEffects } from "../commands/effect.ts";
@@ -43,6 +44,7 @@ interface Part {
  * 作品が使う部品は遊び始める前に読み（preloadStd）、ほかは初めて描くときに読む。いつも使う描画（画像・立ち絵の動き・画面・文字・HTML・知らせ）は分けない。
  */
 const LOADERS: Record<StdWebFeature, () => Promise<Part>> = {
+  act: () => import("./act.ts"),
   chapter: () => import("./chapter.ts"),
   chat: () => import("./chat.ts"),
   archive: () => import("./archive.ts"),
@@ -173,6 +175,7 @@ export default defineWebPlugin({
       lazyRestorer("oneshot", (stage) => readFlipbookLoops(stage.extra).length > 0 || readCutins(stage.extra).length > 0),
       lazyRestorer("hud", (stage) => readHud(stage.extra).length > 0),
       lazyRestorer("emote", (stage) => Object.values(stage.sprites).some((s) => emoteOf(s) !== null)),
+      lazyRestorer("act", (stage) => Object.values(stage.sprites).some((s) => actOf(s) !== null)),
     ],
     // 言語を替えたとき、置いたままの文字（@layer-text・チャット・常駐の表示）を出し直す
     relocalizers: [...text.relocalizers, lazyRelocalizer("chat"), lazyRelocalizer("hud")],

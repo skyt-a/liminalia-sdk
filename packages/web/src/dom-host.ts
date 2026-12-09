@@ -3930,6 +3930,8 @@ function withCacheKey(url: string, cacheKey: string | undefined): string {
 function finishFiniteAnimations(...elements: HTMLElement[]): void {
   for (const el of elements) {
     for (const a of el.getAnimations()) {
+      // 立ち絵の所作（@chara-act）は表情の切り替えと並行して動かす
+      if (a.id === "lim-act") continue;
       if (a.playbackRate !== 0 && Number.isFinite(a.effect?.getComputedTiming().endTime)) a.finish();
     }
   }
