@@ -8,7 +8,7 @@ import { loadProject, stdWebFeatures, stdWebFeaturesOf } from "../src/index.ts";
 /**
  * 書き出しで始めに読む標準の命令の描画の部品（stdWebFeatures）。作品が使う道をすべて拾うこと:
  * 台本の行の命令、本文と選択肢の中の命令、@if と @define の中、プラグインのコードに書いた命令の名前、ui.chat.dialogue、
- * data/codex.json（図鑑はメニュー、おまけ、@open-screen codex から開く）。下書きの台本とプラグインのテストは見ない。
+ * data/archive.json（図鑑はメニュー、おまけ、@open-screen archive から開く）。下書きの台本とプラグインのテストは見ない。
  */
 
 const write = (path: string, text: string) => {
@@ -43,8 +43,8 @@ describe("作品が使う標準の命令の描画の部品", () => {
     );
     // 下書きは書き出さないので見ない
     write(join(dir, "scenario", "draft.lim"), "// lim: draft\n@staff-roll credits.txt\n");
-    // 図鑑のデータ（メニュー、おまけ、@open-screen codex から開く）
-    write(join(dir, "data", "codex.json"), JSON.stringify({ entries: [] }));
+    // 図鑑のデータ（メニュー、おまけ、@open-screen archive から開く）
+    write(join(dir, "data", "archive.json"), JSON.stringify({ entries: [] }));
     // プラグインが描画側から名前で描かせる命令（章の扉）。入口（"./web"）から import でたどれるコードだけを見る
     // （テストや、入口から読まないファイルは書き出しに入らないので見ない）
     write(join(dir, "plugins", "storm", "package.json"), JSON.stringify({ name: "storm", version: "0.0.0", type: "module", exports: { "./web": "./src/web.ts" } }));
@@ -53,7 +53,7 @@ describe("作品が使う標準の命令の描画の部品", () => {
     write(join(dir, "plugins", "storm", "src", "unused.ts"), 'export const name = "map-choice";\n');
     write(join(dir, "plugins", "storm", "test", "web.test.ts"), 'const name = "investigate";\n');
     const project = loadProject(dir);
-    expect(stdWebFeatures(project)).toEqual(["chapter", "codex", "effect", "hud", "manga", "oneshot", "particles"]);
+    expect(stdWebFeatures(project)).toEqual(["chapter", "archive", "effect", "hud", "manga", "oneshot", "particles"]);
   });
 
   it("本文をチャットに積む作品（ui.chat.dialogue。言語ごとの ui.languages も）はチャットを読む。何も使わなければ空", () => {

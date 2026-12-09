@@ -17,7 +17,7 @@ export function isModelThumbnailPng(value: unknown): value is string {
 }
 
 export interface ModelThumbnailAsset {
-  kind: "fgimage" | "image" | "others";
+  kind: "characters" | "images" | "others";
   path: string;
 }
 

@@ -1,6 +1,6 @@
 /**
  * 制作画面の外枠（上の帯・机・欄の見出しと跡・下の帯・知らせ・上に出す帯・スマホ版の帯）の DOM の写しを取る
- * （app.ts の外枠を Solid に移す前後で比べる）。欄の中身（シーン一覧・プレビュー・台本・ブロック表示の一覧・タブの画面など）は「…」にし、
+ * （app.ts の外枠を Solid に移す前後で比べる）。欄の中身（シーン一覧・プレビュー・台本・タブの画面など）は「…」にし、
  * その中に外枠が差し込んだもの（欄の見出し・跡・たたむ見出し・プレビューの言語）だけを残す。属性と class の語は名前順に並べる。
  *   npx tsx packages/studio/dev/snap-shell.ts <出力ファイル> [ポート]
  * スマホ版の場面は、開発サーバーの ?lan=1（指で使う組み立て）で取る。SKIP_DESKTOP=1・SKIP_MOBILE=1 でそれぞれ飛ばす。
@@ -19,7 +19,7 @@ const STUDIO_PAGE = "/__liminalia/studio";
 
 /** 写しを取る式（ページの中で動かす）。sel を渡すとその要素だけ（無ければ html の属性と body）。 */
 const serializeOf = (sel?: string) => String.raw`((sel) => {
-  const STUB = [".toc", ".stage", ".split-pane", ".file-tabs", ".pane.flow", ".pane.facts", ".pane.inspector", ".filmstrip", ".overlay", ".check-surface", ".view-surface", ".cm-editor", ".blk-list", ".blk-palette-list", ".ed-status-popover", ".review-pane", ".bp-panel", ".ctx-menu", ".plugin-pane-body"];
+  const STUB = [".toc", ".stage", ".split-pane", ".file-tabs", ".pane.flow", ".pane.facts", ".pane.inspector", ".filmstrip", ".overlay", ".check-surface", ".view-surface", ".cm-editor", ".blk-palette-list", ".ed-status-popover", ".review-pane", ".bp-panel", ".ctx-menu", ".plugin-pane-body"];
   const KEEP = ".panel-head, .panel-rail, .pane-head, .stage-lang, .mb-stage-close, .mb-parts-close";
   const value = (el, a) => {
     let v = a.value;
@@ -152,17 +152,15 @@ async function desktopScenes(page: Page) {
     await run(page, `s.cycleTheme();`);
     await snap(page, `配色 ${i + 1}`, 150);
   }
-  // 欄の開閉・表示の切り替え・たたむ
+  // 欄の開閉と、たたむ
   for (const id of ["toc", "right", "filmstrip", "parts", "flow"]) {
     await run(page, `s.togglePanel(${JSON.stringify(id)});`);
     await snap(page, `欄 ${id} を切り替えた`, 200);
   }
   for (const id of ["toc", "right", "filmstrip", "parts", "flow"]) await run(page, `s.togglePanel(${JSON.stringify(id)});`);
-  await run(page, `s.setBlockMode(false);`);
-  await snap(page, "コード表示");
   await run(page, `s.setFold(true);`);
   await snap(page, "たたむ");
-  await run(page, `s.setFold(false); s.setBlockMode(true);`);
+  await run(page, `s.setFold(false);`);
   // 道筋の説明
   if ((await page.locator(".route-help-btn").count()) > 0) {
     await page.locator(".route-help-btn").first().click();
@@ -210,12 +208,11 @@ if (!process.env.SKIP_DESKTOP) {
     const page = await browser.newPage({ locale: "ja-JP", viewport: { width: 1440, height: 900 } });
     await page.addInitScript(() => {
       localStorage.setItem("liminalia.studio.tourDone", "1");
-      localStorage.setItem("liminalia.studio.blocks", "1");
       localStorage.setItem("liminalia.studio.closedPanels", '["flow","parts"]');
     });
     watch(page, "PC");
     await page.goto(url);
-    await page.locator(".blk-line-row").first().waitFor();
+    await page.locator(".cm-line").first().waitFor();
     await desktopScenes(page);
   } finally {
     server.kill();
@@ -239,17 +236,14 @@ if (!process.env.SKIP_MOBILE) {
       watch(page, kind);
       // スマホは LAN 共有の中継を通る。中継が付ける印をまねる（制作画面とゲームのオリジンを分けない）
       await page.setExtraHTTPHeaders({ "x-liminalia-lan-proxy": "1" });
-      await page.addInitScript(() => {
-        localStorage.setItem("liminalia.studio.tourDone", "1");
-        localStorage.setItem("liminalia.studio.blocks", "1");
-      });
+      await page.addInitScript(() => localStorage.setItem("liminalia.studio.tourDone", "1"));
       if (kind === "wide")
         await page.route("**/__liminalia/studio?lan=1", async (route: { fetch(): Promise<{ text(): Promise<string> }>; fulfill(o: unknown): Promise<void> }) => {
           const body = (await (await route.fetch()).text()).replace('layout: "touch"', 'layout: "wide"');
           await route.fulfill({ body, contentType: "text/html" });
         });
       await page.goto(`${url}?lan=1`);
-      await page.locator(".blk-line-row").first().waitFor({ timeout: 60_000 });
+      await page.locator(".cm-line").first().waitFor({ timeout: 60_000 });
       await snap(page, `${kind} 開いたところ`, 2500);
       if (kind === "touch") {
         for (const pane of ["toc", "right", "check", "more", "script"]) {

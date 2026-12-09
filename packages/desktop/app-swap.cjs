@@ -76,14 +76,28 @@ function canReplace(loc) {
 }
 
 /**
- * 入れ替えに使う場所。展開と前の版はアプリの隣（同じボリュームなので名前の変更で入れ替わる）、処理の記録は一時の場所。
+ * 入れ替えに使う場所。展開と前の版はアプリの隣（同じボリュームなので名前の変更で入れ替わる）、処理の記録は userData 配下または安全な一時フォルダ。
  * @param {AppLocation} loc
  * @param {string} id
+ * @param {string} [workBase]
  * @returns {SwapPlan}
  */
-function swapPlan(loc, id) {
+function swapPlan(loc, id, workBase) {
   const name = path.basename(loc.target);
-  const work = path.join(os.tmpdir(), `liminalia-update-${String(id).replace(/[^A-Za-z0-9_-]/g, "_")}`);
+  const safeId = String(id).replace(/[^A-Za-z0-9_-]/g, "_");
+  let work;
+  if (workBase) {
+    fs.mkdirSync(workBase, { recursive: true, mode: 0o700 });
+    work = path.join(workBase, `swap-${safeId}`);
+    fs.mkdirSync(work, { recursive: true, mode: 0o700 });
+  } else {
+    work = fs.mkdtempSync(path.join(os.tmpdir(), `liminalia-update-${safeId}-`));
+    try {
+      fs.chmodSync(work, 0o700);
+    } catch {
+      // Windows など POSIX 権限を持たない環境では無視する
+    }
+  }
   return {
     target: loc.target,
     exe: loc.exe,
@@ -301,13 +315,17 @@ async function prepare(archive, plan, platform, check) {
     return plan;
   }
   if (platform === "linux") {
-    // 先に名前を確かめてから展開する（外を指す名前は受けない）
+    // 先に名前と種別を確かめてから展開する（外を指す名前・symlink・hardlink は受けない）
+    let verbose;
     let names;
     try {
+      verbose = (await run("tar", ["-tvzf", archive], { maxBuffer: 64 * 1024 * 1024 })).stdout.split("\n").filter(Boolean);
       names = (await run("tar", ["-tzf", archive], { maxBuffer: 64 * 1024 * 1024 })).stdout.split("\n").filter(Boolean);
     } catch (e) {
       throw swapError(field(e, "stderr") || (e instanceof Error ? e.message : String(e)), "corrupted");
     }
+    const link = verbose.find((line) => /^[lh]/.test(line));
+    if (link) throw swapError(`tar.gz にリンクが含まれているため展開しません: ${link}`, "verify");
     const bad = names.filter((n) => update.safeEntryPath(n) === null);
     if (bad.length > 0) throw swapError(`tar.gz に展開先の外を指す名前があります: ${bad[0]}`, "verify");
     try {

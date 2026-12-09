@@ -7,7 +7,7 @@ import type * as Plugin from "@liminalia/studio/plugin";
  */
 
 /** 制作画面のプラグインの口の版。 */
-export const STUDIO_PLUGIN_API_VERSION = 6;
+export const STUDIO_PLUGIN_API_VERSION = 7;
 
 /** 制作画面のプラグインを定義する（型を付けるだけ）。 */
 export function defineStudioPlugin(plugin: Plugin.StudioPlugin): Plugin.StudioPlugin {
@@ -41,6 +41,8 @@ export type {
   ScriptPosition,
   SplitterHandle,
   SplitterOptions,
+  StudioAssetAction,
+  StudioAssetRef,
   StudioCommand,
   StudioContext,
   StudioPane,

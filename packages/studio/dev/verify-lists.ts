@@ -112,28 +112,7 @@ await ja.waitForTimeout(800);
 const at = await editorState(ja);
 expect("行を押すとシナリオのその行へ移る", at.file === "side" && at.line === rowLine, { file: at.file, line: at.line, rowLine });
 
-// 2. ブロック表示の強調
-await ja.locator(".seg", { hasText: "ブロック" }).first().click();
-await ja.waitForSelector(".blk-text-row.is-say");
-await ja.locator(".blk-text-row.is-say").first().hover();
-await ja.locator(".blk-text-row.is-say .blk-focus-toggle").first().click();
-await ja.waitForSelector(".blk-focus-bar:not([hidden])");
-const dim = await ja.evaluate(() => ({
-  say: getComputedStyle(document.querySelector(".blk-text-row.is-focus-speaker")!).opacity,
-  other: getComputedStyle(document.querySelector(".blk-line-row:not(.is-focus-speaker):not(.blk-label)")!).opacity,
-}));
-expect("この話者の行はそのまま、ほかの行は薄くなる", dim.say === "1" && Number(dim.other) < 1, dim);
-await ja.screenshot({ path: join(shots, "03-focus-ja.png") });
-expect("強調しても文書は変わらない", (await editorState(ja)).text === at.text);
-await ja.locator(".blk-focus-bar button").click();
-expect("やめると元に戻る", !(await ja.locator(".blk-list.is-speaker-focus").count()));
-await ja.locator(".blk-text-row.is-say").first().click({ button: "right" });
-const menu = await ja.locator(".ctx-menu").textContent();
-expect("右クリックのメニューにも出る", (menu ?? "").includes("この人の台詞を目立たせる"), menu);
-await ja.keyboard.press("Escape");
-await ja.locator(".seg", { hasText: "コード" }).first().click();
-
-// 3. エンディングの一覧（全ルートテストの前）
+// 2. エンディングの一覧（全ルートテストの前）
 await ja.keyboard.press("Control+2");
 await ja.waitForSelector(".map-card");
 await ja.waitForTimeout(500);
@@ -164,7 +143,7 @@ expect("押すとそのシーンを真ん中へ寄せて印を付ける", !!cent
 await ja.screenshot({ path: join(shots, "04-endings-ja.png") });
 await ja.locator(".map-endings-panel .icon-btn").click();
 
-// 4. チェックの画面
+// 3. チェックの画面
 await ja.keyboard.press("Control+3");
 await ja.waitForSelector(".check-endings");
 const endingCount = await ja.locator(".check-endings").textContent();
@@ -189,7 +168,7 @@ const kindNote = await ja.locator(".map-endings-note").textContent();
 expect("全ルートテストのあとは種類ごとの到達の数も出す", (kindNote ?? "").includes("種類ごとの到達: bad"), kindNote);
 await ja.screenshot({ path: join(shots, "06-endings-covered-ja.png") });
 
-// 5. テーマの保存（ゲームの設定の欄は見出しで開いたカテゴリの分だけ出るので、テーマのカテゴリを開いてから押す）
+// 4. テーマの保存（ゲームの設定の欄は見出しで開いたカテゴリの分だけ出るので、テーマのカテゴリを開いてから押す）
 await ja.keyboard.press("Control+7");
 await (await openGameSection(ja, "theme")).locator(".game-theme-current button").click();
 await ja.waitForSelector(".game-themes");
@@ -245,7 +224,7 @@ expect("元に戻せる", existsSync(themeFile));
 
 await ja.keyboard.press("Escape");
 
-// 6. ボイス: 読んだあとで行が変わったら書かない（ファイルの選択を開いている間と、落としたときのダイアログを開いている間）
+// 5. ボイス: 読んだあとで行が変わったら書かない（ファイルの選択を開いている間と、落としたときのダイアログを開いている間）
 {
   const scene = join(project, "scenario/vo_check.lim");
   const STALE = "シナリオが変わっていたので読み込み直しました";
@@ -328,7 +307,6 @@ await en.keyboard.press("Escape");
 await en.keyboard.press("Control+1");
 await en.waitForTimeout(800);
 // 打鍵中の構文チェックの札も英語で出る
-await en.locator(".seg", { hasText: "Code" }).first().click();
 await en.locator(".toc-file-name", { hasText: "side" }).first().click();
 await en.waitForTimeout(1500);
 // 波線はプラグインの check の警告（2 行目）にも付くので、@nope の行の誤りの波線に乗せる

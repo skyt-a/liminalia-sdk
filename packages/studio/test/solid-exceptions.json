@@ -1,5 +1,8 @@
 {
   "methods": {
+    "character-picker.tsx": [
+      "renderItem"
+    ],
     "editor/lint.tsx": [
       "renderMessage"
     ]
@@ -25,9 +28,8 @@
   "flushes": {
     "app/actions.ts": 1,
     "app/assemble.ts": 3,
-    "app/file-actions.ts": 1,
     "app/here-actions.ts": 2,
-    "app/layout-actions.ts": 4,
+    "app/layout-actions.ts": 3,
     "app/marks-actions.ts": 2,
     "app/menus.ts": 1,
     "app/mobile.tsx": 1,
@@ -36,7 +38,6 @@
     "app/script-session.ts": 1,
     "app/topbar.tsx": 2,
     "assets-view.tsx": 3,
-    "block-find.tsx": 2,
     "character-view.tsx": 1,
     "command-defaults-view.tsx": 3,
     "config-editor.tsx": 1,
@@ -79,6 +80,7 @@
     "placeholder-assets.ts": 1,
     "play-data.ts": 1,
     "reviews-view.tsx": 1,
+    "scene-ambient.ts": 1,
     "thumbs.ts": 1
   }
 }

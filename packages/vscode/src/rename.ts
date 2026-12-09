@@ -195,7 +195,7 @@ export function nameAt(project: LimProject, file: string, pos: Position): NameAt
   // 本文の中の画像 {img …}
   for (const m of line.matchAll(/\{img[ \t]+([^}\s]+)/g)) {
     const start = m.index! + m[0].length - m[1]!.length;
-    if (within(start, start + m[1]!.length)) return { kind: "asset", folder: "image", name: m[1]!, range: range(pos.line, start, start + m[1]!.length) };
+    if (within(start, start + m[1]!.length)) return { kind: "asset", folder: "images", name: m[1]!, range: range(pos.line, start, start + m[1]!.length) };
   }
   // 行の字面からは命令の引数として読めない素材の参照（@with のマクロの引数、@html の中身の <img src>）。参照の集め方は
   // lim rename asset と制作画面と同じ（assetReferences）。桁は引数かパスの頭なので、そこから字面を探す
@@ -576,7 +576,7 @@ export function renameAssetEdit(project: LimProject, folder: string, from: strin
     },
     (t) => rewriteInlineAssets(t, project.registry, folder, moves, macros) ?? t,
   );
-  if (folder === "fgimage") {
+  if (folder === "characters") {
     b.json<{ cast?: Cast }>(files.cast, (raw) => {
       const cast = structuredClone(raw.cast ?? {});
       return moveCastImages(cast, moves) ? { ...raw, cast } : null;

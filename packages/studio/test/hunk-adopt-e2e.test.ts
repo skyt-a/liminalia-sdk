@@ -5,7 +5,7 @@ import { fakeCli, openAiSide, startStudio, startTask, type StudioRun } from "./a
 
 /**
  * シナリオの中の差分で、変更ごとに採否を選んで反映する（docs/design/ai-mode.md 第 9 章。画面案「確認と反映」）。
- * チェックを外した変更は残り、同じ画面で残りを見て、「残りを反映」で反映できる。ブロック表示とコード表示の両方で見る。
+ * チェックを外した変更は残り、同じ画面で残りを見て、「残りを反映」で反映できる。コード表示で、削除される行の装飾と追加される行の箱で見る。
  */
 const FIRST = "アカリ「着いた……っ。この坂、こんなに長かったっけ」";
 const SECOND = "アカリ「えっと……『また、ここに来られますように』！」";
@@ -35,19 +35,19 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("シナリオの中の差分
     expect(await col.locator(".agent-card.is-ready .agent-inline-show").getAttribute("aria-pressed")).toBe("true");
     expect(await col.locator(".agent-card.is-ready .agent-file-delta").textContent()).toBe("+2 −2");
     // 一つ目の変更: 削除される行（いまの行）に印が付き、追加される行は、押せない行として、その後ろに差し込まれる。採否のチェックは入
-    const first = page.locator(".blk-hunk.cur");
+    const first = page.locator(".cm-draft-hunk.cur");
     await first.waitFor();
-    expect(await first.locator(".blk-text").textContent()).toBe("「一つ目の直し」");
-    expect(await first.locator(".blk-hunk-pick").getAttribute("aria-checked")).toBe("true");
-    expect(await page.locator(".blk-line-row.blk-draft-del.is-cur").getAttribute("data-from")).toBe(String(scenario().split("\n").indexOf(FIRST) + 1));
+    expect(await first.locator(".cm-draft-add").textContent()).toBe("アカリ「一つ目の直し」");
+    expect(await first.locator(".cm-draft-pick").getAttribute("aria-checked")).toBe("true");
+    expect(await page.locator(".cm-line.cm-draft-del.is-cur").textContent()).toBe(FIRST);
     // 次の変更へ移ると、離れた二つ目の変更が見える所へ来る。そのチェックを外す
     await bar.locator(".review-bar-next").click();
-    const second = page.locator(".blk-hunk.cur", { hasText: "二つ目の直し" });
+    const second = page.locator(".cm-draft-hunk.cur", { hasText: "二つ目の直し" });
     await second.waitFor();
     expect(await bar.locator(".review-bar-at").textContent()).toBe("2 / 2");
-    await second.locator(".blk-hunk-pick").click();
-    await page.locator(".blk-hunk.cur.off").waitFor();
-    expect(await second.locator(".blk-hunk-pick").getAttribute("aria-checked")).toBe("false");
+    await second.locator(".cm-draft-pick").click();
+    await page.locator(".cm-draft-hunk.cur.off").waitFor();
+    expect(await second.locator(".cm-draft-pick").getAttribute("aria-checked")).toBe("false");
     expect(await bar.locator(".review-bar-adopt").textContent()).toBe("選んだ 1 か所を反映");
     await bar.locator(".review-bar-adopt").click();
     // 一つ目だけ入り、残りの変更が同じ画面に残る（確認のバーは「残り 1 か所」。カードのファイルの行に「一部反映済み」）
@@ -59,12 +59,10 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("シナリオの中の差分
     expect(await bar.locator(".review-bar-adopt").textContent()).toBe("残りを反映");
     await col.locator(".agent-card.is-ready .agent-file .agents-pill", { hasText: "一部反映済み" }).waitFor({ timeout: 10_000 });
     await page.locator(".notice", { hasText: "1 か所を反映しました" }).waitFor();
-    // コード表示でも、残りの変更が、削除される行の装飾と、追加される行の箱で出る
-    await page.locator(".script-tools .seg", { hasText: "コード" }).click();
+    // 残りの変更が、削除される行の装飾と、追加される行の箱で出る
     await page.locator(".cm-draft-hunk").waitFor();
     expect(await page.locator(".cm-draft-hunk .cm-draft-add").textContent()).toContain("二つ目の直し");
     expect(await page.locator(".cm-draft-del").count()).toBe(1);
-    await page.locator(".script-tools .seg", { hasText: "ブロック" }).click();
     // 残りを反映すると、確認のバーが消え、案は反映済みになる
     await bar.locator(".review-bar-adopt").click();
     await bar.waitFor({ state: "detached", timeout: 30_000 });
@@ -73,7 +71,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("シナリオの中の差分
     expect(now).toContain("アカリ「一つ目の直し」");
     expect(now).toContain("アカリ「二つ目の直し」");
     expect(now.split("一つ目の直し")).toHaveLength(2);
-    expect(await page.locator(".blk-hunk").count()).toBe(0);
+    expect(await page.locator(".cm-draft-hunk").count()).toBe(0);
     expect(errors).toEqual([]);
     await page.close();
   });

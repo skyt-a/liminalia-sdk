@@ -45,7 +45,7 @@ const shared = {
   number: t.text("章の番号の表記（第一章、EPISODE 01 など）。省くと今の章の number"),
   title: t.text("題。省くと今の章の title"),
   subtitle: t.text("副題や英題。省くと今の章の subtitle"),
-  image: t.asset("bgimage", "後ろに敷く絵（省くとテーマの地の色。CG なら解放する）", { cg: true }),
+  image: t.asset("backgrounds", "後ろに敷く絵（省くとテーマの地の色。CG なら解放する）", { cg: true }),
 };
 
 const chapterCardCommand: CommandDefinition = {

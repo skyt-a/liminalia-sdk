@@ -24,7 +24,7 @@ export interface SizeReport {
   root: string;
   total: number;
   kinds: Record<SizeKind, number>;
-  /** 素材のフォルダ（bgimage・voice など）、エンジン、Electron などの合計。 */
+  /** 素材のフォルダ（backgrounds・voice など）、エンジン、Electron などの合計。 */
   folders: { folder: string; bytes: number }[];
   largest: SizeEntry[];
 }

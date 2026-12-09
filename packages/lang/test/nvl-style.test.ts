@@ -11,7 +11,7 @@ describe("NVL の見た目", () => {
       "ui.nvlStyles.letter.size は数値で書きます",
       "ui.nvlStyles.letter.nope という項目はありません",
     ]);
-    expect(uiAssetReferences(ok as unknown as Parameters<typeof uiAssetReferences>[0])).toEqual(expect.arrayContaining([expect.objectContaining({ folder: "image", path: "paper.png" })]));
+    expect(uiAssetReferences(ok as unknown as Parameters<typeof uiAssetReferences>[0])).toEqual(expect.arrayContaining([expect.objectContaining({ folder: "images", path: "paper.png" })]));
   });
 
   it("@nvl on style= の名前が ui.nvlStyles に無ければエラー", () => {

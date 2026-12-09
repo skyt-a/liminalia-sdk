@@ -28,16 +28,16 @@ describe("作品のテーマ", () => {
     expect(themes.find((t) => t.id === "mine")).toMatchObject({ name: "自作", nameEn: "自作", local: true, ui: { message: { background: "#123456" } } });
   });
 
-  it("素材を assets/image/themes/<id>/ へ写す（用意したものも作品のものも）", () => {
+  it("素材を assets/images/themes/<id>/ へ写す（用意したものも作品のものも）", () => {
     const dir = project();
     const mansion = UI_THEMES.find((t) => t.id === "mansion")!;
     copyUiThemeAssets(dir, mansion);
-    expect(readFileSync(join(dir, "assets/image/themes/mansion/frame.svg"), "utf8")).toContain("<svg");
+    expect(readFileSync(join(dir, "assets/images/themes/mansion/frame.svg"), "utf8")).toContain("<svg");
     mkdirSync(join(dir, "themes/mine/assets"), { recursive: true });
     writeFileSync(join(dir, "themes/mine/assets/a.svg"), "<svg/>");
     writeFileSync(join(dir, "themes/mine/theme.json"), "{}");
     copyUiThemeAssets(dir, listUiThemes(dir).find((t) => t.id === "mine")!);
-    expect(existsSync(join(dir, "assets/image/themes/mine/a.svg"))).toBe(true);
+    expect(existsSync(join(dir, "assets/images/themes/mine/a.svg"))).toBe(true);
   });
 });
 
@@ -103,13 +103,13 @@ describe("作品のテーマとリンク", () => {
     symlinkSync(join(outside, "assets", "secret.svg"), join(dir, "themes", "mine", "assets", "secret.svg"), "file");
     symlinkSync(join(outside, "assets"), join(dir, "themes", "mine", "assets", "outer"), "dir");
     copyUiThemeAssets(dir, listUiThemes(dir).find((t) => t.id === "mine")!);
-    const to = join(dir, "assets", "image", "themes", "mine");
+    const to = join(dir, "assets", "images", "themes", "mine");
     expect(readdirSync(to).sort()).toEqual(["own.svg", "sub"]);
     expect(lstatSync(join(to, "sub", "deep.svg")).isFile()).toBe(true);
   });
 
-  it("写す先（assets/image や themes/<id>）が外へのリンクなら、外へ書かずに断る", () => {
-    for (const at of ["assets/image", "assets/image/themes/mansion"]) {
+  it("写す先（assets/images や themes/<id>）が外へのリンクなら、外へ書かずに断る", () => {
+    for (const at of ["assets/images", "assets/images/themes/mansion"]) {
       const outside = temp("outside");
       const dir = temp("p");
       mkdirSync(join(dir, at, ".."), { recursive: true });

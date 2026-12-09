@@ -30,7 +30,7 @@ export function createItems(o: ItemsScreenOptions): HTMLElement {
     const image = o.items[key]?.image;
     if (image) {
       const img = el("img");
-      img.src = o.asset("image", image);
+      img.src = o.asset("images", image);
       img.alt = "";
       box.append(img);
     }

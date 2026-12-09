@@ -14,9 +14,9 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "lim-query-"));
   put("liminalia.json", JSON.stringify({ id: "query", title: "参照", entry: "start#intro", afterLoad: "start#intro", variables: { "game.count": 0 }, scenes: { "start#intro": { title: "入口" } }, extra: { replay: [{ id: "intro", title: "入口", target: "start#intro" }] }, ui: { title: { background: "room.png" } } }, null, 2));
   put("cast.json", JSON.stringify({ speakers: [], cast: {} }));
-  put("scenario/start.lim", "# intro\n@set game.count += 1\n{= game.count.value}\n@bg room.png\n@bg (game.background)\n@call #intro\n@choice\n- 戻る -> #intro\n@end\n@jump start#intro\n@set temp.image = \"bgimage/guess.png\"\n@bg missing.png\n");
-  put("assets/bgimage/room.png", "image");
-  put("assets/bgimage/guess.png", "image");
+  put("scenario/start.lim", "# intro\n@set game.count += 1\n{= game.count.value}\n@bg room.png\n@bg (game.background)\n@call #intro\n@choice\n- 戻る -> #intro\n@end\n@jump start#intro\n@set temp.image = \"backgrounds/guess.png\"\n@bg missing.png\n");
+  put("assets/backgrounds/room.png", "image");
+  put("assets/backgrounds/guess.png", "image");
   put("tests/story.limtest", "# test\nfrom start#intro\nset game.count = 2\nexpect game.count == 2\nexpect reach start#intro\n");
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -27,14 +27,14 @@ describe("lim query", () => {
     expect(await queryProject(root, "var", "game.saved")).toMatchObject({ found: true, uses: [expect.objectContaining({ file: "scenario/start.lim", line: 3, role: "write" })] });
   });
   it("他のファイルのマクロは @use したファイルだけに適用する", async () => {
-    put("scenario/lib.lim", "@define bg(image: asset(fgimage))\n@end\n@define sleep-game(target: string)\n@end\n@define save(into: variable)\n@end\n");
+    put("scenario/lib.lim", "@define bg(image: asset(characters))\n@end\n@define sleep-game(target: string)\n@end\n@define save(into: variable)\n@end\n");
     put("scenario/start.lim", "# intro\n@bg room.png\n@bg (game.image)\n@sleep-game target=#intro\n");
     put("scenario/imported.lim", "@use lib\n@bg image=room.png\n@bg image=(game.image)\n@save into=game.imported\n");
-    put("scenario/own.lim", "@define bg(image: asset(image))\n@end\n@bg image=room.png\n");
+    put("scenario/own.lim", "@define bg(image: asset(images))\n@end\n@bg image=room.png\n");
     put("scenario/transitive.lim", "@use imported\n@save into=game.hidden\n");
-    expect(await queryProject(root, "asset", "bgimage/room.png")).toMatchObject({ uses: expect.arrayContaining([expect.objectContaining({ file: "scenario/start.lim", line: 2, role: "asset" })]), dynamic: [expect.objectContaining({ file: "scenario/start.lim", line: 3 })] });
-    expect(await queryProject(root, "asset", "fgimage/room.png")).toMatchObject({ uses: expect.arrayContaining([expect.objectContaining({ file: "scenario/imported.lim", line: 2, role: "asset" })]), dynamic: [expect.objectContaining({ file: "scenario/imported.lim", line: 3 })] });
-    expect(await queryProject(root, "asset", "image/room.png")).toMatchObject({ uses: expect.arrayContaining([expect.objectContaining({ file: "scenario/own.lim", line: 3, role: "asset" })]) });
+    expect(await queryProject(root, "asset", "backgrounds/room.png")).toMatchObject({ uses: expect.arrayContaining([expect.objectContaining({ file: "scenario/start.lim", line: 2, role: "asset" })]), dynamic: [expect.objectContaining({ file: "scenario/start.lim", line: 3 })] });
+    expect(await queryProject(root, "asset", "characters/room.png")).toMatchObject({ uses: expect.arrayContaining([expect.objectContaining({ file: "scenario/imported.lim", line: 2, role: "asset" })]), dynamic: [expect.objectContaining({ file: "scenario/imported.lim", line: 3 })] });
+    expect(await queryProject(root, "asset", "images/room.png")).toMatchObject({ uses: expect.arrayContaining([expect.objectContaining({ file: "scenario/own.lim", line: 3, role: "asset" })]) });
     expect(await queryProject(root, "label", "start#intro")).toMatchObject({ uses: expect.arrayContaining([expect.objectContaining({ file: "scenario/start.lim", line: 4, role: "target" })]) });
     expect(await queryProject(root, "var", "game.imported")).toMatchObject({ found: true, uses: [expect.objectContaining({ file: "scenario/imported.lim", line: 4, role: "write" })] });
     expect(await queryProject(root, "var", "game.hidden")).toMatchObject({ found: false });
@@ -57,18 +57,18 @@ describe("lim query", () => {
   });
   it("素材の実在、静的参照・設定・推測・動的な候補を区別する", async () => {
     put("cast.json", JSON.stringify({ speakers: [], cast: { person: { appearances: { normal: { variants: { normal: { image: "person.png" } } } } } } }, null, 2));
-    put("assets/fgimage/person.png", "image");
-    const r = await queryProject(root, "asset", "bgimage/room.png");
+    put("assets/characters/person.png", "image");
+    const r = await queryProject(root, "asset", "backgrounds/room.png");
     expect(r).toMatchObject({ found: true, exists: true, definitions: [expect.objectContaining({ role: "def" })], uses: expect.arrayContaining([expect.objectContaining({ role: "asset" }), expect.objectContaining({ role: "config" })]), dynamic: [expect.objectContaining({ role: "dynamic" })] });
-    expect(await queryProject(root, "asset", "bgimage/guess.png")).toMatchObject({ uses: expect.arrayContaining([expect.objectContaining({ role: "guess" })]) });
-    expect(await queryProject(root, "asset", "bgimage/missing.png")).toMatchObject({ found: true, exists: false, definitions: [] });
-    expect(await queryProject(root, "asset", "fgimage/person.png")).toMatchObject({ uses: expect.arrayContaining([expect.objectContaining({ file: "cast.json", role: "cast" })]) });
+    expect(await queryProject(root, "asset", "backgrounds/guess.png")).toMatchObject({ uses: expect.arrayContaining([expect.objectContaining({ role: "guess" })]) });
+    expect(await queryProject(root, "asset", "backgrounds/missing.png")).toMatchObject({ found: true, exists: false, definitions: [] });
+    expect(await queryProject(root, "asset", "characters/person.png")).toMatchObject({ uses: expect.arrayContaining([expect.objectContaining({ file: "cast.json", role: "cast" })]) });
   });
   it("ドットを含む設定の素材キーも実際の JSON の行を指す", async () => {
     put("liminalia.json", JSON.stringify({ id: "query", title: "参照", entry: "start", ui: { backgroundTones: { "room.png": "warm" }, nvlStyles: { "dark.mode/~": { image: "frame.png" } }, help: { pages: [{ image: "help.png" }] } } }, null, 2));
-    expect(await queryProject(root, "asset", "bgimage/room.png")).toMatchObject({ uses: expect.arrayContaining([expect.objectContaining({ file: "liminalia.json", line: 7, role: "config", text: '"room.png": "warm"' })]) });
-    expect(await queryProject(root, "asset", "image/frame.png")).toMatchObject({ uses: expect.arrayContaining([expect.objectContaining({ file: "liminalia.json", line: 11, role: "config", text: '"image": "frame.png"' })]) });
-    expect(await queryProject(root, "asset", "image/help.png")).toMatchObject({ uses: expect.arrayContaining([expect.objectContaining({ file: "liminalia.json", line: 17, role: "config", text: '"image": "help.png"' })]) });
+    expect(await queryProject(root, "asset", "backgrounds/room.png")).toMatchObject({ uses: expect.arrayContaining([expect.objectContaining({ file: "liminalia.json", line: 7, role: "config", text: '"room.png": "warm"' })]) });
+    expect(await queryProject(root, "asset", "images/frame.png")).toMatchObject({ uses: expect.arrayContaining([expect.objectContaining({ file: "liminalia.json", line: 11, role: "config", text: '"image": "frame.png"' })]) });
+    expect(await queryProject(root, "asset", "images/help.png")).toMatchObject({ uses: expect.arrayContaining([expect.objectContaining({ file: "liminalia.json", line: 17, role: "config", text: '"image": "help.png"' })]) });
   });
   it("一覧は名前順、無い名前には候補を返す", async () => {
     for (const kind of ["label", "var", "asset"] as const) {
@@ -78,7 +78,7 @@ describe("lim query", () => {
     }
     expect(await queryProject(root, "var", "game.coun")).toMatchObject({ found: false, definitions: [], uses: [], candidates: ["game.count"] });
     expect(await queryProject(root, "label", "start#intr")).toMatchObject({ found: false, candidates: expect.arrayContaining(["start#intro"]) });
-    expect(await queryProject(root, "asset", "bgimage/rom.png")).toMatchObject({ found: false, candidates: expect.arrayContaining(["bgimage/room.png"]) });
+    expect(await queryProject(root, "asset", "backgrounds/rom.png")).toMatchObject({ found: false, candidates: expect.arrayContaining(["backgrounds/room.png"]) });
     expect(queryKind("variables")).toBe("var");
     expect(() => queryKind("wrong")).toThrow("label | var | asset");
   });

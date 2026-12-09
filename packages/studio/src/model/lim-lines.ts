@@ -1,3 +1,5 @@
+import { splitLineId } from "@liminalia/lang";
+
 /**
  * シナリオ（.lim）の行の見分けと、AI の案の確認。案は行の断片で、前後の文脈で決まる構文（ブロックコマンドの中など）は読めないので、
  * エンジンの解析器ではなく、行頭だけで見分ける（書式は docs/design/format.md の「2. 行の種類」）。
@@ -58,6 +60,37 @@ export function lineKind(line: string, speakers: readonly string[]): LineKind {
 }
 
 export const isText = (kind: LineKind) => kind === "dialogue" || kind === "prose";
+
+/** 台詞の括弧の閉じ（開きの字 → 閉じの字）。 */
+const CLOSE: Readonly<Record<string, string>> = { "「": "」", "『": "』", "（": "）", "(": ")", '"': '"', "“": "”" };
+
+/** 本文の中で特別な字（{ と } と \）を、字のまま出る形にする。 */
+export const escapeText = (text: string): string => text.replace(/[\\{}]/g, (c) => `\\${c}`);
+
+/**
+ * 台詞の行の、括弧の中を said に替える（キャラクターに聞くの回答から作る案）。字下げ、話者名、表示名の {name …}、括弧の種類はそのまま。
+ * said の { と } と \ は、字のまま出る形にする（回答は台詞の字で、書式は入れない）。行末の固定の行 ID（#line:）は、keepId なら残し
+ * （置き換え）、そうでなければ外す（後ろに足す行が同じ ID を持つと、ファイルの中で重なる）。
+ * 台詞の行でないとき、括弧で閉じていない行（括弧の後ろに字が続く行）、said が空のときは null。
+ */
+export function withSaid(line: string, speakers: readonly string[], said: string, keepId: boolean): string | null {
+  const text = said.trim();
+  const { body, id } = splitLineId(line);
+  const name = speakerOf(body, speakers);
+  if (name === null || text === "") return null;
+  let head = body.slice(0, body.length - indentless(body).length) + name;
+  let rest = body.slice(head.length);
+  if (rest.startsWith("{name")) {
+    const end = closingBrace(rest);
+    head += rest.slice(0, end + 1);
+    rest = rest.slice(end + 1);
+  }
+  const open = OPEN.find((o) => rest.startsWith(o)) ?? /^ ?["“]/.exec(rest)?.[0];
+  if (!open) return null;
+  const close = CLOSE[open.trim()]!;
+  if (!rest.trimEnd().endsWith(close) || rest.trimEnd().length <= open.length) return null;
+  return `${head}${open}${escapeText(text)}${close}${keepId && id ? line.slice(body.length) : ""}`;
+}
 
 /**
  * 本文の中の、流れにかかわる印を並びで取る（コマンド {@…}、値 {= …}、画像 {img …}、クリック待ち {click}、{noclick}、改行 {br}）。

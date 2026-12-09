@@ -63,7 +63,6 @@ describe.skipIf(!e2e)("舞台の操作アイコン", { timeout: 120_000 }, () =>
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "ja-JP" });
       await page.addInitScript(() => {
         localStorage.setItem("liminalia.studio.tourDone", "1");
-        localStorage.setItem("liminalia.studio.blocks", "0");
       });
       await page.goto(`${project.studioUrl}__liminalia/studio?file=start&line=27`);
       const toggle = page.locator(".facts-vars-toggle");

@@ -307,15 +307,15 @@ describe("子の動かし方", () => {
     const { m } = manager();
     const jobs = JOBS().slice(0, 3);
     const t = await planned(m, [
-      { ...jobs[0]!, prompt: `${jobs[0]!.prompt}\n素材: bgimage/cape_dawn.png` },
-      { ...jobs[1]!, prompt: `${jobs[1]!.prompt}\n素材: sound/wind_soft.wav\n素材: bgimage/cape_dawn.png` },
+      { ...jobs[0]!, prompt: `${jobs[0]!.prompt}\n素材: backgrounds/cape_dawn.png` },
+      { ...jobs[1]!, prompt: `${jobs[1]!.prompt}\n素材: sound/wind_soft.wav\n素材: backgrounds/cape_dawn.png` },
       jobs[2]!,
     ]);
     m.planStart(t.id, DEFS);
     const done = await until(m, t.id, (x) => x.plan!.phase === "done");
     expect(done.plan!.merge!.conflicts).toEqual([]);
     const changes = diffAssets({ path: done.workcopy!.path }, root).changes.map((c) => c.path).sort();
-    expect(changes).toEqual(["bgimage/cape_dawn.png", "sound/wind_soft.wav"]);
+    expect(changes).toEqual(["backgrounds/cape_dawn.png", "sound/wind_soft.wav"]);
     await m.closeAll();
   });
 

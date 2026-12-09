@@ -13,21 +13,21 @@ import { browsers, e2e, TEST_FONT } from "./harness.ts";
  * セーブの縮小画像とロードが止められずに動くこと。題と説明とホーム画面の絵が作品のものになり、拡大を止める指定（user-scalable=no）を外しても、
  * スマホでの二度押しやつまみで画面が拡大されず、押せば文が進むこと。暗号化した書き出し（Service Worker を入れてから読む）も CSP の中で動くこと。
  * ページの言語と Open Graph、作品の版とエンジンの版の記録（project/build.json と書き出し先の build-history.jsonl）。
- * 図鑑の地図と地図の選択の地図は、bgimage に無ければ前の置き場所の image から読む（書き出したものは無い素材が 404 になる）。
+ * 図鑑の地図と地図の選択の地図は、backgrounds に無ければ前の置き場所の image から読む（書き出したものは無い素材が 404 になる）。
  * index.html をファイルのまま（file://）開くと、開けない理由と遊び方を画面に出す（Web に置いたときは出さない）。
  */
 
 const TEMPLATE = resolve(import.meta.dirname, "../../../../templates/default");
 const ICON = resolve(import.meta.dirname, "fixtures/layer-top.png");
 
-/** 図鑑の地図（前の置き場所の image）と地図の選択の地図（bgimage）。 */
+/** 図鑑の地図（前の置き場所の image）と地図の選択の地図（backgrounds）。 */
 const MAPS = `@set game.met = true
-@codex
+@archive
 @map-choice town result=temp.where
 おわり。
 @stop
 `;
-const CODEX = { categories: [{ id: "town", label: "地図", type: "map", map: "maps/before.png" }], entries: [{ id: "a", category: "town", title: "駅", x: 40, y: 30, if: "game.met" }] };
+const ARCHIVE = { categories: [{ id: "town", label: "地図", type: "map", map: "maps/before.png" }], entries: [{ id: "a", category: "town", title: "駅", x: 40, y: 30, if: "game.met" }] };
 const INVESTIGATION = { maps: { town: { background: "maps/now.png", spots: [{ id: "s", label: "駅", rect: { x: 100, y: 300, width: 120, height: 60 } }] } } };
 
 const SCENARIO = `@window show
@@ -71,16 +71,16 @@ describe.skipIf(!e2e)("書き出したブラウザ版のページ（CSP、題、
       writeFileSync(join(dir, "scenario", "a.lim"), SCENARIO);
       writeFileSync(join(dir, "scenario", "maps.lim"), MAPS);
       mkdirSync(join(dir, "data"), { recursive: true });
-      writeFileSync(join(dir, "data", "codex.json"), JSON.stringify(CODEX));
+      writeFileSync(join(dir, "data", "archive.json"), JSON.stringify(ARCHIVE));
       writeFileSync(join(dir, "data", "investigation.json"), JSON.stringify(INVESTIGATION));
-      mkdirSync(join(dir, "assets", "image", "maps"), { recursive: true });
-      mkdirSync(join(dir, "assets", "bgimage", "maps"), { recursive: true });
-      cpSync(ICON, join(dir, "assets", "image", "maps", "before.png"));
-      cpSync(ICON, join(dir, "assets", "bgimage", "maps", "now.png"));
-      mkdirSync(join(dir, "assets", "image"), { recursive: true });
+      mkdirSync(join(dir, "assets", "images", "maps"), { recursive: true });
+      mkdirSync(join(dir, "assets", "backgrounds", "maps"), { recursive: true });
+      cpSync(ICON, join(dir, "assets", "images", "maps", "before.png"));
+      cpSync(ICON, join(dir, "assets", "backgrounds", "maps", "now.png"));
+      mkdirSync(join(dir, "assets", "images"), { recursive: true });
       mkdirSync(join(dir, "assets", "others"), { recursive: true });
-      writeFileSync(join(dir, "assets", "image", "s.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="red"/></svg>');
-      cpSync(ICON, join(dir, "assets", "image", "sun.png"));
+      writeFileSync(join(dir, "assets", "images", "s.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="red"/></svg>');
+      cpSync(ICON, join(dir, "assets", "images", "sun.png"));
       cpSync(TEST_FONT, join(dir, "assets", "others", "test-font.ttf"));
       const cfg = JSON.parse(readFileSync(join(dir, "liminalia.json"), "utf8")) as Record<string, unknown> & { build?: Record<string, unknown> };
       cfg.entry = "a";
@@ -178,7 +178,7 @@ describe.skipIf(!e2e)("書き出したブラウザ版のページ（CSP、題、
     });
   }
 
-  it("図鑑の地図（前の置き場所の image）と地図の選択の地図（bgimage）が出る", async () => {
+  it("図鑑の地図（前の置き場所の image）と地図の選択の地図（backgrounds）が出る", async () => {
     const { server, url } = await serveFolder(builds.plain!);
     try {
       for (const { name, browser } of list) {
@@ -189,11 +189,11 @@ describe.skipIf(!e2e)("書き出したブラウザ版のページ（CSP、題、
             const img = document.querySelector<HTMLImageElement>(s);
             return img && img.complete && img.naturalWidth > 0 ? img.currentSrc || img.src : null;
           }, selector, { timeout: 30_000 }).then((h) => h.jsonValue() as Promise<string>);
-        await page.waitForSelector(".lm-codex", { timeout: 60_000 });
-        expect(await loaded(".lm-codex-board-image"), name).toContain("/image/maps/before.png");
-        await page.locator(".lm-codex .lm-close").click();
+        await page.waitForSelector(".lm-archive", { timeout: 60_000 });
+        expect(await loaded(".lm-archive-board-image"), name).toContain("/image/maps/before.png");
+        await page.locator(".lm-archive .lm-close").click();
         await page.waitForSelector(".lm-map-choice", { timeout: 30_000 });
-        expect(await loaded(".lm-map-choice-bg"), name).toContain("/bgimage/maps/now.png");
+        expect(await loaded(".lm-map-choice-bg"), name).toContain("/backgrounds/maps/now.png");
         await page.close();
       }
     } finally {

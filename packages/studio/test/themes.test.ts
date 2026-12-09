@@ -135,7 +135,7 @@ describe("縦長専用のテーマ", () => {
     const before = readFileSync(join(dir, "liminalia.json"), "utf8");
     expect(() => applyTheme(ws, "chat")).toThrowError(/縦長のプロジェクト専用/);
     expect(readFileSync(join(dir, "liminalia.json"), "utf8")).toBe(before);
-    expect(existsSync(join(dir, "assets/image/themes/chat"))).toBe(false);
+    expect(existsSync(join(dir, "assets/images/themes/chat"))).toBe(false);
   });
 
   it("縦長の作品には当てられ、素材を写す。ほかのテーマはどちらの向きにも当てられる", async () => {
@@ -143,7 +143,7 @@ describe("縦長専用のテーマ", () => {
     await setScreen({ width: 720, height: 1280 });
     const ui = applyTheme(ws, "chat");
     expect(ui.chat?.dialogue).toBe(true);
-    expect(existsSync(join(dir, "assets/image/themes/chat/pattern.svg"))).toBe(true);
+    expect(existsSync(join(dir, "assets/images/themes/chat/pattern.svg"))).toBe(true);
     expect(applyTheme(ws, "night").chat).toBeUndefined();
   });
 
@@ -182,16 +182,16 @@ describe("縦長専用のテーマ", () => {
 describe("テーマ素材の整理", () => {
   it("適用後、以前の未使用素材だけをごみ箱へ移す", () => {
     applyTheme(ws, "mansion");
-    const old = join(dir, "assets/image/themes/mansion/button.svg");
+    const old = join(dir, "assets/images/themes/mansion/button.svg");
     expect(existsSync(old)).toBe(true);
     applyTheme(ws, "school");
     expect(existsSync(old)).toBe(false);
-    expect(existsSync(join(dir, "assets/image/themes/mansion"))).toBe(false);
-    expect(existsSync(join(dir, "assets/image/themes/school/button.svg"))).toBe(true);
+    expect(existsSync(join(dir, "assets/images/themes/mansion"))).toBe(false);
+    expect(existsSync(join(dir, "assets/images/themes/school/button.svg"))).toBe(true);
     const trash = join(dir, ".liminalia/trash");
     const id = readdirSync(trash)[0]!;
-    expect(existsSync(join(trash, id, "image/themes/mansion/button.svg"))).toBe(true);
-    expect(restoreTrash(ws, id).restored).toContain("image/themes/mansion");
+    expect(existsSync(join(trash, id, "images/themes/mansion/button.svg"))).toBe(true);
+    expect(restoreTrash(ws, id).restored).toContain("images/themes/mansion");
     expect(existsSync(old)).toBe(true);
   });
 
@@ -199,7 +199,7 @@ describe("テーマ素材の整理", () => {
     writeFileSync(join(dir, "scenario/own.lim"), '@image "themes/mansion/panel.svg"\n');
     ws = await StudioWorkspace.open(loadProject(dir));
     applyTheme(ws, "mansion");
-    const base = join(dir, "assets/image/themes/mansion");
+    const base = join(dir, "assets/images/themes/mansion");
     writeFileSync(join(base, "button.svg"), "作品で変更した素材");
     applyTheme(ws, "school");
     expect(readFileSync(join(base, "button.svg"), "utf8")).toBe("作品で変更した素材");

@@ -30,7 +30,7 @@ import { servedFile } from "./serve-path.ts";
  *   virtual:liminalia/project … 作品の情報とプラグイン（"./commands" と "./web"）
  *   virtual:liminalia/studio  … 制作画面に足すプラグインの画面（"./studio"。開発サーバーだけ）
  *   virtual:liminalia/work-css … 作品の CSS（ui.css。url() を解いた中身）
- * 開発サーバーだけ、立ち絵の位置調整画面 /__liminalia/cast を置き、cast.json と assets/fgimage/ を書く（src/caster/server.ts）。
+ * 開発サーバーだけ、立ち絵の位置調整画面 /__liminalia/cast を置き、cast.json と assets/characters/ を書く（src/caster/server.ts）。
  * 制作画面 /__liminalia/studio（@liminalia/studio）も開発サーバーだけに置き、書き込み口から .lim を書く（前の版は .liminalia/history/）。
  * 取り込みで作る作品では、制作画面の「取り込み直す」を src/import-server.ts が受ける。
  */

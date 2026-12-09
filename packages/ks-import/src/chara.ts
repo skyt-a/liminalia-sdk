@@ -13,7 +13,7 @@ export interface CharaDef {
   name: string;
   /** 話者名として出す名前（[chara_new] の jname）。 */
   jname: string;
-  /** 表情 → 画像（fgimage からのパス）。"default" は [chara_new] の storage。 */
+  /** 表情 → 画像（characters からのパス）。"default" は [chara_new] の storage。 */
   faces: Record<string, string>;
   width?: number;
   height?: number;

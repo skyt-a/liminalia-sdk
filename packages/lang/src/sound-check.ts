@@ -796,7 +796,7 @@ const CORE_SOUND = new Set(["bgm", "stop-bgm", "se", "stop-se", "pause-bgm", "re
 function pluginEffect(spec: CommandSpec): { bgm: boolean; se: boolean } {
   const params = Object.values(spec.params);
   const bgm = params.some((p) => p.type.kind === "asset" && p.type.folder === "bgm");
-  const se = params.some((p) => p.type.kind === "asset" && p.type.folder === "sound") && "loop" in spec.params;
+  const se = params.some((p) => p.type.kind === "asset" && p.type.folder === "se") && "loop" in spec.params;
   return { bgm, se };
 }
 

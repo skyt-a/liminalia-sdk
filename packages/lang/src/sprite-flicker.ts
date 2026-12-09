@@ -97,7 +97,7 @@ export function checkSpriteFlicker(script: Script, registry: Registry): Diagnost
   /** 背景を替える命令か（背景の素材のパラメータを持つ）。 */
   const changesBackground = (name: string): boolean => {
     const spec = registry.get(name);
-    return !!spec && Object.values(spec.params).some((p) => p.type.kind === "asset" && p.type.folder === "bgimage");
+    return !!spec && Object.values(spec.params).some((p) => p.type.kind === "asset" && p.type.folder === "backgrounds");
   };
   /** その行に書いたパラメータか、既定値（commandDefaults）で決まっているか。 */
   const written = (s: CommandStatement, key: string): boolean => {

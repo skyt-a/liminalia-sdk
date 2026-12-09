@@ -103,8 +103,8 @@ describe("作品の設定から作る実行器の設定", () => {
     });
     expect(o.translator).toBe(translator);
     expect(o.loadData?.("a")).toBe("データ");
-    expect(o.cg?.("bgimage", "night.webp")).toBe(true);
-    expect(o.cg?.("bgimage", "day.webp")).toBe(false);
+    expect(o.cg?.("backgrounds", "night.webp")).toBe(true);
+    expect(o.cg?.("backgrounds", "day.webp")).toBe(false);
     // 台詞の括弧は、遊ぶ言語の ui.languages を重ねたもの
     expect(o.stripQuotes?.()).toBe(true);
     expect(projectRuntimeOptions({ ...source, language: "en" }).stripQuotes?.()).toBe(false);

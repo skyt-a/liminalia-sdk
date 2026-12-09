@@ -28,7 +28,7 @@ describe.skipIf(!e2e)("場面マーカーの一覧と移動", { timeout: 180_000
     for (const { browser, name } of list) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       page.on("pageerror", (e) => console.error("pageerror:", e.message));
-      await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "0"); });
+      await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); });
       await page.goto(url);
       await page.waitForFunction(() => !!(window as any).__liminaliaStudioApp?.debug?.editor);
       await page.locator(".toc-markers-trigger").click();

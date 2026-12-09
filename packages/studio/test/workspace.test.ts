@@ -47,18 +47,18 @@ describe("読む口", () => {
   });
 
   it("素材の一覧: 決まったフォルダと命令の探し先ごとのパス（. で始まるものは入れない）", () => {
-    writeFileSync(join(dir, "assets", "bgimage", ".DS_Store"), "");
+    writeFileSync(join(dir, "assets", "backgrounds", ".DS_Store"), "");
     const { assets } = ws.projectInfo();
-    expect(Object.keys(assets).sort()).toEqual(["bgimage", "bgm", "fgimage", "image", "others", "sound", "video", "voice"]);
-    expect(assets.bgimage).toEqual(["hill_dusk.webp", "hill_morning.webp", "hill_night.webp"]);
-    expect(assets.fgimage!.every((p) => p.includes("/"))).toBe(true);
-    expect(assets.image).toEqual([]);
+    expect(Object.keys(assets).sort()).toEqual(["backgrounds", "bgm", "characters", "images", "others", "se", "video", "voice"]);
+    expect(assets.backgrounds).toEqual(["hill_dusk.webp", "hill_morning.webp", "hill_night.webp"]);
+    expect(assets.characters!.every((p) => p.includes("/"))).toBe(true);
+    expect(assets.images).toEqual([]);
     // 増えたら知らせ、一覧を作り直す。関わらないファイルは知らせない
-    writeFileSync(join(dir, "assets", "bgimage", "sea.png"), "");
-    expect(ws.assetsChanged(join(dir, "assets", "bgimage", "sea.png"))).toEqual({ type: "assets-changed" });
-    expect(ws.projectInfo().assets.bgimage).toContain("sea.png");
+    writeFileSync(join(dir, "assets", "backgrounds", "sea.png"), "");
+    expect(ws.assetsChanged(join(dir, "assets", "backgrounds", "sea.png"))).toEqual({ type: "assets-changed" });
+    expect(ws.projectInfo().assets.backgrounds).toContain("sea.png");
     expect(ws.assetsChanged(join(dir, "assets", "readme.txt"))).toBeNull();
-    expect(ws.assetsChanged(join(dir, "assets", "bgimage", ".DS_Store"))).toBeNull();
+    expect(ws.assetsChanged(join(dir, "assets", "backgrounds", ".DS_Store"))).toBeNull();
     expect(ws.assetsChanged(join(dir, "scenario", "start.lim"))).toBeNull();
   });
 
@@ -222,8 +222,8 @@ describe("点検", () => {
     for (const k of ["syntax", "command", "cast", "target", "asset", "plugin"] as const) expect(r.diagnostics.filter((d) => d.category === k).length, k).toBe(r.counts[k]);
     expect(r.diagnostics.find((d) => d.code === "unknown-label")?.category).toBe("target");
     expect(r.diagnostics.filter((d) => d.code === "missing-asset").map((d) => [d.line, d.message])).toEqual([
-      [8, "素材 bgimage/missing.png がありません"],
-      [10, "素材 image/nosuch.png がありません"],
+      [8, "素材 backgrounds/missing.png がありません"],
+      [10, "素材 images/nosuch.png がありません"],
     ]);
   });
 

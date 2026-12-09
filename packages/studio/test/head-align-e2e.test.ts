@@ -87,7 +87,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("頭の大きさを揃える
     expect(await openHead()).toEqual({ "akari/normal.webp": true, "akari/smile.webp": true, "akari/surprised.webp": true });
     await closeHead();
     // 外で同じ名前のまま、同じ大きさ（600×900）の別の絵に差し替える
-    copyFileSync(join(dir, "assets/fgimage/akari/smile.webp"), join(dir, "assets/fgimage/akari/surprised.webp"));
+    copyFileSync(join(dir, "assets/characters/akari/smile.webp"), join(dir, "assets/characters/akari/surprised.webp"));
     expect(await openHead()).toEqual({ "akari/normal.webp": true, "akari/smile.webp": true, "akari/surprised.webp": false });
     await closeHead();
     expect(errors).toEqual([]);

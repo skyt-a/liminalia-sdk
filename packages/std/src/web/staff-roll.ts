@@ -39,7 +39,7 @@ export async function staffRoll(ctx: RenderContext, a: Record<string, Value>): P
     } else if (line.kind === "image") {
       const img = document.createElement("img");
       img.className = "lim-staffroll-image";
-      img.src = ctx.asset("image", line.path);
+      img.src = ctx.asset("images", line.path);
       if (line.height !== undefined) img.style.height = `${line.height}px`;
       roll.append(img);
     } else {

@@ -27,7 +27,7 @@ export interface HelpOptions {
 export function createHelp(templates: ScreenTemplates, o: HelpOptions): { el: HTMLElement; dispose(): void } {
   const bodies: TemplateItem[] = [
     { part: "controls", lists: { rows: o.rows.map((r) => ({ fields: { label: r.label, keyboard: r.keyboard || "—", touch: r.touch || "—", pad: r.pad || "—" } })) } },
-    ...o.pages.map((page) => ({ part: "page", fields: { title: page.title, image: page.image ? o.asset("image", page.image) : "", text: page.text ?? "" } })),
+    ...o.pages.map((page) => ({ part: "page", fields: { title: page.title, image: page.image ? o.asset("images", page.image) : "", text: page.text ?? "" } })),
   ];
   const labels = [TEXT.help.controls, ...o.pages.map((p) => p.title)];
   const tabs = (current: number): TemplateItem[] => labels.map((label, i) => ({ fields: { label, current: String(i === current) }, roles: { page: () => show(i) }, state: { current: i === current } }));

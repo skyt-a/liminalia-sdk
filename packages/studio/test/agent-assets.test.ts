@@ -76,11 +76,11 @@ const scenarioAdopt = (w: Workcopy) => (rewrite: Parameters<typeof adopt>[5]) =>
 describe("素材の変更の一覧", () => {
   it("増えた素材と書き換えた素材を、種類、大きさ、使われ方、置き場の選び、別の名前つきで出し、変わっていないものと動くコードは出さない", async () => {
     const w = await workcopy();
-    mkdirSync(join(dir, "assets", "bgimage", "night"), { recursive: true });
-    put(w, "bgimage/cape_dawn.png", png(1280, 720, "dawn"));
-    put(w, "sound/wind_soft.wav", Buffer.from("RIFF----WAVEfmt "));
-    put(w, "bgimage/hill_dusk.webp", png(640, 360, "darker"));
-    put(w, "bgimage/hook.js", "process.exit(1)");
+    mkdirSync(join(dir, "assets", "backgrounds", "night"), { recursive: true });
+    put(w, "backgrounds/cape_dawn.png", png(1280, 720, "dawn"));
+    put(w, "se/wind_soft.wav", Buffer.from("RIFF----WAVEfmt "));
+    put(w, "backgrounds/hill_dusk.webp", png(640, 360, "darker"));
+    put(w, "backgrounds/hook.js", "process.exit(1)");
     put(w, "x.ts", "export {}");
     put(w, ".hidden/secret.png", png(1, 1));
     addScenarioLines(w, "@bg hill_dusk.webp", ["@bg cape_dawn.png", "@se wind_soft.wav"]);
@@ -88,28 +88,28 @@ describe("素材の変更の一覧", () => {
 
     const list = listAssetChanges(ctx(w));
     expect(list).toMatchObject({ linked: false, removed: 0, touched: [] });
-    expect(list.items.map((i) => i.path)).toEqual(["bgimage/cape_dawn.png", "sound/wind_soft.wav", "bgimage/hill_dusk.webp"]);
+    expect(list.items.map((i) => i.path)).toEqual(["backgrounds/cape_dawn.png", "se/wind_soft.wav", "backgrounds/hill_dusk.webp"]);
     const [dawn, wind, dusk] = list.items as [(typeof list.items)[0], (typeof list.items)[0], (typeof list.items)[0]];
-    expect(dawn).toMatchObject({ kind: "bgimage", name: "cape_dawn.png", status: "added", media: "image", width: 1280, height: 720, existing: null, alt: "cape_dawn_2.png", authorChanged: false });
+    expect(dawn).toMatchObject({ kind: "backgrounds", name: "cape_dawn.png", status: "added", media: "image", width: 1280, height: 720, existing: null, alt: "cape_dawn_2.png", authorChanged: false });
     expect(dawn.size).toBe(png(1280, 720, "dawn").length);
     expect(dawn.stamp).toBeGreaterThan(0);
     // 置き場の選び: 同じ種類のフォルダと、その中のフォルダ（別の種類のフォルダは出さない）
-    expect(dawn.folders).toEqual(expect.arrayContaining(["bgimage", "bgimage/night"]));
-    expect(dawn.folders.every((f) => f === "bgimage" || f.startsWith("bgimage/"))).toBe(true);
+    expect(dawn.folders).toEqual(expect.arrayContaining(["backgrounds", "backgrounds/night"]));
+    expect(dawn.folders.every((f) => f === "backgrounds" || f.startsWith("backgrounds/"))).toBe(true);
     // 新しい素材の使われ方は、案のシナリオ（行番号は案のもの）
     expect(dawn.uses).toEqual({ first: { in: "script", file: "start", line: lineOf(text, "@bg cape_dawn.png") }, more: 0 });
-    expect(wind).toMatchObject({ kind: "sound", status: "added", media: "audio", existing: null });
+    expect(wind).toMatchObject({ kind: "se", status: "added", media: "audio", existing: null });
     expect(wind.width).toBeUndefined();
     expect(wind.uses).toEqual({ first: { in: "script", file: "start", line: lineOf(text, "@se wind_soft.wav") }, more: 0 });
     // 同じ名前がいまある素材: 上書きか別の名前。使われ方は、いまのプロジェクトのシナリオ
-    expect(dusk).toMatchObject({ status: "modified", media: "image", existing: { size: readFileSync(mine("bgimage/hill_dusk.webp")).length }, alt: "hill_dusk_2.webp", width: 640, height: 360 });
-    const now = assetUsage(ws)["bgimage/hill_dusk.webp"]!;
+    expect(dusk).toMatchObject({ status: "modified", media: "image", existing: { size: readFileSync(mine("backgrounds/hill_dusk.webp")).length }, alt: "hill_dusk_2.webp", width: 640, height: 360 });
+    const now = assetUsage(ws)["backgrounds/hill_dusk.webp"]!;
     expect(dusk.uses).toEqual({ first: now[0], more: now.length - 1 });
     // 案のシナリオでの使われ方（素材の画面が、いまの数と違う素材に「案では N か所」を添える）。増えた素材にも、同じ名前がある素材にも付く
     expect(dawn.draft).toEqual(dawn.uses);
     expect(dusk.draft?.first).toMatchObject({ in: "script", file: "start" });
-    expect(list.draftUses?.["bgimage/cape_dawn.png"]).toBe(1);
-    expect(list.draftUses?.["bgimage/hill_dusk.webp"]).toBe(1 + (dusk.draft?.more ?? 0));
+    expect(list.draftUses?.["backgrounds/cape_dawn.png"]).toBe(1);
+    expect(list.draftUses?.["backgrounds/hill_dusk.webp"]).toBe(1 + (dusk.draft?.more ?? 0));
     // 使われ方を調べない読み方（反映の前の確かめ）では、案の使われ方も付けない
     expect(listAssetChanges(ctx(w), false).draftUses).toBeUndefined();
     expect(JSON.stringify(list)).not.toContain("hook.js");
@@ -122,9 +122,9 @@ describe("素材の変更の一覧", () => {
     try {
       const count = () => assetChangeCount(ctx(w), cache.read(w, "ready"));
       expect(count()).toBe(0);
-      put(w, "bgimage/nested/new.png", png(2, 2, "追加"));
+      put(w, "backgrounds/nested/new.png", png(2, 2, "追加"));
       await expect.poll(count, { timeout: 5000 }).toBe(1);
-      rmSync(join(w.path, "assets/bgimage/nested/new.png"));
+      rmSync(join(w.path, "assets/backgrounds/nested/new.png"));
       await expect.poll(count, { timeout: 5000 }).toBe(0);
     } finally {
       cache.close();
@@ -134,30 +134,30 @@ describe("素材の変更の一覧", () => {
 
   it("別の名前は、置き場の空いている名前（_2 が空いていなければ _3）。すでに _2 の名前なら次の番号", async () => {
     const w = await workcopy();
-    writeFileSync(mine("bgimage/hill_dusk_2.webp"), "別の素材");
-    put(w, "bgimage/hill_dusk.webp", png(2, 2, "a"));
-    put(w, "bgimage/hill_night_2.webp", png(2, 2, "b"));
-    writeFileSync(mine("bgimage/hill_night_2.webp"), "作者が足した同じ名前");
+    writeFileSync(mine("backgrounds/hill_dusk_2.webp"), "別の素材");
+    put(w, "backgrounds/hill_dusk.webp", png(2, 2, "a"));
+    put(w, "backgrounds/hill_night_2.webp", png(2, 2, "b"));
+    writeFileSync(mine("backgrounds/hill_night_2.webp"), "作者が足した同じ名前");
     const list = listAssetChanges(ctx(w));
-    expect(list.items.find((i) => i.path === "bgimage/hill_dusk.webp")!.alt).toBe("hill_dusk_3.webp");
-    expect(list.items.find((i) => i.path === "bgimage/hill_night_2.webp")!.alt).toBe("hill_night_3.webp");
+    expect(list.items.find((i) => i.path === "backgrounds/hill_dusk.webp")!.alt).toBe("hill_dusk_3.webp");
+    expect(list.items.find((i) => i.path === "backgrounds/hill_night_2.webp")!.alt).toBe("hill_night_3.webp");
     removeWorkcopy(dir, w, "");
   });
 
   it("書けない素材（拡張子、種類のフォルダと合わない中身、空）は、理由つきで出す", async () => {
     const w = await workcopy();
-    put(w, "bgimage/wrong.wav", Buffer.from("RIFF"));
-    put(w, "bgimage/note.txt", "メモ");
-    put(w, "bgimage/empty.png", Buffer.alloc(0));
+    put(w, "backgrounds/wrong.wav", Buffer.from("RIFF"));
+    put(w, "backgrounds/note.txt", "メモ");
+    put(w, "backgrounds/empty.png", Buffer.alloc(0));
     const list = listAssetChanges(ctx(w));
-    expect(Object.fromEntries(list.items.map((i) => [i.path, i.refused]))).toEqual({ "bgimage/wrong.wav": "folder", "bgimage/note.txt": "type", "bgimage/empty.png": "empty" });
+    expect(Object.fromEntries(list.items.map((i) => [i.path, i.refused]))).toEqual({ "backgrounds/wrong.wav": "folder", "backgrounds/note.txt": "type", "backgrounds/empty.png": "empty" });
     removeWorkcopy(dir, w, "");
   });
 
   it("記号リンクと、素材のフォルダの外へ出るものは出さない", async () => {
     const w = await workcopy();
     writeFileSync(join(base, "secret.png"), png(9, 9, "secret"));
-    symlinkSync(join(base, "secret.png"), join(w.path, "assets", "bgimage", "link.png"));
+    symlinkSync(join(base, "secret.png"), join(w.path, "assets", "backgrounds", "link.png"));
     symlinkSync(base, join(w.path, "assets", "linked-dir"));
     expect(listAssetChanges(ctx(w)).items).toEqual([]);
     removeWorkcopy(dir, w, "");
@@ -165,15 +165,15 @@ describe("素材の変更の一覧", () => {
 
   it("作業コピーを作ったあとに作者が同じ素材を変えていたら、それが分かる。作業コピーで無くなっていた素材は数だけ", async () => {
     const w = await workcopy();
-    put(w, "bgimage/hill_dusk.webp", png(2, 2, "ai"));
-    writeFileSync(mine("bgimage/hill_dusk.webp"), "作者の書き換え（大きさが違う）");
-    rmSync(join(w.path, "assets", "bgimage", "hill_night.webp"));
+    put(w, "backgrounds/hill_dusk.webp", png(2, 2, "ai"));
+    writeFileSync(mine("backgrounds/hill_dusk.webp"), "作者の書き換え（大きさが違う）");
+    rmSync(join(w.path, "assets", "backgrounds", "hill_night.webp"));
     const list = listAssetChanges(ctx(w));
-    expect(list.items.map((i) => [i.path, i.authorChanged])).toEqual([["bgimage/hill_dusk.webp", true]]);
+    expect(list.items.map((i) => [i.path, i.authorChanged])).toEqual([["backgrounds/hill_dusk.webp", true]]);
     expect(list.removed).toBe(1);
-    const r = adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "bgimage/hill_dusk.webp", conflict: "replace-original" }] });
-    expect(r.skipped).toEqual([{ path: "bgimage/hill_dusk.webp", reason: "changed" }]);
-    expect(readFileSync(mine("bgimage/hill_dusk.webp"), "utf8")).toBe("作者の書き換え（大きさが違う）");
+    const r = adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "backgrounds/hill_dusk.webp", conflict: "replace-original" }] });
+    expect(r.skipped).toEqual([{ path: "backgrounds/hill_dusk.webp", reason: "changed" }]);
+    expect(readFileSync(mine("backgrounds/hill_dusk.webp"), "utf8")).toBe("作者の書き換え（大きさが違う）");
     removeWorkcopy(dir, w, "");
   });
 
@@ -181,7 +181,7 @@ describe("素材の変更の一覧", () => {
     const w = await workcopy();
     const linked = { ...w, assetsLinked: true as const };
     expect(listAssetChanges(ctx(linked))).toMatchObject({ linked: true, items: [], removed: 0 });
-    expect(() => adoptAssetChanges(ctx(linked), { id: "t", items: [{ path: "bgimage/x.png" }] })).toThrow(/リンク/);
+    expect(() => adoptAssetChanges(ctx(linked), { id: "t", items: [{ path: "backgrounds/x.png" }] })).toThrow(/リンク/);
     removeWorkcopy(dir, w, "");
   });
 });
@@ -189,18 +189,18 @@ describe("素材の変更の一覧", () => {
 describe("素材の反映", () => {
   it("増えた素材を作者の素材に書き、案の側は変えず、反映済みにする", async () => {
     const w = await workcopy();
-    put(w, "bgimage/cape_dawn.png", png(1280, 720, "dawn"));
-    put(w, "sound/wind_soft.wav", Buffer.from("RIFF----WAVEfmt "));
-    const r = adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "bgimage/cape_dawn.png" }, { path: "sound/wind_soft.wav" }] });
-    expect(r).toMatchObject({ written: ["bgimage/cape_dawn.png", "sound/wind_soft.wav"], renamed: [], overwritten: [], skipped: [] });
-    expect(readFileSync(mine("bgimage/cape_dawn.png"))).toEqual(png(1280, 720, "dawn"));
-    expect(existsSync(mine("sound/wind_soft.wav"))).toBe(true);
-    expect(readFileSync(join(w.path, "assets", "bgimage", "cape_dawn.png"))).toEqual(png(1280, 720, "dawn"));
-    expect(readAdopted(w.path)["bgimage/cape_dawn.png"]).toMatchObject({ to: "bgimage/cape_dawn.png" });
+    put(w, "backgrounds/cape_dawn.png", png(1280, 720, "dawn"));
+    put(w, "se/wind_soft.wav", Buffer.from("RIFF----WAVEfmt "));
+    const r = adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "backgrounds/cape_dawn.png" }, { path: "se/wind_soft.wav" }] });
+    expect(r).toMatchObject({ written: ["backgrounds/cape_dawn.png", "se/wind_soft.wav"], renamed: [], overwritten: [], skipped: [] });
+    expect(readFileSync(mine("backgrounds/cape_dawn.png"))).toEqual(png(1280, 720, "dawn"));
+    expect(existsSync(mine("se/wind_soft.wav"))).toBe(true);
+    expect(readFileSync(join(w.path, "assets", "backgrounds", "cape_dawn.png"))).toEqual(png(1280, 720, "dawn"));
+    expect(readAdopted(w.path)["backgrounds/cape_dawn.png"]).toMatchObject({ to: "backgrounds/cape_dawn.png" });
     const again = listAssetChanges(ctx(w)).items;
-    expect(again.find((i) => i.path === "bgimage/cape_dawn.png")!.adopted).toMatchObject({ to: "bgimage/cape_dawn.png" });
+    expect(again.find((i) => i.path === "backgrounds/cape_dawn.png")!.adopted).toMatchObject({ to: "backgrounds/cape_dawn.png" });
     // 反映済みのものは、もう一度は書かない
-    expect(adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "bgimage/cape_dawn.png" }] }).skipped).toEqual([{ path: "bgimage/cape_dawn.png", reason: "adopted" }]);
+    expect(adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "backgrounds/cape_dawn.png" }] }).skipped).toEqual([{ path: "backgrounds/cape_dawn.png", reason: "adopted" }]);
     // 作者の素材の一覧は、書いたものを知っている（素材の一覧を作り直させる）
     expect(JSON.stringify(ws.assets())).toContain("cape_dawn.png");
     removeWorkcopy(dir, w, "");
@@ -208,13 +208,13 @@ describe("素材の反映", () => {
 
   it("置き場を選んで反映すると、案の台本で変えた行の指定も、その置き場の名前に書き換えて取り込む", async () => {
     const w = await workcopy();
-    mkdirSync(join(dir, "assets", "bgimage", "night"), { recursive: true });
-    put(w, "bgimage/cape_dawn.png", png(1280, 720, "dawn"));
+    mkdirSync(join(dir, "assets", "backgrounds", "night"), { recursive: true });
+    put(w, "backgrounds/cape_dawn.png", png(1280, 720, "dawn"));
     addScenarioLines(w, "@bg hill_dusk.webp", ["@bg cape_dawn.png"]);
-    const r = adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "bgimage/cape_dawn.png", dest: "bgimage/night" }], scenario: true }, scenarioAdopt(w));
-    expect(r.renamed).toEqual([{ from: "bgimage/cape_dawn.png", to: "bgimage/night/cape_dawn.png" }]);
-    expect(existsSync(mine("bgimage/night/cape_dawn.png"))).toBe(true);
-    expect(existsSync(mine("bgimage/cape_dawn.png"))).toBe(false);
+    const r = adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "backgrounds/cape_dawn.png", dest: "backgrounds/night" }], scenario: true }, scenarioAdopt(w));
+    expect(r.renamed).toEqual([{ from: "backgrounds/cape_dawn.png", to: "backgrounds/night/cape_dawn.png" }]);
+    expect(existsSync(mine("backgrounds/night/cape_dawn.png"))).toBe(true);
+    expect(existsSync(mine("backgrounds/cape_dawn.png"))).toBe(false);
     expect(r.scenario).toMatchObject({ written: ["scenario/start.lim"], conflicts: [] });
     const adopted = readFileSync(join(dir, "scenario", "start.lim"), "utf8");
     expect(adopted).toContain("@bg night/cape_dawn.png");
@@ -226,13 +226,13 @@ describe("素材の反映", () => {
 
   it("素材を先に反映し、台本をあとで反映しても（確認の面の「反映」を含む）、台本の指定は反映した置き場の名前になる。素材を反映していなければ書き換えない", async () => {
     const w = await workcopy();
-    mkdirSync(join(dir, "assets", "bgimage", "night"), { recursive: true });
-    put(w, "bgimage/cape_dawn.png", png(1280, 720, "dawn"));
+    mkdirSync(join(dir, "assets", "backgrounds", "night"), { recursive: true });
+    put(w, "backgrounds/cape_dawn.png", png(1280, 720, "dawn"));
     addScenarioLines(w, "@bg hill_dusk.webp", ["@bg cape_dawn.png"]);
     // まだ素材を反映していない: 書き換えは無い
     expect(adoptedAssetRewrite(ctx(w))).toBeUndefined();
     // 素材だけを先に、置き場を選んで反映する（台本は反映しない）
-    adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "bgimage/cape_dawn.png", dest: "bgimage/night" }] });
+    adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "backgrounds/cape_dawn.png", dest: "backgrounds/night" }] });
     expect(readFileSync(join(dir, "scenario", "start.lim"), "utf8")).not.toContain("cape_dawn");
     // あとから台本を反映する（通常の取り込み）。書き換えは、反映済みの記録から作る
     const rewrite = adoptedAssetRewrite(ctx(w));
@@ -245,12 +245,12 @@ describe("素材の反映", () => {
 
   it("素材を別の名前で反映し、台本を二回に分けて一部だけ反映するとき、差分も取り込みと同じ書き換えで見せると、まとまりの番号が合う", async () => {
     const w = await workcopy();
-    mkdirSync(join(dir, "assets", "bgimage", "night"), { recursive: true });
-    put(w, "bgimage/cape_dawn.png", png(1280, 720, "dawn"));
+    mkdirSync(join(dir, "assets", "backgrounds", "night"), { recursive: true });
+    put(w, "backgrounds/cape_dawn.png", png(1280, 720, "dawn"));
     // 離れた二か所に、新しい素材を使う行を足す（二つのまとまりになる）
     addScenarioLines(w, "@bg hill_dusk.webp", ["@bg cape_dawn.png"]);
     addScenarioLines(w, "# menu", ["@bg cape_dawn.png time=300ms"]);
-    adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "bgimage/cape_dawn.png", dest: "bgimage/night" }] });
+    adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "backgrounds/cape_dawn.png", dest: "backgrounds/night" }] });
     const rewrite = adoptedAssetRewrite(ctx(w));
     expect(rewrite).toBeTypeOf("function");
     const path = "scenario/start.lim";
@@ -279,15 +279,15 @@ describe("素材の反映", () => {
 
   it("同じ名前がある素材は、既定で別の名前で足す。元の素材と、案で変えていない行の指定は変えず、案で変えた行だけ新しい名前にする", async () => {
     const w = await workcopy();
-    const original = readFileSync(mine("bgimage/hill_dusk.webp"));
-    put(w, "bgimage/hill_dusk.webp", png(640, 360, "darker"));
+    const original = readFileSync(mine("backgrounds/hill_dusk.webp"));
+    put(w, "backgrounds/hill_dusk.webp", png(640, 360, "darker"));
     addScenarioLines(w, "# menu", ["@bg hill_dusk.webp time=300ms"]);
     const before = readFileSync(join(dir, "scenario", "start.lim"), "utf8");
-    const r = adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "bgimage/hill_dusk.webp" }], scenario: true }, scenarioAdopt(w));
-    expect(r.renamed).toEqual([{ from: "bgimage/hill_dusk.webp", to: "bgimage/hill_dusk_2.webp" }]);
+    const r = adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "backgrounds/hill_dusk.webp" }], scenario: true }, scenarioAdopt(w));
+    expect(r.renamed).toEqual([{ from: "backgrounds/hill_dusk.webp", to: "backgrounds/hill_dusk_2.webp" }]);
     expect(r.overwritten).toEqual([]);
-    expect(readFileSync(mine("bgimage/hill_dusk.webp"))).toEqual(original);
-    expect(readFileSync(mine("bgimage/hill_dusk_2.webp"))).toEqual(png(640, 360, "darker"));
+    expect(readFileSync(mine("backgrounds/hill_dusk.webp"))).toEqual(original);
+    expect(readFileSync(mine("backgrounds/hill_dusk_2.webp"))).toEqual(png(640, 360, "darker"));
     const adopted = readFileSync(join(dir, "scenario", "start.lim"), "utf8");
     // 元からあった行（19 行目）はそのまま、案で足した行だけ新しい名前
     expect(adopted).toContain("@bg hill_dusk_2.webp time=300ms");
@@ -299,62 +299,62 @@ describe("素材の反映", () => {
 
   it("上書きすると、元の素材はごみ箱に残す。ごみ箱から直接は戻せない（新しい素材がそこにある）が、「元に戻す」で元の素材が戻り、新しい素材もごみ箱に残る", async () => {
     const w = await workcopy();
-    const original = readFileSync(mine("bgimage/hill_dusk.webp"));
-    put(w, "bgimage/hill_dusk.webp", png(640, 360, "darker"));
-    const r = adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "bgimage/hill_dusk.webp", conflict: "overwrite" }] });
-    expect(r.written).toEqual(["bgimage/hill_dusk.webp"]);
+    const original = readFileSync(mine("backgrounds/hill_dusk.webp"));
+    put(w, "backgrounds/hill_dusk.webp", png(640, 360, "darker"));
+    const r = adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "backgrounds/hill_dusk.webp", conflict: "overwrite" }] });
+    expect(r.written).toEqual(["backgrounds/hill_dusk.webp"]);
     expect(r.overwritten).toHaveLength(1);
     const trash = r.overwritten[0]!.trash!;
-    expect(r.overwritten[0]!.path).toBe("bgimage/hill_dusk.webp");
-    expect(readFileSync(mine("bgimage/hill_dusk.webp"))).toEqual(png(640, 360, "darker"));
+    expect(r.overwritten[0]!.path).toBe("backgrounds/hill_dusk.webp");
+    expect(readFileSync(mine("backgrounds/hill_dusk.webp"))).toEqual(png(640, 360, "darker"));
     // 元の素材は制作画面のごみ箱にある
-    expect(listTrash(ws).find((e) => e.id === trash)!.items).toEqual([{ kind: "bgimage", path: "hill_dusk.webp" }]);
-    expect(readFileSync(join(dir, ".liminalia", "trash", trash, "bgimage", "hill_dusk.webp"))).toEqual(original);
+    expect(listTrash(ws).find((e) => e.id === trash)!.items).toEqual([{ kind: "backgrounds", path: "hill_dusk.webp" }]);
+    expect(readFileSync(join(dir, ".liminalia", "trash", trash, "backgrounds", "hill_dusk.webp"))).toEqual(original);
     // ごみ箱の「戻す」は、戻す先に新しい素材があるので断られる
     expect(() => restoreTrash(ws, trash)).toThrow(/同じ名前/);
-    expect(readdirSync(join(dir, ".liminalia", "trash", trash, "bgimage"))).toEqual(["hill_dusk.webp"]);
+    expect(readdirSync(join(dir, ".liminalia", "trash", trash, "backgrounds"))).toEqual(["hill_dusk.webp"]);
     // 「元に戻す」: 新しい素材をごみ箱へ入れて、元の素材を戻す
-    expect(restoreOverwritten(ctx(w), "bgimage/hill_dusk.webp")).toEqual({ restored: "bgimage/hill_dusk.webp" });
-    expect(readFileSync(mine("bgimage/hill_dusk.webp"))).toEqual(original);
+    expect(restoreOverwritten(ctx(w), "backgrounds/hill_dusk.webp")).toEqual({ restored: "backgrounds/hill_dusk.webp" });
+    expect(readFileSync(mine("backgrounds/hill_dusk.webp"))).toEqual(original);
     const trashed = listTrash(ws);
     expect(trashed).toHaveLength(1);
-    expect(readFileSync(join(dir, ".liminalia", "trash", trashed[0]!.id, "bgimage", "hill_dusk.webp"))).toEqual(png(640, 360, "darker"));
+    expect(readFileSync(join(dir, ".liminalia", "trash", trashed[0]!.id, "backgrounds", "hill_dusk.webp"))).toEqual(png(640, 360, "darker"));
     // 反映済みの記録は外れ、もう一度反映できる
-    expect(readAdopted(w.path)["bgimage/hill_dusk.webp"]).toBeUndefined();
-    expect(() => restoreOverwritten(ctx(w), "bgimage/hill_dusk.webp")).toThrow(/記録がありません/);
+    expect(readAdopted(w.path)["backgrounds/hill_dusk.webp"]).toBeUndefined();
+    expect(() => restoreOverwritten(ctx(w), "backgrounds/hill_dusk.webp")).toThrow(/記録がありません/);
     removeWorkcopy(dir, w, "");
   });
 
   it("元の素材を残さない指定なら、ごみ箱を使わずに上書きする（戻せないので「元に戻す」は断る）", async () => {
     const w = await workcopy();
-    put(w, "bgimage/hill_dusk.webp", png(640, 360, "darker"));
-    const r = adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "bgimage/hill_dusk.webp", conflict: "overwrite" }], keepOriginals: false });
-    expect(r.overwritten).toEqual([{ path: "bgimage/hill_dusk.webp", trash: null }]);
+    put(w, "backgrounds/hill_dusk.webp", png(640, 360, "darker"));
+    const r = adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "backgrounds/hill_dusk.webp", conflict: "overwrite" }], keepOriginals: false });
+    expect(r.overwritten).toEqual([{ path: "backgrounds/hill_dusk.webp", trash: null }]);
     expect(listTrash(ws)).toEqual([]);
-    expect(readFileSync(mine("bgimage/hill_dusk.webp"))).toEqual(png(640, 360, "darker"));
-    expect(() => restoreOverwritten(ctx(w), "bgimage/hill_dusk.webp")).toThrow(/残さず/);
+    expect(readFileSync(mine("backgrounds/hill_dusk.webp"))).toEqual(png(640, 360, "darker"));
+    expect(() => restoreOverwritten(ctx(w), "backgrounds/hill_dusk.webp")).toThrow(/残さず/);
     removeWorkcopy(dir, w, "");
   });
 
   it("ごみ箱から元の素材が消えていたら、新しい素材には触らずに断る", async () => {
     const w = await workcopy();
-    put(w, "bgimage/hill_dusk.webp", png(640, 360, "darker"));
-    const r = adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "bgimage/hill_dusk.webp", conflict: "overwrite" }] });
+    put(w, "backgrounds/hill_dusk.webp", png(640, 360, "darker"));
+    const r = adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "backgrounds/hill_dusk.webp", conflict: "overwrite" }] });
     rmSync(join(dir, ".liminalia", "trash", r.overwritten[0]!.trash!), { recursive: true, force: true });
-    expect(() => restoreOverwritten(ctx(w), "bgimage/hill_dusk.webp")).toThrow(/ごみ箱に元の素材がありません/);
-    expect(readFileSync(mine("bgimage/hill_dusk.webp"))).toEqual(png(640, 360, "darker"));
+    expect(() => restoreOverwritten(ctx(w), "backgrounds/hill_dusk.webp")).toThrow(/ごみ箱に元の素材がありません/);
+    expect(readFileSync(mine("backgrounds/hill_dusk.webp"))).toEqual(png(640, 360, "darker"));
     removeWorkcopy(dir, w, "");
   });
 
   it("書けなかった上書きは、ごみ箱へ入れた元の素材を元の場所へ戻す", async () => {
     const w = await workcopy();
-    const original = readFileSync(mine("bgimage/hill_dusk.webp"));
+    const original = readFileSync(mine("backgrounds/hill_dusk.webp"));
     // 作業コピーの素材が、反映の途中で大きすぎる（読めない）ものに替わった
-    put(w, "bgimage/hill_dusk.webp", png(640, 360, "darker"));
+    put(w, "backgrounds/hill_dusk.webp", png(640, 360, "darker"));
     const failing = ctx(w, { data: Object.assign(Object.create(data) as DataStore, { upload: () => { throw new Error("ディスクがいっぱいです"); } }) });
-    const r = adoptAssetChanges(failing, { id: "t", items: [{ path: "bgimage/hill_dusk.webp", conflict: "overwrite" }] });
-    expect(r.skipped).toEqual([{ path: "bgimage/hill_dusk.webp", reason: "write" }]);
-    expect(readFileSync(mine("bgimage/hill_dusk.webp"))).toEqual(original);
+    const r = adoptAssetChanges(failing, { id: "t", items: [{ path: "backgrounds/hill_dusk.webp", conflict: "overwrite" }] });
+    expect(r.skipped).toEqual([{ path: "backgrounds/hill_dusk.webp", reason: "write" }]);
+    expect(readFileSync(mine("backgrounds/hill_dusk.webp"))).toEqual(original);
     expect(listTrash(ws)).toEqual([]);
     expect(readAdopted(w.path)).toEqual({});
     removeWorkcopy(dir, w, "");
@@ -362,60 +362,60 @@ describe("素材の反映", () => {
 
   it("反映しないもの: 変わった素材の中に無いパス、動くコード、外を指す置き場、別の種類の置き場、隠しフォルダ、種類のフォルダと合わない中身、記号リンク", async () => {
     const w = await workcopy();
-    put(w, "bgimage/ok.png", png(2, 2, "ok"));
-    put(w, "bgimage/hook.js", "process.exit(1)");
-    put(w, "bgimage/wrong.wav", Buffer.from("RIFF"));
+    put(w, "backgrounds/ok.png", png(2, 2, "ok"));
+    put(w, "backgrounds/hook.js", "process.exit(1)");
+    put(w, "backgrounds/wrong.wav", Buffer.from("RIFF"));
     writeFileSync(join(base, "secret.png"), png(9, 9, "secret"));
-    symlinkSync(join(base, "secret.png"), join(w.path, "assets", "bgimage", "link.png"));
+    symlinkSync(join(base, "secret.png"), join(w.path, "assets", "backgrounds", "link.png"));
     const r = adoptAssetChanges(ctx(w), {
       id: "t",
       items: [
         { path: "../cast.json" },
-        { path: "bgimage/hill_night.webp" },
-        { path: "bgimage/hook.js" },
-        { path: "bgimage/link.png" },
-        { path: "bgimage/wrong.wav" },
-        { path: "bgimage/ok.png", dest: "../../.liminalia/trash" },
-        { path: "bgimage/ok.png", dest: "fgimage" },
-        { path: "bgimage/ok.png", dest: "bgimage/.liminalia" },
-        { path: "bgimage/ok.png", dest: "bgimage/a\\b" },
+        { path: "backgrounds/hill_night.webp" },
+        { path: "backgrounds/hook.js" },
+        { path: "backgrounds/link.png" },
+        { path: "backgrounds/wrong.wav" },
+        { path: "backgrounds/ok.png", dest: "../../.liminalia/trash" },
+        { path: "backgrounds/ok.png", dest: "characters" },
+        { path: "backgrounds/ok.png", dest: "backgrounds/.liminalia" },
+        { path: "backgrounds/ok.png", dest: "backgrounds/a\\b" },
       ],
     });
     expect(r.written).toEqual([]);
     expect(r.skipped).toEqual([
       { path: "../cast.json", reason: "unchanged" },
-      { path: "bgimage/hill_night.webp", reason: "unchanged" },
-      { path: "bgimage/hook.js", reason: "unchanged" },
-      { path: "bgimage/link.png", reason: "unchanged" },
-      { path: "bgimage/wrong.wav", reason: "folder" },
-      { path: "bgimage/ok.png", reason: "dest" },
-      { path: "bgimage/ok.png", reason: "dest" },
-      { path: "bgimage/ok.png", reason: "dest" },
-      { path: "bgimage/ok.png", reason: "dest" },
+      { path: "backgrounds/hill_night.webp", reason: "unchanged" },
+      { path: "backgrounds/hook.js", reason: "unchanged" },
+      { path: "backgrounds/link.png", reason: "unchanged" },
+      { path: "backgrounds/wrong.wav", reason: "folder" },
+      { path: "backgrounds/ok.png", reason: "dest" },
+      { path: "backgrounds/ok.png", reason: "dest" },
+      { path: "backgrounds/ok.png", reason: "dest" },
+      { path: "backgrounds/ok.png", reason: "dest" },
     ]);
     expect(existsSync(join(dir, ".liminalia", "trash"))).toBe(false);
     expect(existsSync(join(base, "cast.json"))).toBe(false);
-    expect(existsSync(mine("bgimage/ok.png"))).toBe(false);
-    expect(existsSync(mine("bgimage/hook.js"))).toBe(false);
+    expect(existsSync(mine("backgrounds/ok.png"))).toBe(false);
+    expect(existsSync(mine("backgrounds/hook.js"))).toBe(false);
     removeWorkcopy(dir, w, "");
   });
 
   it("途中の仕事（動いている、承認待ち）には反映しない", async () => {
     const w = await workcopy();
-    put(w, "bgimage/ok.png", png(2, 2, "ok"));
-    expect(() => adoptAssetChanges(ctx(w, { busy: true }), { id: "t", items: [{ path: "bgimage/ok.png" }] })).toThrow(/途中/);
-    expect(existsSync(mine("bgimage/ok.png"))).toBe(false);
+    put(w, "backgrounds/ok.png", png(2, 2, "ok"));
+    expect(() => adoptAssetChanges(ctx(w, { busy: true }), { id: "t", items: [{ path: "backgrounds/ok.png" }] })).toThrow(/途中/);
+    expect(existsSync(mine("backgrounds/ok.png"))).toBe(false);
     removeWorkcopy(dir, w, "");
   });
 
   it("書き換えは、台本の素材の参照だけを替える（台本でないファイルは替えない）", async () => {
     const w = await workcopy();
-    mkdirSync(join(dir, "assets", "bgimage", "night"), { recursive: true });
-    put(w, "bgimage/cape_dawn.png", png(1280, 720, "dawn"));
+    mkdirSync(join(dir, "assets", "backgrounds", "night"), { recursive: true });
+    put(w, "backgrounds/cape_dawn.png", png(1280, 720, "dawn"));
     const seen: string[] = [];
     // 台本のほかに、cast.json と liminalia.json も案で変えた
     writeFileSync(join(w.path, "cast.json"), `${readFileSync(join(w.path, "cast.json"), "utf8")}\n`);
-    adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "bgimage/cape_dawn.png", dest: "bgimage/night" }], scenario: true }, (rewrite) => {
+    adoptAssetChanges(ctx(w), { id: "t", items: [{ path: "backgrounds/cape_dawn.png", dest: "backgrounds/night" }], scenario: true }, (rewrite) => {
       for (const f of changedFiles(w)) seen.push(`${f.path}:${rewrite!(f.path, "cape_dawn.png", null)}`);
       return { written: [], conflicts: [], merged: [] };
     });
@@ -427,44 +427,44 @@ describe("素材の反映", () => {
 describe("案の素材の見本", () => {
   it("作業コピーの画像と音のファイルを返す（種類は拡張子から）", async () => {
     const w = await workcopy();
-    put(w, "bgimage/cape_dawn.png", png(1280, 720, "dawn"));
-    put(w, "sound/wind_soft.wav", Buffer.from("RIFF----WAVEfmt "));
-    expect(assetChangeFile(ctx(w), "bgimage/cape_dawn.png")).toMatchObject({ file: join(w.path, "assets", "bgimage", "cape_dawn.png"), type: "image/png" });
-    expect(assetChangeFile(ctx(w), "sound/wind_soft.wav").type).toMatch(/^audio\//);
-    const image = await openDraftPlayImage(ctx(w), "bgimage/cape_dawn.png");
+    put(w, "backgrounds/cape_dawn.png", png(1280, 720, "dawn"));
+    put(w, "se/wind_soft.wav", Buffer.from("RIFF----WAVEfmt "));
+    expect(assetChangeFile(ctx(w), "backgrounds/cape_dawn.png")).toMatchObject({ file: join(w.path, "assets", "backgrounds", "cape_dawn.png"), type: "image/png" });
+    expect(assetChangeFile(ctx(w), "se/wind_soft.wav").type).toMatch(/^audio\//);
+    const image = await openDraftPlayImage(ctx(w), "backgrounds/cape_dawn.png");
     if (!("handle" in image)) throw new Error("案の画像がありません");
     try {
       expect(await image.handle.readFile()).toEqual(png(1280, 720, "dawn"));
     } finally {
       await image.handle.close();
     }
-    await expect(openDraftPlayImage(ctx(w), "sound/wind_soft.wav")).rejects.toThrow();
-    expect(await openDraftPlayImage(ctx({ ...w, assetsLinked: true }), "bgimage/海 岸.png"))
-      .toEqual({ location: `/assets/bgimage/${encodeURIComponent("海 岸.png")}` });
+    await expect(openDraftPlayImage(ctx(w), "se/wind_soft.wav")).rejects.toThrow();
+    expect(await openDraftPlayImage(ctx({ ...w, assetsLinked: true }), "backgrounds/海 岸.png"))
+      .toEqual({ location: `/assets/backgrounds/${encodeURIComponent("海 岸.png")}` });
     removeWorkcopy(dir, w, "");
   });
 
   it("外を指すパス、隠しフォルダ、記号リンク、画像と音のほかの種類、無いファイルは断る", async () => {
     const w = await workcopy();
     writeFileSync(join(base, "secret.png"), png(9, 9, "secret"));
-    symlinkSync(join(base, "secret.png"), join(w.path, "assets", "bgimage", "link.png"));
+    symlinkSync(join(base, "secret.png"), join(w.path, "assets", "backgrounds", "link.png"));
     symlinkSync(base, join(w.path, "assets", "linked-dir"));
-    put(w, "bgimage/hook.js", "process.exit(1)");
+    put(w, "backgrounds/hook.js", "process.exit(1)");
     put(w, ".hidden/x.png", png(1, 1));
-    for (const bad of ["../cast.json", "../../game/cast.json", "bgimage/../../cast.json", "/etc/passwd", "bgimage/link.png", "linked-dir/secret.png", "bgimage/hook.js", ".hidden/x.png", "bgimage/none.png", "", "bgimage", "bgimage\\x.png"]) {
+    for (const bad of ["../cast.json", "../../game/cast.json", "backgrounds/../../cast.json", "/etc/passwd", "backgrounds/link.png", "linked-dir/secret.png", "backgrounds/hook.js", ".hidden/x.png", "backgrounds/none.png", "", "backgrounds", "backgrounds\\x.png"]) {
       expect(() => assetChangeFile(ctx(w), bad), bad).toThrow();
       await expect(openDraftPlayImage(ctx(w), bad), bad).rejects.toThrow();
     }
-    expect(lstatSync(join(w.path, "assets", "bgimage", "link.png")).isSymbolicLink()).toBe(true);
+    expect(lstatSync(join(w.path, "assets", "backgrounds", "link.png")).isSymbolicLink()).toBe(true);
     removeWorkcopy(dir, w, "");
   });
 });
 
 describe("反映の頼みの形", () => {
   it("決まった形だけを受ける（id、items の数と長さ、conflict の値）", () => {
-    expect(parseAssetAdopt({ id: "t1", items: [{ path: "bgimage/a.png", dest: "bgimage/night", conflict: "overwrite" }, { path: "sound/b.wav" }], scenario: true, keepOriginals: false })).toEqual({
+    expect(parseAssetAdopt({ id: "t1", items: [{ path: "backgrounds/a.png", dest: "backgrounds/night", conflict: "overwrite" }, { path: "se/b.wav" }], scenario: true, keepOriginals: false })).toEqual({
       id: "t1",
-      items: [{ path: "bgimage/a.png", dest: "bgimage/night", conflict: "overwrite" }, { path: "sound/b.wav" }],
+      items: [{ path: "backgrounds/a.png", dest: "backgrounds/night", conflict: "overwrite" }, { path: "se/b.wav" }],
       scenario: true,
       keepOriginals: false,
     });

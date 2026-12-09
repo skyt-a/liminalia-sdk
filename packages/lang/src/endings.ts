@@ -28,6 +28,14 @@ export const OTHER_ENDING = "other";
 /** 組み込みの種類の既定の文言（日本語も英語も同じ。既定のシステム画面の ending.kinds と同じもの）。other は持たない。 */
 export const ENDING_KIND_LABELS: Readonly<Record<string, string>> = { bad: "BAD END", normal: "NORMAL END", good: "GOOD END", true: "TRUE END" };
 
+/**
+ * 避けるエンディングの既定（lim playtest の --avoid-ending を値なしで書いたときと、AI でテストプレイの選択肢からやり直すエンディング）。種類 bad と、
+ * 名前（title=。前の書き方なら ending= の文言）に DEAD END、GAME OVER を含むもの。DEAD END や GAME OVER は種類の文言ではないので、lim migrate で
+ * 移すと種類 other とその名前になり、種類 bad だけでは避けない。作品が足した種類（liminalia.json の endingKinds）は、その文言が DEAD END や
+ * GAME OVER なら種類で当たる（endingMatches）。
+ */
+export const DEFAULT_AVOID_ENDINGS: readonly string[] = ["bad", "DEAD END", "GAME OVER", "デッドエンド", "ゲームオーバー"];
+
 /** 種類の名前の形（英小文字で始まり、英小文字、数字、-、_）。 */
 export const ENDING_KIND_NAME = /^[a-z][a-z0-9_-]*$/;
 

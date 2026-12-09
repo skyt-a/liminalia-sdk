@@ -156,7 +156,7 @@ export async function queryProject(dir: string, kind: QueryKind, name?: string):
       if (!value || typeof value !== "object") return [];
       return Object.entries(value).flatMap(([key, v]) => configAssetSites(v, where, [...path, key], Array.isArray(value) ? `${location}[${key}]` : location ? `${location}.${key}` : key));
     };
-    for (const r of castAssetReferences(ctx.cast.cast)) get(`${r.folder ?? "fgimage"}/${r.path}`).uses.push(...matchingJsonSites(rel(project.paths.cast), ctx.cast.cast[r.who], r.path, "cast", ["cast", r.who]));
+    for (const r of castAssetReferences(ctx.cast.cast)) get(`${r.folder ?? "characters"}/${r.path}`).uses.push(...matchingJsonSites(rel(project.paths.cast), ctx.cast.cast[r.who], r.path, "cast", ["cast", r.who]));
     for (const r of [...extraAssetReferences(project.config.extra), ...itemAssetReferences(project.config.items), ...uiAssetReferences(project.config.ui)]) {
       const section = r.where.split(".")[0]!;
       const uses = section === "extra" ? matchingJsonSites(configFile, project.config.extra, r.path, "config", [section]) : configAssetSites(project.config, r.where);

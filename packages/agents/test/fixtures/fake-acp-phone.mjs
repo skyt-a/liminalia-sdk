@@ -6,7 +6,7 @@
 //   「ファイル: 名前」 足す先のシナリオ（scenario/名前.lim）。同じ元から作った案が、同じ所に足してぶつかるのを避けるために使う
 //   「設定も」 liminalia.json の題名も書き換える（シナリオのほかのファイルの変更）
 //   「パス: 場所」 触るファイル（locations）。何度でも書ける。相対は作業コピーからの相対、「/」から始まれば、その絶対パス。
-//     省くと、edit は scenario/start.lim、read と search は assets/bgimage/morning.png、そのほかは無し
+//     省くと、edit は scenario/start.lim、read と search は assets/backgrounds/morning.png、そのほかは無し
 //   「場所なし」 触るファイルを伝えない（locations を付けない）
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,10 +27,10 @@ rl.on("line", async (line) => {
   if (m.method === "session/prompt") {
     const text = m.params.prompt[0].text;
     const kind = /種類: (\w+)/.exec(text)?.[1] ?? "edit";
-    const title = kind === "execute" ? "node -v" : kind === "read" ? "assets/bgimage/morning.png を読む" : "scenario/start.lim に書く";
+    const title = kind === "execute" ? "node -v" : kind === "read" ? "assets/backgrounds/morning.png を読む" : "scenario/start.lim に書く";
     // 触るファイル（locations）。指定が無ければ、種類に合う既定の場所
     const given = [...text.matchAll(/パス: (\S+)/g)].map((m) => m[1]);
-    const fallback = kind === "edit" || kind === "delete" || kind === "move" ? ["scenario/start.lim"] : kind === "read" || kind === "search" ? ["assets/bgimage/morning.png"] : [];
+    const fallback = kind === "edit" || kind === "delete" || kind === "move" ? ["scenario/start.lim"] : kind === "read" || kind === "search" ? ["assets/backgrounds/morning.png"] : [];
     const places = /場所なし/.test(text) ? [] : (given.length > 0 ? given : fallback).map((p) => (p.startsWith("/") ? p : join(cwd, p)));
     const locations = places.length > 0 ? { locations: places.map((path) => ({ path })) } : {};
     const options = [

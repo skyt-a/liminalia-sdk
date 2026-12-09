@@ -59,7 +59,7 @@ class Player extends HeadlessHost {
 describe("@investigate", () => {
   it("押した場所の場面を呼び、次のラベルで戻り、必須の場所を調べ終えたら done へ", async () => {
     const host = new Player([{ action: "spot", view: "front", spot: "window" }, { action: "spot", view: "front", spot: "shelf" }]);
-    const runtime = new Runtime(host, { commands: implementations, cg: (folder, image) => folder === "bgimage" && image === "room_h.png" });
+    const runtime = new Runtime(host, { commands: implementations, cg: (folder, image) => folder === "backgrounds" && image === "room_h.png" });
     await runtime.start("a");
     // 窓 → 本棚 → （本棚で目が出る）画面なしの既定で目 → 必須を調べ終えて done
     expect(pages(host)).toEqual(["窓だ", "本棚だ", "目がある", "調べ終えた"]);

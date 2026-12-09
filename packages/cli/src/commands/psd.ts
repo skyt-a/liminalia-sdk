@@ -6,7 +6,7 @@ import { importPsd } from "@liminalia/project/psd";
 
 /**
  * lim psd [プロジェクト] <ファイル.psd|.psb> <キャラクター> [--appearance default] [--folder フォルダ]
- * PSD / PSB のレイヤーを、パーツ合成の立ち絵（キャストの layers）として取り込む。絵は fgimage の folder（既定はキャラクター名、
+ * PSD / PSB のレイヤーを、パーツ合成の立ち絵（キャストの layers）として取り込む。絵は characters の folder（既定はキャラクター名、
  * 立ち絵セットが default 以外なら キャラクター名/立ち絵セット）に PNG で書き、cast.json の立ち絵セットの層を置き換える。
  * 差分（parts）は残る層と絵のものだけを残す。差分が無ければ、表示していたレイヤーで出す normal を作る。
  */
@@ -15,7 +15,7 @@ export async function runPsd(dir: string, file: string, who: string, o: { appear
   const appearance = o.appearance ?? "default";
   const folder = o.folder ?? (appearance === "default" ? who : `${who}/${appearance}`);
   const r = await importPsd(readFileSync(file), folder);
-  const root = join(project.paths.assets, "fgimage");
+  const root = join(project.paths.assets, "characters");
   for (const img of r.images) {
     const path = join(root, ...img.path.split("/"));
     mkdirSync(dirname(path), { recursive: true });

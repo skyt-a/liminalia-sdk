@@ -11,12 +11,12 @@ import { browsers, e2e, startProject, type TestProject } from "./harness.ts";
 
 const SCENARIO = `@window show
 はじまり。
-@codex
+@archive
 おわり。
 @stop
 `;
 
-const CODEX = {
+const ARCHIVE = {
   categories: [
     { id: "people", label: "相関図", type: "relations" },
     { id: "town", label: "地図", type: "map" },
@@ -42,7 +42,7 @@ describe.skipIf(!e2e)("図鑑の相関図と地図の重なり（ブラウザ）
       config: { entry: "a" },
       before: (dir) => {
         mkdirSync(join(dir, "data"), { recursive: true });
-        writeFileSync(join(dir, "data", "codex.json"), JSON.stringify(CODEX));
+        writeFileSync(join(dir, "data", "archive.json"), JSON.stringify(ARCHIVE));
       },
     });
     list = await browsers();
@@ -58,26 +58,26 @@ describe.skipIf(!e2e)("図鑑の相関図と地図の重なり（ブラウザ）
       await p.goto(`${project.url}?autostart=1&start=a`);
       await p.waitForFunction(`window.__liminalia?.host.waiting === true && document.querySelector(".message .text")?.textContent.includes("はじまり")`, null, { timeout: 60_000 });
       await p.evaluate("window.__liminalia.host.advance()");
-      await p.waitForSelector(".lm-codex-node", { timeout: 60_000 });
+      await p.waitForSelector(".lm-archive-node", { timeout: 60_000 });
       await p.evaluate("document.fonts.ready.then(() => undefined)");
       // 二本の線は別の道を通る（同じ所に重ねない）
-      expect(await p.locator(".lm-codex-line").count(), name).toBe(2);
-      const paths = (await p.evaluate(`[...document.querySelectorAll(".lm-codex-line")].map((l) => { const r = l.getBoundingClientRect(); return [l.dataset.link, Math.round(r.top + r.height / 2)]; })`)) as [string, number][];
+      expect(await p.locator(".lm-archive-line").count(), name).toBe(2);
+      const paths = (await p.evaluate(`[...document.querySelectorAll(".lm-archive-line")].map((l) => { const r = l.getBoundingClientRect(); return [l.dataset.link, Math.round(r.top + r.height / 2)]; })`)) as [string, number][];
       expect(new Set(paths.map((x) => x[1])).size, `${name} ${JSON.stringify(paths)}`).toBe(2);
       // 関係の文字は二つとも読める（重ならない）
-      const labels = await rects(p, ".lm-codex-line-label");
+      const labels = await rects(p, ".lm-archive-line-label");
       expect(labels.length, name).toBe(2);
       expect(overlap(labels[0]!, labels[1]!), name).toBe(0);
       // 「新」の印は名前の字に掛からない（相関図と地図）
       for (const id of ["haru", "yuika"]) {
-        const [title] = await rects(p, `.lm-codex-node[data-entry="${id}"] .lm-codex-node-title`);
-        const [fresh] = await rects(p, `.lm-codex-node[data-entry="${id}"] .lm-codex-fresh`);
+        const [title] = await rects(p, `.lm-archive-node[data-entry="${id}"] .lm-archive-node-title`);
+        const [fresh] = await rects(p, `.lm-archive-node[data-entry="${id}"] .lm-archive-fresh`);
         expect(fresh, `${name} ${id}`).toBeDefined();
         expect(overlap(title!, fresh!), `${name} ${id}`).toBe(0);
       }
       await p.locator('.lm-tab[data-category="town"]').click();
-      const [title] = await rects(p, '.lm-codex-marker[data-entry="station"] .lm-codex-node-title');
-      const [fresh] = await rects(p, '.lm-codex-marker[data-entry="station"] .lm-codex-fresh');
+      const [title] = await rects(p, '.lm-archive-marker[data-entry="station"] .lm-archive-node-title');
+      const [fresh] = await rects(p, '.lm-archive-marker[data-entry="station"] .lm-archive-fresh');
       expect(overlap(title!, fresh!), name).toBe(0);
       await p.close();
     }

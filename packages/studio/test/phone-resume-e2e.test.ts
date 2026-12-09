@@ -4,17 +4,14 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { browsers, e2e, startProject } from "../../web/test/e2e/harness.ts";
 
-it.skipIf(!e2e)("スマホは切断中の変更を受け直し、タブが破棄されても編集中のブロックへ戻る", async () => {
+it.skipIf(!e2e)("スマホは切断中の変更を受け直し、タブが破棄されても編集中の行へ戻る", async () => {
   const project = await startProject({ scenario: { start: "最初の本文。\n@stop", chapter: "編集中の本文。\n別の行。\n最後の行。\n@stop" } });
   const opened = await browsers();
   try {
     for (const { browser, name } of opened) {
       const context = await browser.newContext({ extraHTTPHeaders: { "x-liminalia-lan-proxy": "1" }, isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } });
       const page = await context.newPage();
-      await page.addInitScript(() => {
-        localStorage.setItem("liminalia.studio.blocks", "1");
-        localStorage.setItem("liminalia.studio.tourDone", "1");
-      });
+      await page.addInitScript(() => localStorage.setItem("liminalia.studio.tourDone", "1"));
       let scripts = 0;
       let connections = 0;
       page.on("request", req => {
@@ -26,12 +23,20 @@ it.skipIf(!e2e)("スマホは切断中の変更を受け直し、タブが破棄
       await expect.poll(() => connections).toBe(1);
       expect(scripts).toBeLessThan(12);
       await page.evaluate(() => (window as any).__liminaliaStudioApp.open("chapter", 1));
-      await page.locator('.blk-text[data-edit-line="1"]').tap();
-      const field = page.locator(".blk-touch-edit");
-      await field.fill("復帰後にも残す本文。");
-      await field.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(2, 5));
+      const text = () => page.evaluate(() => (window as any).__liminaliaStudioApp.debug.editor.text() as string);
+      const selection = () => page.evaluate(() => { const s = (window as any).__liminaliaStudioApp.debug.editor.state.selection.main; return [s.anchor, s.head]; });
+      // 台本の一行目を押して、打つ（打った字は文書に入り、保存される。指で範囲を選んでいる間は保存を待つので、カーソルにしておく）
+      await page.locator(".cm-line", { hasText: "編集中の本文。" }).tap();
+      await page.waitForSelector(".studio.kb-open");
+      await page.evaluate(() => {
+        const ed = (window as any).__liminaliaStudioApp.debug.editor;
+        const line = ed.state.doc.line(1);
+        ed.view.dispatch({ changes: { from: line.from, to: line.to, insert: "復帰後にも残す本文。" }, selection: { anchor: line.from + 5 }, userEvent: "input.type" });
+      });
+      const chapter = join(project.dir, "scenario/chapter.lim");
+      await expect.poll(() => readFileSync(chapter, "utf8"), { timeout: 10000 }).toContain("復帰後にも残す本文。");
+      const file = readFileSync(chapter, "utf8");
       const origin = await page.evaluate(() => performance.timeOrigin);
-      const file = readFileSync(join(project.dir, "scenario/chapter.lim"), "utf8");
       const oldHash = await page.evaluate(() => (window as any).__liminaliaStudioApp.project.files.find((f: {file: string}) => f.file === "start").hash);
       const visibility = (hidden: boolean) => page.evaluate(hidden => {
         Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
@@ -45,25 +50,27 @@ it.skipIf(!e2e)("スマホは切断中の変更を受け直し、タブが破棄
       await visibility(false);
       await expect.poll(() => connections).toBeGreaterThan(1);
       await page.waitForFunction(hash => (window as any).__liminaliaStudioApp.project.files.find((f: {file: string}) => f.file === "start").hash !== hash, oldHash);
+      // 読み直さずに、同じ文書とカーソルのまま
       expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin);
-      expect(await field.inputValue()).toBe("復帰後にも残す本文。");
-      // OS がページを破棄し、新しい Document から起動する場合。
+      expect(await text()).toContain("復帰後にも残す本文。");
+      expect(await selection()).toEqual([5, 5]);
+      // OS がページを破棄し、新しい Document から起動する場合も、同じファイルの同じカーソルへ戻る
       await visibility(true);
       await page.reload({ waitUntil: "commit" });
-      await field.waitFor();
-      expect(await page.evaluate(() => (window as any).__liminaliaStudioApp.debug.file)).toBe("chapter");
-      expect(await field.inputValue()).toBe("復帰後にも残す本文。");
-      expect(await field.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([2, 5]);
-      expect(readFileSync(join(project.dir, "scenario/chapter.lim"), "utf8")).toBe(file);
-      // 同じファイルの別の行がスリープ中に直された場合、書きかけと Mac 側の変更を両方残す。
+      await page.waitForFunction(() => (window as any).__liminaliaStudioApp?.debug.file === "chapter");
+      await expect.poll(text).toContain("復帰後にも残す本文。");
+      await expect.poll(selection).toEqual([5, 5]);
+      expect(readFileSync(chapter, "utf8")).toBe(file);
+      // 同じファイルの別の行がスリープ中に直された場合、スマホの変更と Mac 側の変更を両方残す
       await visibility(true);
-      const chapter = join(project.dir, "scenario/chapter.lim");
       writeFileSync(chapter, file.replace("最後の行。", "Mac 側で直した。"));
       await visibility(false);
-      await expect.poll(() => readFileSync(chapter, "utf8"), { timeout: 12000 }).toContain("復帰後にも残す本文。");
-      expect(readFileSync(chapter, "utf8")).toContain("Mac 側で直した。");
+      await expect.poll(text, { timeout: 12000 }).toContain("Mac 側で直した。");
+      const disk = readFileSync(chapter, "utf8");
+      expect(disk).toContain("復帰後にも残す本文。");
+      expect(disk).toContain("Mac 側で直した。");
       await context.close();
-      writeFileSync(chapter, file);
+      writeFileSync(chapter, "編集中の本文。\n別の行。\n最後の行。\n@stop");
     }
   } finally {
     for (const {browser} of opened) await browser.close();

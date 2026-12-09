@@ -94,11 +94,11 @@ export async function importProject(dir: string, o: { assets?: boolean } = {}): 
 
 /** TyranoScript の data の中の素材のフォルダ → 作品の素材のフォルダ（同じ名前。voice は TyranoScript の標準には無いが、あれば写す）。 */
 export const TYRANO_ASSET_FOLDERS: Readonly<Record<string, string>> = {
-  "data/bgimage": "bgimage",
-  "data/fgimage": "fgimage",
-  "data/image": "image",
+  "data/bgimage": "backgrounds",
+  "data/fgimage": "characters",
+  "data/image": "images",
   "data/bgm": "bgm",
-  "data/sound": "sound",
+  "data/sound": "se",
   "data/voice": "voice",
   "data/video": "video",
   "data/others": "others",

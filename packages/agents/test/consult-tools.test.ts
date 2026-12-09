@@ -1,0 +1,103 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { startConsult } from "../src/consult.ts";
+import type { AgentDefinition } from "../src/types.ts";
+
+/** 相談（読み取りだけ）に渡した MCP の道具のうち、許したものだけを通すこと（Claude Code の偽物で）。 */
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+function fakeClaude(script: string): AgentDefinition {
+  const dir = mkdtempSync(join(tmpdir(), "liminalia-consult-tools-"));
+  dirs.push(dir);
+  const file = join(dir, "fake.mjs");
+  writeFileSync(file, script);
+  return { id: "local:claude-tools", name: "Claude", protocol: "claude", command: process.execPath, args: [file], source: "local" };
+}
+
+/** 頼まれたら、二つの道具の許可を求め、返ってきた答えと起動の引数を答えの文にする偽物。 */
+const ASKS_TOOLS = `
+  import { createInterface } from "node:readline";
+  const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+  const answers = [];
+  let asked = 0;
+  createInterface({ input: process.stdin }).on("line", (line) => {
+    const m = JSON.parse(line);
+    if (m.type === "control_request" && m.request.subtype === "initialize") return send({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: {} } });
+    if (m.type === "user") {
+      send({ type: "control_request", request_id: "t1", request: { subtype: "can_use_tool", tool_name: "mcp__reader_memo__memo_add", input: { text: "手がかり" } } });
+      send({ type: "control_request", request_id: "t2", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "cat /etc/passwd" } } });
+      return;
+    }
+    if (m.type === "control_response") {
+      answers.push([m.response.request_id, m.response.response.behavior, m.response.response.updatedInput ?? null]);
+      if (++asked < 2) return;
+      const i = process.argv.indexOf("--allowedTools");
+      send({ type: "assistant", message: { id: "m1", content: [{ type: "text", text: JSON.stringify({ answers, allowed: process.argv[i + 1], tools: process.argv[process.argv.indexOf("--tools") + 1], mcp: process.argv.includes("--mcp-config") }) }] } });
+      send({ type: "result", subtype: "success", result: "done" });
+    }
+  });
+`;
+
+describe("相談に渡す MCP の道具", () => {
+  it("許した道具だけを中身のまま通し、ほかの道具（組み込みの道具も）は断る", async () => {
+    const session = await startConsult(fakeClaude(ASKS_TOOLS), { instructions: "x", env: process.env, mcp: { name: "reader_memo", command: process.execPath, args: ["memo-mcp.mjs", "memo.json"], env: {}, tools: ["memo_add"] } });
+    try {
+      expect(session.tools).toBe(true);
+      const r = await session.ask("読んで");
+      expect(r.reason).toBe("done");
+      const out = JSON.parse(r.text) as { answers: [string, string, unknown][]; allowed: string; tools: string; mcp: boolean };
+      expect(out.answers).toEqual([
+        ["t1", "allow", { text: "手がかり" }],
+        ["t2", "deny", null],
+      ]);
+      expect(out.allowed).toBe("mcp__reader_memo__memo_add");
+      // 組み込みの道具は渡さないまま
+      expect(out.tools).toBe("");
+      expect(out.mcp).toBe(true);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("MCP を渡さない相談は、今までどおりどの道具も断り、道具を渡せたとは言わない", async () => {
+    const session = await startConsult(fakeClaude(ASKS_TOOLS), { instructions: "x", env: process.env });
+    try {
+      expect(session.tools).toBe(false);
+      const out = JSON.parse((await session.ask("読んで")).text) as { answers: [string, string, unknown][]; mcp: boolean };
+      expect(out.answers.map((a) => a[1])).toEqual(["deny", "deny"]);
+      expect(out.mcp).toBe(false);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("結果に誤りの印（is_error）が付いていたら、答えの文があっても失敗として返す", async () => {
+    const session = await startConsult(
+      fakeClaude(`
+        import { createInterface } from "node:readline";
+        const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+        createInterface({ input: process.stdin }).on("line", (line) => {
+          const m = JSON.parse(line);
+          if (m.type === "control_request" && m.request.subtype === "initialize") return send({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: {} } });
+          if (m.type === "user") {
+            send({ type: "assistant", message: { id: "m1", content: [{ type: "text", text: "Failed to authenticate" }] } });
+            send({ type: "result", subtype: "success", is_error: true, result: "Failed to authenticate: OAuth session expired" });
+          }
+        });
+      `),
+      { instructions: "x", env: process.env },
+    );
+    try {
+      const r = await session.ask("読んで");
+      expect(r).toMatchObject({ reason: "failed", error: "Failed to authenticate: OAuth session expired" });
+    } finally {
+      await session.close();
+    }
+  });
+});

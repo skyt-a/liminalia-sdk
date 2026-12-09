@@ -160,13 +160,16 @@ export function jsonRpc(proc: LineProcess, o: { jsonrpcField?: boolean } = {}): 
       else w.resolve(m.result);
     }
   });
+  let exitError: RpcError | null = null;
   proc.onExit((code, stderr) => {
     const why = new RpcError(`エージェントが終わりました（${code ?? "?"}）${stderr ? `\n${stderr.split("\n").slice(-8).join("\n")}` : ""}`);
+    exitError = why;
     for (const w of waiting.values()) w.reject(why);
     waiting.clear();
   });
   return {
     request<T>(method: string, params?: unknown): Promise<T> {
+      if (exitError) return Promise.reject(exitError);
       const id = next++;
       return new Promise<T>((resolve, reject) => {
         waiting.set(id, { resolve: resolve as (v: unknown) => void, reject, method });

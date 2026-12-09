@@ -93,7 +93,7 @@ const TEMPLATE_SCREEN = { width: 1280, height: 720 };
 const TEMPLATE_PORTRAIT_FOCUS = { "*": "62% 50%" };
 /** 白紙の台本の名前と、ひな形の素材のフォルダ（白紙でも空で作っておく）。 */
 const ENTRY = "start";
-const ASSET_FOLDERS = ["bgimage", "fgimage", "image", "bgm", "sound", "voice", "video"];
+const ASSET_FOLDERS = ["backgrounds", "characters", "images", "bgm", "se", "voice", "video"];
 
 export function templateDir(name: string): string {
   for (const root of TEMPLATE_ROOTS) {

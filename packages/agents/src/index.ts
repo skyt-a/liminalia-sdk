@@ -17,6 +17,6 @@ export { codexOptions, codexOptionsFrom, codexProbe, startCodex } from "./adapte
 export { CLAUDE_OPTIONS, startClaude } from "./adapters/claude.ts";
 export { startCli } from "./adapters/cli.ts";
 export { agentOptions, agentProbe } from "./options.ts";
-export { acpLoginFrom, codexLoginFrom, type AgentProbe } from "./login.ts";
+export { acpLoginFrom, codexLoginFrom, isAuthMessage, type AgentProbe } from "./login.ts";
 export { APPROVAL_OPTION, approvalLevel } from "./approval.ts";
-export { startConsult, type ConsultSession } from "./consult.ts";
+export { startConsult, type ConsultMcp, type ConsultSession } from "./consult.ts";

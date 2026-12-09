@@ -14,10 +14,10 @@ import type { WebPlugin } from "./plugin.ts";
  * 差し替えを知らせる画面（glyph はクリック待ちの印。本文の見た目の glyph）。screens の口（plugin.ts の StandardScreens）を足したらここにも書く
  * （studio の test/replaced-screens.test.ts が、標準の画面の一覧 system/screen-catalog.ts の screens.* と突き合わせる）。
  */
-const REPLACEABLE: readonly Replaceable[] = ["title", "splash", "config", "saveload", "backlog", "menuBar", "menu", "confirm", "ending", "extra", "flowchart", "indicator", "codex", "toast", "choice", "name", "dialog", "help", "items", "glyph"];
+const REPLACEABLE: readonly Replaceable[] = ["title", "splash", "config", "saveload", "backlog", "menuBar", "menu", "confirm", "ending", "extra", "flowchart", "indicator", "archive", "toast", "choice", "name", "dialog", "help", "items", "glyph"];
 
 /** システム画面を丸ごと差し替えた（WebPlugin.system）ときに、そのプラグインが作る画面（ゲームの中の選択肢、名前欄、確かめの枠、通知は標準のまま）。 */
-const SYSTEM_SCREENS: ReadonlySet<Replaceable> = new Set(["title", "splash", "config", "saveload", "backlog", "menuBar", "menu", "confirm", "ending", "extra", "flowchart", "indicator", "codex", "help", "items"]);
+const SYSTEM_SCREENS: ReadonlySet<Replaceable> = new Set(["title", "splash", "config", "saveload", "backlog", "menuBar", "menu", "confirm", "ending", "extra", "flowchart", "indicator", "archive", "help", "items"]);
 
 /** プラグインの宣言から、差し替えた画面を集める（後のプラグインが勝つ）。 */
 export function replacedScreens(plugins: readonly WebPlugin[]): Partial<Record<Replaceable, string>> {

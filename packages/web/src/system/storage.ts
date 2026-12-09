@@ -103,11 +103,23 @@ export interface SaveBackup {
 export interface StorageOptions {
   /** 値を読めない形で書き、書き換えたものを読まない（liminalia.json の saves.protect）。 */
   protect?: boolean;
+  /**
+   * この端末固有の識別子（デスクトップ版は saves/.device-id から渡す）。
+   * 指定すると read と system を端末別シャード（read@<id>、system@<id>）にも書き、
+   * Steam Auto-Cloud などのファイル単位クラウド同期で他端末と競合上書きされても和集合で復元する。
+   */
+  deviceId?: string;
+}
+
+export interface ImportAllOptions {
+  /** true のとき、今の既読（read）と解放・実績（system）を減らさずに和集合で重ねる（体験版からの引き継ぎや端末間マージ用）。 */
+  mergeProgress?: boolean;
 }
 
 export class Storage {
   private readonly store: KeyValueStore | null;
   private readonly protect: boolean;
+  private readonly deviceId: string | null;
 
   constructor(
     private readonly projectId: string,
@@ -116,6 +128,10 @@ export class Storage {
   ) {
     this.store = store === undefined ? defaultStore() : store;
     this.protect = options.protect ?? false;
+    const rawDevice =
+      options.deviceId ??
+      (store === undefined && typeof window !== "undefined" ? window.liminaliaDesktop?.storage?.deviceId : undefined);
+    this.deviceId = normalizeDeviceId(rawDevice);
   }
 
   private key(name: string): string {
@@ -308,23 +324,8 @@ export class Storage {
 
   // ---- 丸ごと書き出す・読み込む（バックアップと、別のコンピューターへの移し替え） ----
 
-  /** この作品が保存しているものすべて。 */
-  exportAll(): SaveBackup {
-    const entries: Record<string, string> = {};
-    const prefix = this.key("");
-    const store = this.store;
-    if (store?.key && typeof store.length === "number") {
-      for (let i = 0; i < store.length; i++) {
-        const k = store.key(i);
-        const v = k?.startsWith(prefix) ? store.getItem(k) : null;
-        if (k && v !== null) entries[k.slice(prefix.length)] = v;
-      }
-    }
-    return { format: "liminalia-saves", version: 1, project: this.projectId, date: new Date().toISOString(), entries };
-  }
-
-  /** 同じ保存先（ブラウザ）にある別の作品（体験版など）の保存を、書き出したものの形で（無ければ null）。 */
-  foreign(projectId: string): SaveBackup | null {
+  /** この作品の保存先にある生の鍵（prefix を除いた名前 → 保存文字列）をすべて返す。 */
+  private rawProjectEntries(projectId = this.projectId): Record<string, string> {
     const entries: Record<string, string> = {};
     const prefix = `liminalia:${projectId}:`;
     const store = this.store;
@@ -335,65 +336,198 @@ export class Storage {
         if (k && v !== null) entries[k.slice(prefix.length)] = v;
       }
     }
+    return entries;
+  }
+
+  /** prefix（"read@" や "system@"）で始まる端末別シャードの名前一覧。 */
+  private shardNames(prefix: "read@" | "system@"): string[] {
+    return Object.keys(this.rawProjectEntries()).filter((name) => name.startsWith(prefix) && name.length > prefix.length);
+  }
+
+  /** この作品が保存しているものすべて（端末別シャードは read・system に統合して書き出しから省く）。 */
+  exportAll(): SaveBackup {
+    const raw = this.rawProjectEntries();
+    const entries: Record<string, string> = {};
+    let hasReadShard = false;
+    let hasSystemShard = false;
+    for (const [k, v] of Object.entries(raw)) {
+      if (k.startsWith("read@")) {
+        hasReadShard = true;
+        continue;
+      }
+      if (k.startsWith("system@")) {
+        hasSystemShard = true;
+        continue;
+      }
+      entries[k] = v;
+    }
+    if (hasReadShard) {
+      const mergedRead = this.collectMergedRead();
+      if (mergedRead.size > 0 || entries.read !== undefined) entries.read = this.encode(JSON.stringify(mergedRead));
+    }
+    if (hasSystemShard) {
+      const mergedSys = this.collectMergedSystem().merged;
+      if (Object.keys(mergedSys).length > 0 || entries.system !== undefined) entries.system = this.encode(JSON.stringify(mergedSys));
+    }
+    return { format: "liminalia-saves", version: 1, project: this.projectId, date: new Date().toISOString(), entries };
+  }
+
+  /** 同じ保存先（ブラウザ）にある別の作品（体験版など）の保存を、書き出したものの形で（無ければ null）。 */
+  foreign(projectId: string): SaveBackup | null {
+    const entries = Object.fromEntries(
+      Object.entries(this.rawProjectEntries(projectId)).filter(([k]) => !k.startsWith("read@") && !k.startsWith("system@")),
+    );
     return Object.keys(entries).some((k) => k.startsWith("slot:")) ? { format: "liminalia-saves", version: 1, project: projectId, date: new Date().toISOString(), entries } : null;
   }
 
   /**
-   * 書き出したものを読み込む（今のセーブ・既読・設定は置き換わる）。形が違う・別の作品のものなら理由を返して何もしない。
+   * 書き出したものを読み込む（既定では今のセーブ・既読・設定は置き換わる。options.mergeProgress が true なら既読と解放記録を和集合で残す）。
+   * 形が違う・別の作品のものなら理由を返して何もしない。
    * carryFrom（引き継げる作品の id。体験版など）の作品のものは、その作品の封を開いてこの作品の形で書く。読み込めたら null。
    */
-  importAll(data: unknown, carryFrom: readonly string[] = []): string | null {
+  importAll(data: unknown, carryFrom: readonly string[] = [], options: ImportAllOptions = {}): string | null {
     const b = data as Partial<SaveBackup> | null;
     if (!b || b.format !== "liminalia-saves" || b.version !== 1 || !b.entries || typeof b.entries !== "object") return "invalid";
     const from = b.project ?? "";
     if (from !== this.projectId && !carryFrom.includes(from)) return "other-project";
+    const decodedJson: Record<string, unknown> = {};
     const entries: Record<string, string> = {};
     for (const [k, v] of Object.entries(b.entries)) {
       if (typeof v !== "string") return "invalid";
+      if (k.startsWith("read@") || k.startsWith("system@")) continue;
       try {
         // 別の作品のものは、その作品の id で封を開き、この作品の形に書き直す
         const json = from === this.projectId ? this.decode(v) : v.startsWith(SEALED) ? unseal(v, from) : v;
         if (json === null) return "invalid";
-        JSON.parse(json);
+        decodedJson[k] = JSON.parse(json);
         entries[k] = from === this.projectId ? v : this.encode(json);
       } catch {
         // 読めないものが一つでもあれば、取り込みを断る（呼ぶ側が知らせる）
         return "invalid";
       }
     }
+    if (options.mergeProgress) {
+      const mergedRead = this.collectMergedRead();
+      if (decodedJson.read !== undefined) mergedRead.union(ReadSet.from(decodedJson.read));
+      if (mergedRead.size > 0 || entries.read !== undefined) {
+        decodedJson.read = mergedRead.toJSON();
+        entries.read = this.encode(JSON.stringify(mergedRead));
+      }
+      const currentSys = this.collectMergedSystem().merged;
+      const importedSys = isPlainRecord(decodedJson.system) ? decodedJson.system : {};
+      const mergedSys = mergeSystemVariables(currentSys, importedSys, { preserveMissingCustomKeys: true });
+      if (Object.keys(mergedSys).length > 0 || entries.system !== undefined) {
+        decodedJson.system = mergedSys;
+        entries.system = this.encode(JSON.stringify(mergedSys));
+      }
+    }
+    if (this.deviceId) {
+      if (decodedJson.read !== undefined && entries.read !== undefined) {
+        entries[`read@${this.deviceId}`] = entries.read;
+      }
+      if (isPlainRecord(decodedJson.system)) {
+        const shard: SystemShard = { __liminaliaShard: 1, updatedAt: Date.now(), system: decodedJson.system };
+        entries[`system@${this.deviceId}`] = this.encode(JSON.stringify(shard));
+      }
+    }
     b.entries = entries;
-    const before = this.exportAll();
-    for (const k of Object.keys(before.entries)) this.remove(k);
-    for (const [k, v] of Object.entries(b.entries)) {
+    const beforeRaw = this.rawProjectEntries();
+    for (const k of Object.keys(beforeRaw)) this.remove(k);
+    for (const [k, v] of Object.entries(entries)) {
       try {
         this.store?.setItem(this.key(k), v);
       } catch {
         // 入りきらなければ元に戻す
-        for (const k2 of Object.keys(b.entries)) this.remove(k2);
-        for (const [k2, v2] of Object.entries(before.entries)) this.store?.setItem(this.key(k2), v2);
+        for (const k2 of Object.keys(entries)) this.remove(k2);
+        for (const [k2, v2] of Object.entries(beforeRaw)) this.store?.setItem(this.key(k2), v2);
         return "full";
       }
     }
     return null;
   }
 
-  // ---- 全セーブ共通 ----
+  // ---- 全セーブ共通（複数端末・複数タブ同期での単調増加マージ保護） ----
+
+  /** 保存されている system と全端末シャード（system@*）を時系列＋単調増加和集合で統合する。 */
+  private collectMergedSystem(): { primary: Record<string, Value>; merged: Record<string, Value>; shardNames: string[] } {
+    const rawPrimary = this.read<Record<string, Value>>("system");
+    const primary = isPlainRecord(rawPrimary) ? rawPrimary : {};
+    const shardNames = this.shardNames("system@");
+    if (shardNames.length === 0) return { primary, merged: structuredClone(primary), shardNames };
+    const shards = shardNames
+      .map((name) => {
+        const raw = this.read<unknown>(name);
+        return parseSystemShard(raw);
+      })
+      .filter((s): s is { updatedAt: number; system: Record<string, Value> } => s !== null)
+      .sort((a, b) => a.updatedAt - b.updatedAt);
+    let merged = structuredClone(primary);
+    for (const s of shards) {
+      merged = mergeSystemVariables(merged, s.system, { preserveMissingCustomKeys: true });
+    }
+    return { primary, merged, shardNames };
+  }
+
+  /** 保存されている read と全端末シャード（read@*）を和集合で統合する。 */
+  private collectMergedRead(): ReadSet {
+    const merged = ReadSet.from(this.read("read"));
+    for (const name of this.shardNames("read@")) {
+      merged.union(ReadSet.from(this.read(name)));
+    }
+    merged.dirty = false;
+    return merged;
+  }
 
   loadSystemVariables(): Record<string, Value> {
-    const v = this.read<Record<string, Value>>("system");
-    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+    const { primary, merged, shardNames } = this.collectMergedSystem();
+    if (shardNames.length > 0 && JSON.stringify(primary) !== JSON.stringify(merged)) {
+      this.write("system", merged);
+      if (this.deviceId) {
+        const shard: SystemShard = { __liminaliaShard: 1, updatedAt: Date.now(), system: merged };
+        this.write(`system@${this.deviceId}`, shard);
+      }
+    }
+    return merged;
   }
 
   saveSystemVariables(system: Record<string, Value>): void {
-    this.write("system", system);
+    const stored = this.collectMergedSystem().merged;
+    const merged = mergeSystemVariables(stored, system, { preserveMissingCustomKeys: false });
+    // 別タブやクラウド同期で増えていた単調増加の解放・実績をメモリ上の system にも反映する
+    for (const key of ALL_MONOTONIC_SYSTEM_KEYS) {
+      if (Object.hasOwn(merged, key)) {
+        system[key] = structuredClone(merged[key]!);
+      }
+    }
+    this.write("system", merged);
+    if (this.deviceId) {
+      const shard: SystemShard = { __liminaliaShard: 1, updatedAt: Date.now(), system: merged };
+      this.write(`system@${this.deviceId}`, shard);
+    }
   }
 
   loadReadSet(): ReadSet {
-    return ReadSet.from(this.read("read"));
+    const primary = ReadSet.from(this.read("read"));
+    const shardNames = this.shardNames("read@");
+    if (shardNames.length === 0) return primary;
+    const merged = ReadSet.from(primary.toJSON());
+    for (const name of shardNames) {
+      merged.union(ReadSet.from(this.read(name)));
+    }
+    if (!primary.containsAll(merged)) {
+      this.write("read", merged);
+      if (this.deviceId) this.write(`read@${this.deviceId}`, merged);
+    }
+    merged.dirty = false;
+    return merged;
   }
 
   saveReadSet(set: ReadSet): void {
-    if (this.write("read", set)) set.dirty = false;
+    const stored = this.collectMergedRead();
+    set.union(stored);
+    const ok = this.write("read", set);
+    if (this.deviceId) this.write(`read@${this.deviceId}`, set);
+    if (ok) set.dirty = false;
   }
 
   /** 設定画面の値。保存されていなければ base（作品の初期の設定）。 */
@@ -409,6 +543,166 @@ export class Storage {
 /** 二つのセーブが同じ位置（同じ命令）から再開するか。 */
 function samePosition(a: SaveData, b: SaveData): boolean {
   return a.position.unit === b.position.unit && a.position.index === b.position.index && a.callStack.length === b.callStack.length;
+}
+
+interface SystemShard {
+  __liminaliaShard: 1;
+  updatedAt: number;
+  system: Record<string, Value>;
+}
+
+const FORBIDDEN_SYSTEM_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const ENDINGS_SYSTEM_KEY = "@endings";
+const MONOTONIC_TRUTHY_KEYS = new Set([
+  "cg_unlocked",
+  "replay_unlocked",
+  "bgm_heard",
+  "glossary_unlocked",
+  "chapters_unlocked",
+  "movies_seen",
+  "movies_watched",
+  "archive_unlocked",
+  ENDINGS_SYSTEM_KEY,
+]);
+const ALL_MONOTONIC_SYSTEM_KEYS: readonly string[] = [
+  ...MONOTONIC_TRUTHY_KEYS,
+  "sprites_seen",
+  "achievements",
+  "achievement_progress",
+];
+
+function normalizeDeviceId(raw: string | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return /^[A-Za-z0-9_-]{1,64}$/.test(trimmed) ? trimmed : null;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, Value> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function parseSystemShard(raw: unknown): { updatedAt: number; system: Record<string, Value> } | null {
+  if (!isPlainRecord(raw)) return null;
+  if (raw.__liminaliaShard === 1 && isPlainRecord(raw.system)) {
+    const updatedAt = typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0;
+    return { updatedAt, system: raw.system };
+  }
+  return { updatedAt: 0, system: raw };
+}
+
+function mergeTruthyMap(a: Value | undefined, b: Value | undefined): Record<string, Value> {
+  const out: Record<string, Value> = {};
+  if (isPlainRecord(a)) {
+    for (const [k, v] of Object.entries(a)) {
+      if (!FORBIDDEN_SYSTEM_KEYS.has(k) && v) out[k] = structuredClone(v);
+    }
+  }
+  if (isPlainRecord(b)) {
+    for (const [k, v] of Object.entries(b)) {
+      if (!FORBIDDEN_SYSTEM_KEYS.has(k) && v) out[k] = structuredClone(v);
+    }
+  }
+  return out;
+}
+
+function mergeNestedTruthyRecords(a: Value | undefined, b: Value | undefined): Record<string, Value> {
+  const out: Record<string, Value> = {};
+  const ra = isPlainRecord(a) ? a : {};
+  const rb = isPlainRecord(b) ? b : {};
+  for (const k of new Set([...Object.keys(ra), ...Object.keys(rb)])) {
+    if (FORBIDDEN_SYSTEM_KEYS.has(k)) continue;
+    const va = Object.hasOwn(ra, k) ? ra[k] : undefined;
+    const vb = Object.hasOwn(rb, k) ? rb[k] : undefined;
+    if (isPlainRecord(va) || isPlainRecord(vb)) {
+      out[k] = mergeNestedTruthyRecords(va, vb);
+    } else if (vb) {
+      out[k] = structuredClone(vb);
+    } else if (va) {
+      out[k] = structuredClone(va);
+    }
+  }
+  return out;
+}
+
+function mergeAchievementsMap(a: Value | undefined, b: Value | undefined): Record<string, Value> {
+  const out: Record<string, Value> = {};
+  const ra = isPlainRecord(a) ? a : {};
+  const rb = isPlainRecord(b) ? b : {};
+  for (const k of new Set([...Object.keys(ra), ...Object.keys(rb)])) {
+    if (FORBIDDEN_SYSTEM_KEYS.has(k)) continue;
+    const va = Object.hasOwn(ra, k) ? ra[k] : undefined;
+    const vb = Object.hasOwn(rb, k) ? rb[k] : undefined;
+    if (!va && !vb) continue;
+    if (typeof va === "string" && typeof vb === "string") {
+      const ta = Date.parse(va);
+      const tb = Date.parse(vb);
+      if (!Number.isNaN(ta) && !Number.isNaN(tb)) {
+        out[k] = ta <= tb ? va : vb;
+        continue;
+      }
+    }
+    if (typeof va === "string" && va !== "") out[k] = va;
+    else if (typeof vb === "string" && vb !== "") out[k] = vb;
+    else out[k] = structuredClone((vb || va)!);
+  }
+  return out;
+}
+
+function mergeProgressMap(a: Value | undefined, b: Value | undefined): Record<string, Value> {
+  const out: Record<string, Value> = {};
+  const ra = isPlainRecord(a) ? a : {};
+  const rb = isPlainRecord(b) ? b : {};
+  for (const k of new Set([...Object.keys(ra), ...Object.keys(rb)])) {
+    if (FORBIDDEN_SYSTEM_KEYS.has(k)) continue;
+    const va = Object.hasOwn(ra, k) ? ra[k] : undefined;
+    const vb = Object.hasOwn(rb, k) ? rb[k] : undefined;
+    const na = typeof va === "number" && Number.isFinite(va) ? va : null;
+    const nb = typeof vb === "number" && Number.isFinite(vb) ? vb : null;
+    if (na !== null && nb !== null) out[k] = Math.max(na, nb);
+    else if (nb !== null) out[k] = nb;
+    else if (na !== null) out[k] = na;
+  }
+  return out;
+}
+
+/**
+ * 全セーブ共通の変数（system）をマージする。
+ * CG・回想・BGM・用語集・章・動画・立ち絵差分・図鑑・結末（@endings）・実績は常に単調増加の和集合（進捗数は最大値、解除日時は早い方）で保護する。
+ */
+export function mergeSystemVariables(
+  older: Record<string, Value>,
+  newer: Record<string, Value>,
+  options: { preserveMissingCustomKeys?: boolean } = {},
+): Record<string, Value> {
+  const preserveMissing = options.preserveMissingCustomKeys ?? true;
+  const out: Record<string, Value> = {};
+  if (preserveMissing) {
+    for (const [k, v] of Object.entries(older)) {
+      if (!FORBIDDEN_SYSTEM_KEYS.has(k) && !ALL_MONOTONIC_SYSTEM_KEYS.includes(k)) {
+        out[k] = structuredClone(v);
+      }
+    }
+  }
+  for (const [k, v] of Object.entries(newer)) {
+    if (!FORBIDDEN_SYSTEM_KEYS.has(k) && !ALL_MONOTONIC_SYSTEM_KEYS.includes(k)) {
+      out[k] = structuredClone(v);
+    }
+  }
+  for (const k of MONOTONIC_TRUTHY_KEYS) {
+    if (Object.hasOwn(older, k) || Object.hasOwn(newer, k)) {
+      out[k] = mergeTruthyMap(older[k], newer[k]);
+    }
+  }
+  if (Object.hasOwn(older, "sprites_seen") || Object.hasOwn(newer, "sprites_seen")) {
+    out.sprites_seen = mergeNestedTruthyRecords(older.sprites_seen, newer.sprites_seen);
+  }
+  if (Object.hasOwn(older, "achievements") || Object.hasOwn(newer, "achievements")) {
+    out.achievements = mergeAchievementsMap(older.achievements, newer.achievements);
+  }
+  if (Object.hasOwn(older, "achievement_progress") || Object.hasOwn(newer, "achievement_progress")) {
+    out.achievement_progress = mergeProgressMap(older.achievement_progress, newer.achievement_progress);
+  }
+  return out;
 }
 
 /** 封をした値の頭。続けて合図・":"・中身（base64）。 */

@@ -26,7 +26,7 @@ const ok = (name: string, cond: boolean, detail: unknown = "") => console.log(`$
 const errors: string[] = [];
 const browser = await chromium.launch({ executablePath: findChromium(), args: ["--mute-audio"] });
 const context = await browser.newContext({ locale: "ja-JP", viewport: { width: 1440, height: 900 } });
-await context.addInitScript(`localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "0")`);
+await context.addInitScript(`localStorage.setItem("liminalia.studio.tourDone", "1")`);
 const page = await context.newPage();
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => m.type() === "error" && !/favicon|404|409|autoplay|ERR_FAILED/i.test(m.text()) && errors.push(m.text()));
@@ -52,7 +52,7 @@ console.log("box:", await page.locator(".right .stage .stage-box").evaluate((e) 
 const [popup] = await Promise.all([context.waitForEvent("page"), btn("popout").click()]);
 await page.waitForTimeout(800);
 ok("別ウィンドウ: 断り書きが出て、全画面のボタンが隠れる", (await page.locator(".right .stage-away").isVisible()) && (await btn("fullscreen").isHidden()) && (await btn("popout").getAttribute("aria-pressed")) === "true");
-await page.locator(".right .stage-away .primary").click();
+await page.locator(".right .stage-away").getByRole("button", { name: "ここに戻す" }).click();
 await page.waitForTimeout(800);
 ok("別ウィンドウ: 戻すと閉じて欄に戻る", popup.isClosed() && (await page.locator(".right .stage-away").isHidden()) && (await btn("fullscreen").isVisible()) && (await btn("popout").getAttribute("aria-pressed")) === "false");
 // 端末

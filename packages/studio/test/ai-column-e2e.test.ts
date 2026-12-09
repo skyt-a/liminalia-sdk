@@ -7,8 +7,8 @@ import { fakeAcp, openAiSide, openAiTab, pickAgents, startStudio, type StudioRun
 /**
  * 右の欄の AI（docs/design/ai-mode.md 第 4.2 章、第 4.6 章、第 6 章）を、偽のエージェントで通す。
  * - 上部のバーのボタンでの開閉、「詳細｜AI」のタブ、いまの選択に合わせて変わる対象のタグ、クイック操作で相談し、回答を後ろに追加して元に戻すこと、
- *   同じ会話が「AI」のタブにもそのまま出ること、⌘K の操作、コード表示の ⌥⌘A
- * - ブロック表示で行を選ぶと出るツールバーから「AI に相談」し、選んだ行の下のその場の入力から送信して、回答を行の位置で「置き換える」
+ *   同じ会話が「AI」のタブにもそのまま出ること、⌘K の操作、⌥⌘A
+ * - 選んだ行の行番号の右クリックのメニューから「AI に相談」し、選んだ行の下のその場の入力から送信して、回答を行の位置で「置き換える」
  * - 狭い窓とダーク配色
  * エディタの横の小さな AI の欄（editor-ai）は無くなり、右の欄の AI に替わった。そのテスト（editor-ai-pane-e2e）の役目を、ここへ移した。
  */
@@ -23,9 +23,20 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("右の欄の AI（ブラウ
     await run?.close();
   });
   const scenario = () => readFileSync(join(run.root, "scenario", "start.lim"), "utf8");
-  type App = { open(f: string, line: number): Promise<void>; setBlockMode(on: boolean): void };
+  type Editor = { view: { dispatch(t: unknown): void }; state: { doc: { line(n: number): { from: number; to: number } } }; gotoLine(n: number): void };
+  type App = { open(f: string, line: number): Promise<void>; debug: { editor: Editor } };
   /** シナリオのカーソルを、その行へ置く。 */
   const goto = (page: Page, line: number) => page.evaluate((l) => (window as unknown as { __liminaliaStudioApp: App }).__liminaliaStudioApp.open("start", l), line);
+  /** シナリオの from 行から to 行までを選ぶ（その行が見える所へ移ってから）。 */
+  const selectLines = (page: Page, from: number, to: number) =>
+    page.evaluate(
+      ([a, b]) => {
+        const ed = (window as unknown as { __liminaliaStudioApp: App }).__liminaliaStudioApp.debug.editor;
+        ed.gotoLine(a);
+        ed.view.dispatch({ selection: { anchor: ed.state.doc.line(a).from, head: ed.state.doc.line(b).to } });
+      },
+      [from, to] as const,
+    );
 
   it("開閉、対象のタグ、クイック操作で相談して後ろに追加と元に戻す、「AI」のタブで同じ会話、⌘K の操作、コード表示の ⌥⌘A", async () => {
     const { page, errors } = await run.open();
@@ -69,11 +80,13 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("右の欄の AI（ブラウ
     expect(await card.locator(".consult-actions button", { hasText: /^置き換える$/ }).count()).toBe(1);
     expect(await page.locator(".right-tabs .right-ai-back").count()).toBe(1);
     // 回答は、シナリオの行の位置にも出る（読み取りだけで、シナリオは変わらない。承認も無い）
-    const hunk = page.locator('.blk-hunk[data-hunk^="consult:"]');
+    const hunk = page.locator('.cm-draft-hunk[data-hunk^="consult:"]');
     await hunk.waitFor();
-    expect(await hunk.locator(".blk-hunk-title").textContent()).toBe("続きを提案");
-    expect(await hunk.locator(".blk-draft-row .blk-text").textContent()).toBe("「……ふう」");
-    expect(await hunk.locator(".blk-hunk-foot button").allTextContents()).toEqual(["後ろに追加", "置き換える", "別案", "案でプレビュー", "追加で相談", "削除"]);
+    expect(await hunk.locator(".cm-draft-head > span:not(.agents-pill)").textContent()).toBe(`続きを提案　Consult　${at} 行`);
+    expect(await hunk.locator(".cm-draft-add").allTextContents()).toEqual(["アカリ「……ふう」"]);
+    expect(await hunk.locator(".cm-draft-foot button").allTextContents()).toEqual(["後ろに追加", "置き換える", "別案", "案でプレビュー", "追加で相談", "削除"]);
+    // 後ろに追加の案なので、削除される行は無い
+    expect(await page.locator(".cm-line.cm-draft-del").count()).toBe(0);
     expect(await col.locator(".agent-approval").count()).toBe(0);
     expect(scenario()).toBe(before);
     // 後ろに追加: 選んだ行の後ろに入り、保存され、お知らせの「元に戻す」で戻せる
@@ -116,15 +129,26 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("右の欄の AI（ブラウ
     // 「依頼に変換」: 同じ依頼の入力欄のまま、種類が依頼になる（送信しない）
     await col.locator(".agents-cmp-wrap .agents-to-task").click();
     expect(await col.locator(".agents-cmp-wrap .agents-cmp").getAttribute("data-kind")).toBe("task");
+    // 開いた依頼の入力欄の、行の対象のタグ（固定）を押すと、シナリオのその行を開く（カーソルがほかの行にあっても）
+    const cursorLine = () => page.evaluate(() => (window as unknown as { __liminaliaStudioApp: { debug: { editor: { cursorLine(): number } } } }).__liminaliaStudioApp.debug.editor.cursorLine());
+    const pinned = col.locator('.agents-cmp-wrap .agents-tgt[data-target="fixed"] .agents-tgt-body');
+    expect(await pinned.count()).toBe(1);
+    const pinnedLine = Number(/\.lim (\d+)/.exec(await pinned.innerText())![1]);
+    await goto(page, pinnedLine === 1 ? 2 : 1);
+    await expect.poll(cursorLine).not.toBe(pinnedLine);
+    await pinned.click();
+    await expect.poll(cursorLine).toBe(pinnedLine);
+    expect(await col.locator(".agents-cmp-wrap .agents-cmp").getAttribute("data-kind")).toBe("task");
 
-    // コード表示の ⌥⌘A: 右の欄の AI を閉じていても、開いて、入力欄へ移る
+    // ⌥⌘A: 右の欄の AI を閉じていても、カーソルの行の下にその場の入力が開き、そこへ移る（右の欄は開かない）
     await page.locator(".topbar-ai").click();
     await col.waitFor({ state: "hidden" });
-    await page.locator(".script-tools .seg", { hasText: "コード" }).click();
     await page.locator(".cm-content").click();
     await page.keyboard.press("ControlOrMeta+Alt+KeyA");
-    await col.waitFor();
-    await page.waitForFunction(() => document.activeElement?.classList.contains("agents-prompt") === true);
+    await page.waitForFunction(() => document.activeElement?.matches(".cm-draft-hunk.accent textarea.blk-ask-prompt") === true);
+    expect(await page.locator(".topbar-ai").getAttribute("aria-pressed")).toBe("false");
+    await page.keyboard.press("Escape");
+    await page.locator(".cm-draft-hunk.accent").waitFor({ state: "detached" });
     expect(errors).toEqual([]);
     await page.close();
   });
@@ -134,15 +158,17 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("右の欄の AI（ブラウ
     const before = scenario();
     const lines = before.split("\n");
     const from = lines.findIndex((l) => l.startsWith("アカリ「着いた……っ。")) + 1;
-    // ブロック表示で、Shift を押して行を選ぶと、選んだ行の上にツールバーが出る
-    await page.locator(`.blk-line-row[data-from="${from}"]`).click({ position: { x: 300, y: 30 } });
-    await page.locator(`.blk-line-row[data-from="${from + 1}"]`).click({ position: { x: 300, y: 10 }, modifiers: ["Shift"] });
-    const bar = page.locator(".blk-selbar");
-    await bar.waitFor();
-    expect((await bar.locator("button").allTextContents()).map((t) => t.replace("⌘⌥A", "").trim())).toEqual(["AI に相談", "クイック操作", "コメント", "ここからテストプレイ"]);
+    // 二行を選び、選んだ範囲の上の行番号を右クリックすると、メニューに「2 行を AI に相談」が出る
+    await selectLines(page, from, from + 1);
+    await page.locator(".cm-lineNumbers .cm-gutterElement", { hasText: new RegExp(`^${from}$`) }).click({ button: "right" });
+    const menu = page.locator(".ctx-menu").last();
+    await menu.waitFor();
+    const items = (await menu.locator("[role=menuitem]").allTextContents()).map((t) => t.trim());
+    expect(items.some((t) => t.startsWith("2 行を AI に相談"))).toBe(true);
+    expect(items.some((t) => t.startsWith("クイック操作"))).toBe(true);
     // 「AI に相談」: 選んだ行の下に、その場の入力が開く（右の欄は開かない）。対象は選んだ行、種類は相談
-    await bar.locator("button.primary").click();
-    const ask = page.locator(".blk-ask");
+    await menu.locator("[role=menuitem]", { hasText: "2 行を AI に相談" }).click();
+    const ask = page.locator(".cm-draft-hunk.accent .blk-ask");
     await ask.waitFor();
     expect(await ask.locator(".blk-ask-target .agents-tgt-text").textContent()).toBe(`start.lim ${from}〜${from + 1} 行`);
     expect(await ask.locator(".agents-kind .agents-seg.on").textContent()).toBe("相談");
@@ -151,14 +177,14 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("右の欄の AI（ブラウ
     expect(await ask.locator(".agents-op").allTextContents()).toEqual(["表現を磨く", "続きを提案", "描写を膨らませる", "演出を提案", "整合性チェック"]);
     // その場の入力のクイック操作で送信する。回答は、選んだ行の位置に出る
     await ask.locator('.agents-op[data-action="continue"]').click();
-    const hunk = page.locator('.blk-hunk[data-hunk^="consult:"]');
-    await hunk.locator(".blk-hunk-foot").waitFor({ timeout: 60_000 });
-    expect(await hunk.locator(".blk-hunk-title").textContent()).toBe("続きを提案");
-    expect(await hunk.locator(".blk-hunk-head .agents-pill.ok").textContent()).toBe("校閲済み");
-    expect(await hunk.locator(".blk-draft-row .blk-text").textContent()).toBe("「……ふう」");
+    const hunk = page.locator('.cm-draft-hunk[data-hunk^="consult:"]');
+    await hunk.locator(".cm-draft-foot").waitFor({ timeout: 60_000 });
+    expect(await hunk.locator(".cm-draft-head > span:not(.agents-pill)").textContent()).toBe(`続きを提案　Consult　${from}〜${from + 1} 行`);
+    expect(await hunk.locator(".cm-draft-head .agents-pill.ok").textContent()).toBe("校閲済み");
+    expect(await hunk.locator(".cm-draft-add").allTextContents()).toEqual(["アカリ「……ふう」"]);
     expect(scenario()).toBe(before);
     // 置き換える: 選んだ二行が、回答の一行になる。変更履歴に残り、お知らせの「元に戻す」で戻せる
-    await hunk.locator(".blk-hunk-foot button", { hasText: /^置き換える$/ }).click();
+    await hunk.locator(".cm-draft-foot button", { hasText: /^置き換える$/ }).click();
     await page.locator(".notice", { hasText: "AI の案で置き換えました" }).waitFor();
     const replaced = [...lines.slice(0, from - 1), "アカリ「……ふう」", ...lines.slice(from + 1)].join("\n");
     await expect.poll(scenario, { timeout: 10_000 }).toBe(replaced);

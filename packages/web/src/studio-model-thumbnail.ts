@@ -36,8 +36,8 @@ async function render(target: ModelThumbnailRequest, factory: SpritePartFactory,
   if (!(width > 0 && height > 0)) {
     const image = new Image();
     if (variant.image) {
-      assets.set(`fgimage/${variant.image}`, { kind: "fgimage", path: variant.image });
-      image.src = asset("fgimage", variant.image);
+      assets.set(`characters/${variant.image}`, { kind: "characters", path: variant.image });
+      image.src = asset("characters", variant.image);
       await Promise.race([image.decode().catch(() => {
         // 静止画の大きさが取れなければ、比率 1:1 の枠でモデルを描く。
       }), wait(2000)]);

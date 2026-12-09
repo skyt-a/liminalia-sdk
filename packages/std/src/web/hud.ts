@@ -91,13 +91,13 @@ function buildButton(ctx: RenderContext, item: HudButton): HTMLElement {
   if (item.height !== undefined) b.style.height = `${item.height}px`;
   if (item.image) {
     const img = document.createElement("img");
-    img.src = ctx.asset("image", item.image);
+    img.src = ctx.asset("images", item.image);
     img.alt = "";
     img.draggable = false;
     b.append(img);
     if (item.hover) {
       const normal = img.src;
-      const hover = ctx.asset("image", item.hover);
+      const hover = ctx.asset("images", item.hover);
       b.addEventListener("pointerenter", () => (img.src = hover));
       b.addEventListener("pointerleave", () => (img.src = normal));
       b.addEventListener("focus", () => (img.src = hover));

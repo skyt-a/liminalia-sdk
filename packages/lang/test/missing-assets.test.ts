@@ -7,7 +7,7 @@ describe("無い素材", () => {
   it("シナリオ・キャスト・おまけ・持ち物・ゲームの設定から集め、無いものだけを位置つきで出す", () => {
     const scripts = new Map([["a", parse("@bg hill.webp\n@bg none.webp\n@bg none.webp\n", "a")]]);
     const asked: string[] = [];
-    const have = new Set(["bgimage/hill.webp", "fgimage/akari/normal.png"]);
+    const have = new Set(["backgrounds/hill.webp", "characters/akari/normal.png"]);
     const d = missingAssets({
       scripts,
       registry,
@@ -21,14 +21,14 @@ describe("無い素材", () => {
       },
     });
     expect(d.map((x) => [x.code, x.file, x.line, x.message])).toEqual([
-      ["missing-asset", "a", 2, "素材 bgimage/none.webp がありません"],
-      ["missing-asset", "a", 3, "素材 bgimage/none.webp がありません"],
-      ["missing-asset", "cast.json", 1, "キャラクター アカリ の立ち絵 fgimage/akari/smile.png がありません"],
-      ["missing-asset", "liminalia.json", 1, "extra.cg c1 の素材 bgimage/cg/one.png がありません"],
-      ["missing-asset", "liminalia.json", 1, "items.key.image の素材 image/items/key.png がありません"],
+      ["missing-asset", "a", 2, "素材 backgrounds/none.webp がありません"],
+      ["missing-asset", "a", 3, "素材 backgrounds/none.webp がありません"],
+      ["missing-asset", "cast.json", 1, "キャラクター アカリ の立ち絵 characters/akari/smile.png がありません"],
+      ["missing-asset", "liminalia.json", 1, "extra.cg c1 の素材 backgrounds/cg/one.png がありません"],
+      ["missing-asset", "liminalia.json", 1, "items.key.image の素材 images/items/key.png がありません"],
     ]);
     // 同じ素材は一度だけ確かめる
-    expect(asked.filter((a) => a === "bgimage/none.webp")).toHaveLength(1);
+    expect(asked.filter((a) => a === "backgrounds/none.webp")).toHaveLength(1);
   });
 });
 
@@ -38,7 +38,7 @@ describe("Git LFS のポインタのままの素材", () => {
 
   it("中身がポインタの文字の素材を、最初に参照した所に一度だけエラーで知らせる（キャラクターの立ち絵はその人物を添える）", () => {
     const scripts = new Map([["a", parse("@bg hill.webp\n@bg hill.webp\n@bg room.webp\n", "a")]]);
-    const heads: Record<string, Uint8Array> = { "bgimage/hill.webp": pointer, "bgimage/room.webp": png, "fgimage/akari/normal.png": pointer };
+    const heads: Record<string, Uint8Array> = { "backgrounds/hill.webp": pointer, "backgrounds/room.webp": png, "characters/akari/normal.png": pointer };
     const d = missingAssets({
       scripts,
       registry,
@@ -48,8 +48,8 @@ describe("Git LFS のポインタのままの素材", () => {
       head: (folder, path) => heads[`${folder}/${path}`] ?? null,
     });
     expect(d.map((x) => [x.severity, x.code, x.file, x.line, x.message])).toEqual([
-      ["error", "lfs-pointer", "a", 1, "素材 bgimage/hill.webp は実体が入っていない参照ファイルのままです（表示や再生ができません）"],
-      ["error", "lfs-pointer", "cast.json", 1, "キャラクター アカリ の立ち絵 fgimage/akari/normal.png は実体が入っていない参照ファイルのままです（表示できません）"],
+      ["error", "lfs-pointer", "a", 1, "素材 backgrounds/hill.webp は実体が入っていない参照ファイルのままです（表示や再生ができません）"],
+      ["error", "lfs-pointer", "cast.json", 1, "キャラクター アカリ の立ち絵 characters/akari/normal.png は実体が入っていない参照ファイルのままです（表示できません）"],
     ]);
     expect(d[0]!.hint).toBe("元の素材ファイルを配置し直すか、ファイルの実体を取得してください");
     expect(d[1]!.cast).toEqual({ who: "アカリ" });
@@ -60,7 +60,7 @@ describe("Git LFS のポインタのままの素材", () => {
 
 describe("大文字と小文字の違う素材（asset-case-mismatch）", () => {
   // 素材のフォルダの中身（Mac や Windows では Room.JPG と書いても開けてしまう）
-  const tree: Record<string, string[]> = { bgimage: ["Room.jpg", "Sub"], "bgimage/Sub": ["Night.png"], fgimage: ["akari"], "fgimage/akari": ["Normal.png"] };
+  const tree: Record<string, string[]> = { backgrounds: ["Room.jpg", "Sub"], "backgrounds/Sub": ["Night.png"], characters: ["akari"], "characters/akari": ["Normal.png"] };
   const actual = assetNameResolver((segments) => tree[segments.join("/")] ?? null);
 
   it("フォルダの中身の本当の名前と突き合わせ、違えばエラーと本当の名前に置き換える直し方を出す（途中のフォルダも）", () => {
@@ -81,7 +81,7 @@ describe("大文字と小文字の違う素材（asset-case-mismatch）", () => 
       ["missing-asset", "a", 4],
       ["asset-case-mismatch", "cast.json", 1],
     ]);
-    expect(d[0]!.message).toBe("素材 bgimage/room.jpg は、ファイルの名前と大文字と小文字が違います（ファイルは Room.jpg。Web サーバーやスマホでは読み込めません）");
+    expect(d[0]!.message).toBe("素材 backgrounds/room.jpg は、ファイルの名前と大文字と小文字が違います（ファイルは Room.jpg。Web サーバーやスマホでは読み込めません）");
     expect(d[1]!.fix).toEqual({ kind: "replace", find: "sub/night.png", with: "Sub/Night.png" });
     expect(applyFix("@bg sub/night.png", d[1]!.fix!, d[1]!.column)).toMatchObject({ text: "@bg Sub/Night.png" });
     // キャストの定義は行の置き換えができないので直し方は付けない
@@ -90,9 +90,9 @@ describe("大文字と小文字の違う素材（asset-case-mismatch）", () => 
   });
 
   it(". や .. を含むパスは分からないとして exists に任せる", () => {
-    expect(actual("bgimage", "./Room.jpg")).toBeUndefined();
-    expect(actual("bgimage", "ROOM.JPG")).toBe("Room.jpg");
-    expect(actual("bgimage", "Room.jpg")).toBe("Room.jpg");
+    expect(actual("backgrounds", "./Room.jpg")).toBeUndefined();
+    expect(actual("backgrounds", "ROOM.JPG")).toBe("Room.jpg");
+    expect(actual("backgrounds", "Room.jpg")).toBe("Room.jpg");
     expect(actual("bgm", "x.ogg")).toBeNull();
   });
 });
@@ -107,8 +107,8 @@ describe("書き出しに入らない種類の素材", () => {
       castFile: "cast.json",
     });
     expect(d.map((x) => [x.severity, x.code, x.file, x.line, x.message])).toEqual([
-      ["warning", "asset-not-exported", "a", 2, "素材 bgimage/room.bmp は書き出しに入らない種類のファイルです（.bmp）"],
-      ["warning", "asset-not-exported", "cast.json", 1, "素材 fgimage/akari/normal.psd は書き出しに入らない種類のファイルです（.psd）"],
+      ["warning", "asset-not-exported", "a", 2, "素材 backgrounds/room.bmp は書き出しに入らない種類のファイルです（.bmp）"],
+      ["warning", "asset-not-exported", "cast.json", 1, "素材 characters/akari/normal.psd は書き出しに入らない種類のファイルです（.psd）"],
     ]);
     expect(d[0]!.hint).toContain(".frag");
   });
@@ -133,9 +133,9 @@ describe("SVG 内の外部画像参照（svg-external-image）", () => {
   it("data: URI やコメント内は無視し、外部ファイルを参照する <image> を最初に参照した所へ一度だけ警告する", () => {
     const scripts = new Map([["a", parse("@bg map.svg\n@bg map.svg\n@bg ok.svg\n", "a")]]);
     const svgs: Record<string, string> = {
-      "bgimage/map.svg": externalSvg,
-      "bgimage/ok.svg": inlineSvg,
-      "fgimage/akari/normal.svg": externalSvg,
+      "backgrounds/map.svg": externalSvg,
+      "backgrounds/ok.svg": inlineSvg,
+      "characters/akari/normal.svg": externalSvg,
     };
     const d = missingAssets({
       scripts,
@@ -146,8 +146,8 @@ describe("SVG 内の外部画像参照（svg-external-image）", () => {
       svgText: (folder, path) => svgs[`${folder}/${path}`] ?? null,
     });
     expect(d.map((x) => [x.severity, x.code, x.file, x.line, x.message])).toEqual([
-      ["warning", "svg-external-image", "a", 1, "SVG 素材 bgimage/map.svg が外部画像（base.png）を参照しています（<img> 表示では描画されません）"],
-      ["warning", "svg-external-image", "cast.json", 1, "キャラクター アカリ の立ち絵 fgimage/akari/normal.svg が外部画像（base.png）を参照しています（<img> 表示では描画されません）"],
+      ["warning", "svg-external-image", "a", 1, "SVG 素材 backgrounds/map.svg が外部画像（base.png）を参照しています（<img> 表示では描画されません）"],
+      ["warning", "svg-external-image", "cast.json", 1, "キャラクター アカリ の立ち絵 characters/akari/normal.svg が外部画像（base.png）を参照しています（<img> 表示では描画されません）"],
     ]);
     expect(d[0]!.hint).toBe("下絵を PNG などの画像として別レイヤーに出すか、SVG へ埋め込んでください");
     expect(svgExternalImages(externalSvg)).toEqual(["base.png"]);

@@ -112,8 +112,8 @@ export interface ProjectConfig {
     location?: "user" | "portable";
     protect?: boolean;
     carryFrom?: Record<string, string>;
-    /** 旧版から新版へゲーム変数を移す。from が空なら版の無いセーブ。 */
-    migrations?: { from: string; to: string; rename?: Record<string, string>; defaults?: Record<string, unknown> }[];
+    /** 旧版から新版へゲーム変数や分割・改名したシーンを移す。from が空なら版の無いセーブ。 */
+    migrations?: { from: string; to: string; rename?: Record<string, string>; defaults?: Record<string, unknown>; scenes?: Record<string, string> }[];
   };
   /**
    * 廃止済み。旧作品の移行診断に使う。
@@ -301,7 +301,7 @@ export interface ProjectConfig {
     /**
      * スマホ版（android・ios）だけ素材を縮める（劣化を伴うので、書かなければ縮めない）。音は ffmpeg で AAC（format: "m4a"。既定）か
      * Opus（"opus"。.ogg）に bitrate（既定 "64k"・Opus は "48k"）で、画像は cwebp で WebP に quality（既定 80）で。
-     * folders で縮めるフォルダを選ぶ（既定は音が bgm・sound・voice、画像が bgimage・fgimage・image）。
+     * folders で縮めるフォルダを選ぶ（既定は音が bgm・sound・voice、画像が backgrounds・characters・image）。
      * OGG に埋め込んだループの位置は、縮める前の音から読んで書き出しの project/audio-loops.json に入れる（形式が変わっても保つ）。
      */
     mobile?: AssetCompression;
@@ -446,7 +446,7 @@ export interface ProjectConfig {
 export interface AssetCompression {
   audio?: { format?: "m4a" | "opus"; bitrate?: string; folders?: string[] };
   /**
-   * scale は画像の解像度の倍率（0 より大きく 1 より小さい数。0.5 なら縦横を半分に）。scaleFolders（既定は bgimage と fgimage）の画像を
+   * scale は画像の解像度の倍率（0 より大きく 1 より小さい数。0.5 なら縦横を半分に）。scaleFolders（既定は backgrounds と characters）の画像を
    * 縮め、遊ぶ側は元の大きさで出す（表示の大きさと位置は変わらない）。部品の画像（image）は枠の角の大きさを画素で書くので既定では縮めない。
    */
   images?: { format?: "webp"; quality?: number; folders?: string[]; scale?: number; scaleFolders?: string[] };
@@ -605,7 +605,7 @@ export function listUiThemes(dir: string): UiThemePreset[] {
  * 写す元や写す先がリンクを通って外を指すときは、何も書かずに断る。
  */
 export function copyUiThemeAssets(dir: string, theme: UiThemePreset, assetsDir = join(dir, "assets")): void {
-  const to = join(assetsDir, "image", themeAssetDir(theme.id));
+  const to = join(assetsDir, "images", themeAssetDir(theme.id));
   const puts: { name: string; dest: string; data: () => string | Uint8Array }[] = Object.entries(theme.assets ?? {}).map(([name, content]) => ({ name, dest: join(to, name), data: () => content }));
   const from = join(dir, "themes", theme.id, "assets");
   if (theme.local && existsSync(from)) {
@@ -615,7 +615,7 @@ export function copyUiThemeAssets(dir: string, theme: UiThemePreset, assetsDir =
   // 写す先が、リンクを通って素材のフォルダの外にならないか（image そのものがリンクのときも。書く前にすべて確かめる）
   const limit = outerLimit(dir, assetsDir);
   const outside = puts.filter((p) => !containedPath(limit, p.dest));
-  if (outside.length > 0) throw new Error(`テーマの素材がフォルダの外を指すリンクを通るので写せません: ${outside.map((p) => `image/${themeAssetDir(theme.id)}/${p.name}`).join("、")}`);
+  if (outside.length > 0) throw new Error(`テーマの素材がフォルダの外を指すリンクを通るので写せません: ${outside.map((p) => `images/${themeAssetDir(theme.id)}/${p.name}`).join("、")}`);
   for (const p of puts) {
     mkdirSync(dirname(p.dest), { recursive: true });
     writeFileSync(p.dest, p.data());
@@ -854,7 +854,7 @@ export async function loadCommandPlugins(project: Project, o: { skipBroken?: boo
             ? {
                 data: plugin.data.filter((decl) => {
                   if (decl.file === "investigation.json") return enabled.has("std:investigate") || enabled.has("std:map-choice");
-                  if (decl.file === "codex.json") return enabled.has("std:codex");
+                  if (decl.file === "archive.json") return enabled.has("std:archive");
                   return true;
                 }),
               }

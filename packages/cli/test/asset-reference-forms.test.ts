@@ -44,36 +44,36 @@ interface Row {
 }
 
 const SCRIPT_FORMS: Record<ScriptAssetForm, Row> = {
-  command: { files: { "scenario/forms.lim": "# a\n@bg forms_cmd.png\n" }, assets: ["bgimage/forms_cmd.png"], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
-  macro: { files: { "scenario/forms.lim": "@define show-bg(place: asset(bgimage))\n@bg (place)\n@end\n# a\n@show-bg place=forms_macro.png\n" }, assets: ["bgimage/forms_macro.png"], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
-  with: { files: { "scenario/forms.lim": "@define framed(place: asset(bgimage))\n@bg (place)\n@content\n@end\n# a\n@with framed place=forms_with.png\n　中身。\n@end\n" }, assets: ["bgimage/forms_with.png"], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
-  "inline-command": { files: { "scenario/forms.lim": "# a\n　ラジオが鳴る。{@se forms_inline.wav}そして止む。\n" }, assets: ["sound/forms_inline.wav"], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
-  "inline-image": { files: { "scenario/forms.lim": "# a\n　{img forms_icon.png}の印。\n" }, assets: ["image/forms_icon.png"], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
-  "html-image": { files: { "scenario/forms.lim": '# a\n@html card\n  <img src="forms_html.png">\n@end\n' }, assets: ["image/forms_html.png"], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
-  "staff-roll-image": { files: { "scenario/forms.lim": "# a\n@staff-roll time=3s\n# 制作\n  ユイ\n\n{img forms_staff.png 80}\n@end\n" }, assets: ["image/forms_staff.png"], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
-  "choice-image": { files: { "scenario/forms.lim": "# a\n@choice\n- 見る -> #a image=forms_choice.png\n@end\n" }, assets: ["image/forms_choice.png"], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
+  command: { files: { "scenario/forms.lim": "# a\n@bg forms_cmd.png\n" }, assets: ["backgrounds/forms_cmd.png"], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
+  macro: { files: { "scenario/forms.lim": "@define show-bg(place: asset(backgrounds))\n@bg (place)\n@end\n# a\n@show-bg place=forms_macro.png\n" }, assets: ["backgrounds/forms_macro.png"], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
+  with: { files: { "scenario/forms.lim": "@define framed(place: asset(backgrounds))\n@bg (place)\n@content\n@end\n# a\n@with framed place=forms_with.png\n　中身。\n@end\n" }, assets: ["backgrounds/forms_with.png"], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
+  "inline-command": { files: { "scenario/forms.lim": "# a\n　ラジオが鳴る。{@se forms_inline.wav}そして止む。\n" }, assets: ["se/forms_inline.wav"], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
+  "inline-image": { files: { "scenario/forms.lim": "# a\n　{img forms_icon.png}の印。\n" }, assets: ["images/forms_icon.png"], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
+  "html-image": { files: { "scenario/forms.lim": '# a\n@html card\n  <img src="forms_html.png">\n@end\n' }, assets: ["images/forms_html.png"], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
+  "staff-roll-image": { files: { "scenario/forms.lim": "# a\n@staff-roll time=3s\n# 制作\n  ユイ\n\n{img forms_staff.png 80}\n@end\n" }, assets: ["images/forms_staff.png"], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
+  "choice-image": { files: { "scenario/forms.lim": "# a\n@choice\n- 見る -> #a image=forms_choice.png\n@end\n" }, assets: ["images/forms_choice.png"], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
 };
 
 const TEXT_ONLY = { skip: "名前を文字として持つだけで、どの命令が使うかは分からない" };
 const STRUCTURED = { skip: "liminalia.json と cast.json は、素材の参照の項目を構文で書き換える（ほかの項目の同じ名前は、ほかのフォルダの素材のことが多いので挙げない）" };
 
 const TEXT_SOURCES: Record<AssetTextSource, Row> = {
-  scenario: { files: { "scenario/forms.lim": '# a\n@set game.pic = "forms_scn.png"\n' }, assets: ["image/forms_scn.png"], check: TEXT_ONLY, rename: "left" },
-  data: { files: { "data/gallery.json": JSON.stringify({ pics: ["forms_data.png"] }) }, assets: ["image/forms_data.png"], check: TEXT_ONLY, rename: "left" },
-  cast: { files: {}, cast: { フォーム: { model: { type: "sway", src: "forms_cast.png" } } }, assets: ["fgimage/forms_cast.png"], check: TEXT_ONLY, rename: STRUCTURED },
-  config: { files: {}, config: { description: "forms_cfg.png を使う" }, assets: ["image/forms_cfg.png"], check: TEXT_ONLY, rename: STRUCTURED },
+  scenario: { files: { "scenario/forms.lim": '# a\n@set game.pic = "forms_scn.png"\n' }, assets: ["images/forms_scn.png"], check: TEXT_ONLY, rename: "left" },
+  data: { files: { "data/gallery.json": JSON.stringify({ pics: ["forms_data.png"] }) }, assets: ["images/forms_data.png"], check: TEXT_ONLY, rename: "left" },
+  cast: { files: {}, cast: { フォーム: { model: { type: "sway", src: "forms_cast.png" } } }, assets: ["characters/forms_cast.png"], check: TEXT_ONLY, rename: STRUCTURED },
+  config: { files: {}, config: { description: "forms_cfg.png を使う" }, assets: ["images/forms_cfg.png"], check: TEXT_ONLY, rename: STRUCTURED },
   "voice-lock": { files: { "voice-lock.json": JSON.stringify({ lines: { a: { file: "forms_vl.ogg" } } }) }, assets: ["voice/forms_vl.ogg"], check: TEXT_ONLY, rename: "left" },
-  theme: { files: {}, config: { ui: { system: { preset: "forms" } } }, assets: ["image/themes/forms/forms_theme.png"], check: { skip: "選んだテーマが写した素材は、そのテーマが読む" }, rename: { skip: "テーマが写した素材の名前は替えない" } },
-  css: { files: { "ui/screens.css": '.frame { background: url("../assets/image/forms_css.png"); }\n' }, config: { ui: { css: ["ui/screens.css"] } }, assets: ["image/forms_css.png"], check: "ui-css-asset", rename: { file: "ui/screens.css" } },
+  theme: { files: {}, config: { ui: { system: { preset: "forms" } } }, assets: ["images/themes/forms/forms_theme.png"], check: { skip: "選んだテーマが写した素材は、そのテーマが読む" }, rename: { skip: "テーマが写した素材の名前は替えない" } },
+  css: { files: { "ui/screens.css": '.frame { background: url("../assets/images/forms_css.png"); }\n' }, config: { ui: { css: ["ui/screens.css"] } }, assets: ["images/forms_css.png"], check: "ui-css-asset", rename: { file: "ui/screens.css" } },
   template: {
-    files: { "ui/screens/title/title.html": '<template data-part="logo"><img src="assets/image/forms_tpl.png"></template>\n' },
+    files: { "ui/screens/title/title.html": '<template data-part="logo"><img src="assets/images/forms_tpl.png"></template>\n' },
     config: { ui: { templates: { title: "ui/screens/title/title.html" } } },
-    assets: ["image/forms_tpl.png"],
+    assets: ["images/forms_tpl.png"],
     check: { skip: "テンプレートの中の素材は描くときに読む（検査は形だけ）" },
     rename: "left",
   },
-  pack: { files: { "packs/after/pack.json": JSON.stringify({ id: "after" }), "packs/after/scenario/after.lim": "@bg forms_pack.png\n" }, assets: ["bgimage/forms_pack.png"], check: { skip: "パックの台本は lim pack が確かめる" }, rename: "left" },
-  translation: { files: { "lang/en.json": JSON.stringify({ assets: { "image/x.png": "forms_lang.png" } }) }, assets: ["image/forms_lang.png"], check: { skip: "訳の素材の差し替えは訳の検査が見る" }, rename: "left" },
+  pack: { files: { "packs/after/pack.json": JSON.stringify({ id: "after" }), "packs/after/scenario/after.lim": "@bg forms_pack.png\n" }, assets: ["backgrounds/forms_pack.png"], check: { skip: "パックの台本は lim pack が確かめる" }, rename: "left" },
+  translation: { files: { "lang/en.json": JSON.stringify({ assets: { "images/x.png": "forms_lang.png" } }) }, assets: ["images/forms_lang.png"], check: { skip: "訳の素材の差し替えは訳の検査が見る" }, rename: "left" },
   plugin: {
     files: {},
     outside: { "forms-plugin/package.json": JSON.stringify({ name: "forms-plugin", type: "module", exports: { "./studio": "./src/studio.ts" } }), "forms-plugin/src/studio.ts": 'export default { name: "forms", views: [] };\nexport const CORE = "live2d/forms_core.min.js";\n' },
@@ -82,29 +82,29 @@ const TEXT_SOURCES: Record<AssetTextSource, Row> = {
     check: { skip: "プラグインが既定の名前で読む素材は、そのプラグインの検査が見る（live2d-no-core など）" },
     rename: "left",
   },
-  model: { files: { "assets/fgimage/forms_m/forms_m.model3.json": JSON.stringify({ FileReferences: { Textures: ["forms_m.64/texture_00.png"] } }) }, assets: ["fgimage/forms_m/forms_m.64/texture_00.png"], check: { skip: "モデルの中身は描くときに読む" }, rename: "left" },
+  model: { files: { "assets/characters/forms_m/forms_m.model3.json": JSON.stringify({ FileReferences: { Textures: ["forms_m.64/texture_00.png"] } }) }, assets: ["characters/forms_m/forms_m.64/texture_00.png"], check: { skip: "モデルの中身は描くときに読む" }, rename: "left" },
 };
 
 const EXPRESSION = { skip: "式で名前を組み立てるので、どの素材かは実行するまで分からない" };
 
 /** どちらの一覧にも入らない書き方（式、連番、名前の一部、合成の違い、置き場所の違い）。 */
 const MORE: Record<string, Row> = {
-  "命令の行の引数（式）": { files: { "scenario/forms.lim": "# a\n@bg (game.place)\n" }, assets: ["bgimage/forms_expr.png"], check: EXPRESSION, rename: EXPRESSION },
-  "本文の中の命令の引数（式）": { files: { "scenario/forms.lim": "# a\n　ラジオが鳴る。{@se (game.sound)}\n" }, assets: ["sound/forms_inline_expr.wav"], check: EXPRESSION, rename: EXPRESSION },
-  "画像の選択肢（式）": { files: { "scenario/forms.lim": "# a\n@choice\n- 見る -> #a image=(game.pic)\n@end\n" }, assets: ["image/forms_choice_expr.png"], check: EXPRESSION, rename: EXPRESSION },
-  "folder= を式で書いた命令": { files: { "scenario/forms.lim": "# a\n@cg-unlock forms_folder.png folder=(game.folder)\n" }, assets: ["fgimage/forms_folder.png"], check: EXPRESSION, rename: EXPRESSION },
-  "式でつなぐ名前の一部": { files: { "scenario/forms.lim": '# a\n@set game.s = "forms_radio_" + game.n\n' }, assets: ["sound/forms_radio_1.wav", "sound/forms_radio_2.wav"], check: EXPRESSION, rename: EXPRESSION },
-  "@flipbook の連番": { files: { "scenario/forms.lim": "# a\n@flipbook fx/forms_slash_{nn}.png frames=2\n" }, assets: ["image/fx/forms_slash_01.png", "image/fx/forms_slash_02.png"], check: "flipbook-missing", rename: { skip: "連番の一コマだけの名前を替えると連番が崩れる" } },
+  "命令の行の引数（式）": { files: { "scenario/forms.lim": "# a\n@bg (game.place)\n" }, assets: ["backgrounds/forms_expr.png"], check: EXPRESSION, rename: EXPRESSION },
+  "本文の中の命令の引数（式）": { files: { "scenario/forms.lim": "# a\n　ラジオが鳴る。{@se (game.sound)}\n" }, assets: ["se/forms_inline_expr.wav"], check: EXPRESSION, rename: EXPRESSION },
+  "画像の選択肢（式）": { files: { "scenario/forms.lim": "# a\n@choice\n- 見る -> #a image=(game.pic)\n@end\n" }, assets: ["images/forms_choice_expr.png"], check: EXPRESSION, rename: EXPRESSION },
+  "folder= を式で書いた命令": { files: { "scenario/forms.lim": "# a\n@cg-unlock forms_folder.png folder=(game.folder)\n" }, assets: ["characters/forms_folder.png"], check: EXPRESSION, rename: EXPRESSION },
+  "式でつなぐ名前の一部": { files: { "scenario/forms.lim": '# a\n@set game.s = "forms_radio_" + game.n\n' }, assets: ["se/forms_radio_1.wav", "se/forms_radio_2.wav"], check: EXPRESSION, rename: EXPRESSION },
+  "@flipbook の連番": { files: { "scenario/forms.lim": "# a\n@flipbook fx/forms_slash_{nn}.png frames=2\n" }, assets: ["images/fx/forms_slash_01.png", "images/fx/forms_slash_02.png"], check: "flipbook-missing", rename: { skip: "連番の一コマだけの名前を替えると連番が崩れる" } },
   "@flipbook の data=": {
     files: { "scenario/forms.lim": "# a\n@flipbook data=flips#slash\n", "data/flips.json": JSON.stringify({ slash: { image: "fx/forms_dslash_{nn}.png", frames: 2 } }) },
-    assets: ["image/fx/forms_dslash_01.png", "image/fx/forms_dslash_02.png"],
+    assets: ["images/fx/forms_dslash_01.png", "images/fx/forms_dslash_02.png"],
     check: "flipbook-missing",
     rename: { skip: "連番の一コマだけの名前を替えると連番が崩れる" },
   },
-  キャストの差分: { files: {}, cast: { フォーム: { defaultAppearance: "default", appearances: { default: { variants: { normal: { image: "forms_variant.png" } } } } } }, assets: ["fgimage/forms_variant.png"], check: "missing-asset", rename: { file: "cast.json" } },
-  "liminalia.json の ui": { files: {}, config: { ui: { message: { image: "forms_window.png" } } }, assets: ["image/forms_window.png"], check: "missing-asset", rename: { file: "liminalia.json" } },
-  "@html の <img src> の引用の中の、値の前の空白": { files: { "scenario/forms.lim": '# a\n@html card\n  <img src=" forms_html_space.png">\n@end\n' }, assets: ["image/forms_html_space.png"], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
-  "濁点の分かれた名前（NFD）": { files: { "scenario/forms.lim": `# a\n@bg ${"フォームガード.png".normalize("NFC")}\n` }, assets: [`bgimage/${"フォームガード.png".normalize("NFD")}`], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
+  キャストの差分: { files: {}, cast: { フォーム: { defaultAppearance: "default", appearances: { default: { variants: { normal: { image: "forms_variant.png" } } } } } }, assets: ["characters/forms_variant.png"], check: "missing-asset", rename: { file: "cast.json" } },
+  "liminalia.json の ui": { files: {}, config: { ui: { message: { image: "forms_window.png" } } }, assets: ["images/forms_window.png"], check: "missing-asset", rename: { file: "liminalia.json" } },
+  "@html の <img src> の引用の中の、値の前の空白": { files: { "scenario/forms.lim": '# a\n@html card\n  <img src=" forms_html_space.png">\n@end\n' }, assets: ["images/forms_html_space.png"], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
+  "濁点の分かれた名前（NFD）": { files: { "scenario/forms.lim": `# a\n@bg ${"フォームガード.png".normalize("NFC")}\n` }, assets: [`backgrounds/${"フォームガード.png".normalize("NFD")}`], check: "missing-asset", rename: { file: "scenario/forms.lim" } },
   "作品の node_modules に入れたプラグイン": {
     files: { "node_modules/forms-pkg/package.json": JSON.stringify({ name: "forms-pkg", type: "module", exports: { "./studio": "./src/studio.ts" } }), "node_modules/forms-pkg/src/studio.ts": 'export default { name: "forms-pkg", views: [] };\nexport const RUNTIME = "spine/forms_runtime.js";\n' },
     config: { plugins: ["./node_modules/forms-pkg"] },
@@ -113,9 +113,9 @@ const MORE: Record<string, Row> = {
     rename: "left",
   },
   "作品の直下に置いた画面のテンプレートの JS": {
-    files: { "title.html": '<template data-part="logo"></template>\n', "title.js": 'export default () => "image/forms_root_js.png";\n' },
+    files: { "title.html": '<template data-part="logo"></template>\n', "title.js": 'export default () => "images/forms_root_js.png";\n' },
     config: { ui: { templates: { title: "title.html" } } },
-    assets: ["image/forms_root_js.png"],
+    assets: ["images/forms_root_js.png"],
     check: { skip: "画面の JS の中の名前は描くときに使う" },
     rename: "left",
   },
@@ -194,7 +194,7 @@ function mediaFiles(): string[] {
       else if (mediaKindOf(e.name)) out.push(`${folder}/${rel}`);
     }
   };
-  for (const folder of ["bgimage", "fgimage", "image", "bgm", "sound", "voice", "video", "others"]) if (existsSync(join(dir, "assets", folder))) walk(folder, "");
+  for (const folder of ["backgrounds", "characters", "images", "bgm", "se", "voice", "video", "others"]) if (existsSync(join(dir, "assets", folder))) walk(folder, "");
   return out;
 }
 
@@ -376,26 +376,26 @@ describe("素材を指す書き方の表", () => {
 
   it("Live2D のモデルの中のファイル（.moc3、テクスチャ、物理、モーション、表情）は、制作画面でも使っているとみなす", async () => {
     const model = { Version: 3, FileReferences: { Moc: "forms_l2d.moc3", Textures: ["forms_l2d.64/texture_00.png"], Physics: "forms_l2d.physics3.json", Motions: { Idle: [{ File: "motions/forms_idle.motion3.json" }] }, Expressions: [{ Name: "smile", File: "expressions/forms_smile.exp3.json" }] } };
-    const inner = ["forms_l2d.moc3", "forms_l2d.64/texture_00.png", "forms_l2d.physics3.json", "motions/forms_idle.motion3.json", "expressions/forms_smile.exp3.json"].map((f) => `fgimage/forms_l2d/${f}`);
-    setUp({ files: { "assets/fgimage/forms_l2d/forms_l2d.model3.json": JSON.stringify(model) }, assets: inner, cast: { フォーム: { model: { type: "live2d", src: "forms_l2d/forms_l2d.model3.json" } } }, check: TEXT_ONLY, rename: TEXT_ONLY });
+    const inner = ["forms_l2d.moc3", "forms_l2d.64/texture_00.png", "forms_l2d.physics3.json", "motions/forms_idle.motion3.json", "expressions/forms_smile.exp3.json"].map((f) => `characters/forms_l2d/${f}`);
+    setUp({ files: { "assets/characters/forms_l2d/forms_l2d.model3.json": JSON.stringify(model) }, assets: inner, cast: { フォーム: { model: { type: "live2d", src: "forms_l2d/forms_l2d.model3.json" } } }, check: TEXT_ONLY, rename: TEXT_ONLY });
     const server = await import("@liminalia/studio/server");
     const { value: ws } = await quiet(() => server.StudioWorkspace.open(loadProject(dir)));
     const usage = server.assetUsage(ws);
     expect(inner.filter((key) => (usage[key] ?? []).length === 0)).toEqual([]);
     const { value: unused } = await quiet(() => findUnusedAssets(dir, { all: true }));
-    expect(unused.unused.map((u) => u.path).filter((p) => p.startsWith("fgimage/forms_l2d/"))).toEqual([]);
+    expect(unused.unused.map((u) => u.path).filter((p) => p.startsWith("characters/forms_l2d/"))).toEqual([]);
   }, 60_000);
 
   it("訳文の中の本文の中の命令とマクロの引数も、VS Code の F2 が lim rename asset と同じに書き換える", async () => {
-    const text = "@define ring(s: asset(sound))\n@se (s)\n@end\n# a\n　ラジオが鳴る。{@se forms_tr.wav}そして止む。\n@ring s=forms_tr.wav\n";
-    setUp({ files: { "scenario/forms.lim": text }, assets: ["sound/forms_tr.wav"], check: TEXT_ONLY, rename: { file: "scenario/forms.lim" } });
+    const text = "@define ring(s: asset(se))\n@se (s)\n@end\n# a\n　ラジオが鳴る。{@se forms_tr.wav}そして止む。\n@ring s=forms_tr.wav\n";
+    setUp({ files: { "scenario/forms.lim": text }, assets: ["se/forms_tr.wav"], check: TEXT_ONLY, rename: { file: "scenario/forms.lim" } });
     const script = parse(text, "forms", { speakers: [] });
     const made = updateTranslation(null, "en", new Map([["forms", script]]), []).file;
     const key = collectTranslatable(script).find((t) => t.line === 5)!.key;
     made.lines![key]!.text = "The radio plays.{@se forms_tr.wav} Then it stops.";
     mkdirSync(join(dir, "lang"), { recursive: true });
     writeFileSync(join(dir, "lang", "en.json"), JSON.stringify(made, null, 2));
-    const { files, left } = await sameAsLimRename("訳文", "sound/forms_tr.wav", "sound/forms_tr_renamed.wav");
+    const { files, left } = await sameAsLimRename("訳文", "se/forms_tr.wav", "se/forms_tr_renamed.wav");
     expect(left).toEqual([]);
     const after = JSON.parse(files.get("lang/en.json")!) as TranslationFile;
     expect(Object.values(after.lines!).map((e) => e.text)).toContain("The radio plays.{@se forms_tr_renamed.wav} Then it stops.");

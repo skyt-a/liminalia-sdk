@@ -57,6 +57,7 @@ contextBridge.exposeInMainWorld("liminaliaDesktop", {
   packs: () => ipcRenderer.invoke("liminalia:packs"),
   // セーブのファイル（保存先の saves/。Steam の Auto-Cloud で同期できる）。書くのと消すのは、済んだら結果（{ ok, code, message }）を返す
   storage: {
+    deviceId: ipcRenderer.sendSync("liminalia:storage-device"),
     load: () => ipcRenderer.sendSync("liminalia:storage-load"),
     set: (/** @type {unknown} */ key, /** @type {unknown} */ value) => ipcRenderer.invoke("liminalia:storage-set", String(key), String(value)),
     remove: (/** @type {unknown} */ key) => ipcRenderer.invoke("liminalia:storage-remove", String(key)),

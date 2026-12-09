@@ -51,7 +51,7 @@ const app = <T>(page: Page, code: string) => page.evaluate(`(() => { const s = w
 
 try {
   const context = await browser.newContext({ locale: "ja-JP", viewport: { width: 1440, height: 900 } });
-  await context.addInitScript(`localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "0");`);
+  await context.addInitScript(`localStorage.setItem("liminalia.studio.tourDone", "1");`);
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && !/favicon|404|409|autoplay|ERR_FAILED/i.test(m.text()) && errors.push(m.text()));

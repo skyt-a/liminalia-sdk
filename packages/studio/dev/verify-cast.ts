@@ -29,7 +29,7 @@ const castPath = join(project, "cast.json");
 const original = readFileSync(castPath, "utf8");
 // 立ち絵の動きで選ぶ Live2D のモデル（公式のプラグイン live2d のテストの偽のモデル。プラグインは入れない）
 const OFFICIAL_PLUGINS = resolve(resolve(import.meta.dirname, "../../.."), process.env.LIMINALIA_TEST_OFFICIAL_PLUGINS ?? "../liminalia-plugin", "plugins");
-cpSync(join(OFFICIAL_PLUGINS, "live2d/test/fixtures/model"), join(project, "assets/fgimage/l2d"), { recursive: true });
+cpSync(join(OFFICIAL_PLUGINS, "live2d/test/fixtures/model"), join(project, "assets/characters/l2d"), { recursive: true });
 
 const server = spawn(process.execPath, [resolve(import.meta.dirname, "../../cli/bin/lim.mjs"), "studio", project, "--port", String(port)], { stdio: "ignore", env: { ...process.env, LIMINALIA_EXIT_WITH_PARENT: "1" } });
 for (let i = 0; ; i++) {
@@ -113,7 +113,7 @@ await page.screenshot({ path: join(shots, "04-cast-restored.png") });
 await page.keyboard.press("Escape");
 
 // 5. 立ち絵の動き: プラグインが無ければ Live2D を選んでも cast.json に書かず、プラグインが無いことを知らせる。
-//    プラグインを入れてあれば、fgimage の .model3.json を model.src にする
+//    プラグインを入れてあれば、characters の .model3.json を model.src にする
 let motion = page.locator(".chars-field", { hasText: "立ち絵の動き" }).locator("select");
 const readModel = () => (JSON.parse(readFileSync(castPath, "utf8")) as { cast: Record<string, { model?: Record<string, unknown> }> }).cast["アカリ"]?.model;
 expect("立ち絵の動きは、なし、揺らす、Live2D、Spine", JSON.stringify(await motion.locator("option").allTextContents()) === JSON.stringify(["なし", "揺らす", "Live2D", "Spine"]), await motion.locator("option").allTextContents());

@@ -49,7 +49,7 @@ describe.skipIf(!e2e)("パーツ合成の立ち絵（ブラウザ）", { timeout
     project = await startProject({
       scenario: { a: "@window show\n@chara ユイ normal\nひとつめ。\n@chara ユイ normal+blue\nふたつめ。\n" },
       config: { entry: "a" },
-      files: { "assets/fgimage/yui/body.png": BODY, "assets/fgimage/yui/top.png": TOP },
+      files: { "assets/characters/yui/body.png": BODY, "assets/characters/yui/top.png": TOP },
       before: (dir) => writeFileSync(join(dir, "cast.json"), JSON.stringify(cast)),
     });
   });

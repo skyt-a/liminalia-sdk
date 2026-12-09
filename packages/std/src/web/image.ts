@@ -110,7 +110,7 @@ async function showImage(ctx: RenderContext, a: Args, wait: boolean): Promise<vo
   const item: S.PlacedImage = {
     kind: "image",
     file: str(a.file),
-    folder: str(a.folder, "fgimage"),
+    folder: str(a.folder, "characters"),
     name: str(a.name),
     x: num(a.x),
     y: num(a.y),
@@ -232,7 +232,7 @@ async function showBlendMovie(ctx: RenderContext, a: Args, wait: boolean): Promi
   const b: S.Blend & { movie: S.BlendMovie } = {
     name: str(a.name),
     graphic: "",
-    folder: "image",
+    folder: "images",
     color: "",
     mode: str(a.mode, "multiply"),
     opacity: Math.max(0, Math.min(1, num(a.opacity, 255) / 255)),
@@ -269,7 +269,7 @@ async function showBlend(ctx: RenderContext, a: Args, wait: boolean): Promise<vo
   const b: S.Blend = {
     name: str(a.name),
     graphic: str(a.graphic),
-    folder: str(a.folder, "image"),
+    folder: str(a.folder, "images"),
     color: str(a.color),
     mode: str(a.mode, "multiply"),
     opacity: Math.max(0, Math.min(1, num(a.opacity, 255) / 255)),

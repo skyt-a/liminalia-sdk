@@ -71,6 +71,40 @@ export class ReadSet {
     }
   }
 
+  /** 別の ReadSet の既読をすべて和集合で足す（複数端末・複数タブ同期のマージ保護用）。新しく増えたら true。 */
+  union(other: ReadSet): boolean {
+    let added = false;
+    for (const [file, keys] of other.files) {
+      const dest = this.keysOf(file);
+      for (const k of keys) {
+        if (!dest.has(k)) {
+          dest.add(k);
+          added = true;
+        }
+      }
+    }
+    for (const [file, lines] of other.legacy) {
+      const before = this.legacy.get(file)?.size ?? 0;
+      this.addLines(file, [...lines]);
+      if ((this.legacy.get(file)?.size ?? 0) > before) added = true;
+    }
+    if (added) this.dirty = true;
+    return added;
+  }
+
+  /** other に記録されている既読をすべて含んでいるか。 */
+  containsAll(other: ReadSet): boolean {
+    for (const [file, keys] of other.files) {
+      const own = this.files.get(file);
+      for (const k of keys) if (!own?.has(k)) return false;
+    }
+    for (const [file, lines] of other.legacy) {
+      const own = this.legacy.get(file);
+      for (const l of lines) if (!own?.has(l)) return false;
+    }
+    return true;
+  }
+
   /** そのファイルに、鍵に移していない行の既読があるか。 */
   hasLegacy(file: string): boolean {
     return this.legacy.has(file);

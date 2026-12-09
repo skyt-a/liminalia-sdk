@@ -49,6 +49,7 @@ export const PLAY_HANDLERS: Record<string, (args: Args, ctx: CommandContext) => 
     ctx.resumeHere();
     // 描画側は選んだ持ち物の名前（やめたら null）を返す。画面なしでは選ばなかったことにする
     const value = await ctx.present(a, true);
+    if (ctx.signal.aborted) return;
     ctx.runtime.setVariable(s(a.variable), typeof value === "string" ? value : "");
   },
   // ---- システム画面への要求 ----
@@ -195,12 +196,14 @@ export const PLAY_HANDLERS: Record<string, (args: Args, ctx: CommandContext) => 
   "text-input": async (a, ctx) => {
     ctx.resumeHere();
     const value = await ctx.present(a, true);
+    if (ctx.signal.aborted) return;
     ctx.runtime.setVariable(s(a.variable), typeof value === "string" ? value : s(a.initial));
   },
   dialog: async (a, ctx) => {
     ctx.resumeHere();
     // 描画側は confirm なら true / false、input なら入力した文字（取り消しは null）を返す。画面なしでは OK を押したことにする。
     const value = await ctx.present(a, true);
+    if (ctx.signal.aborted) return;
     let ok = value !== false && value !== null;
     if (a.type === "input" && ok) {
       if (a.variable !== undefined) ctx.runtime.setVariable(s(a.variable), typeof value === "string" ? value : "");

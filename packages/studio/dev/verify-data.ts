@@ -104,14 +104,14 @@ try {
   await page.waitForTimeout(500);
   await page.locator('.dform-view:visible button.primary', { hasText: "作成" }).click();
   await page.waitForTimeout(1500);
-  let codex: unknown = null;
+  let archive: unknown = null;
   try {
-    codex = JSON.parse(readFileSync(join(project, "data/codex.json"), "utf8"));
+    archive = JSON.parse(readFileSync(join(project, "data/archive.json"), "utf8"));
   } catch {
-    codex = null;
+    archive = null;
   }
-  expect("無いデータを作れる", !!codex && typeof codex === "object", codex);
-  await page.screenshot({ path: join(shots, "03-codex.png") });
+  expect("無いデータを作れる", !!archive && typeof archive === "object", archive);
+  await page.screenshot({ path: join(shots, "03-archive.png") });
   expect("画面の誤りが無い", errors.length === 0, errors);
 } finally {
   await browser.close();

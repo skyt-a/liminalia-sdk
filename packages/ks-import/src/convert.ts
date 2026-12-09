@@ -627,6 +627,7 @@ export function convert(source: string, file: string, options: ConvertOptions = 
       if (expr === null) {
         report("error", "manual-cond", `cond の式を変換できません: ${cond}`);
       } else {
+        flushLine();
         emit(`@if ${expr}`);
         depth++;
         condOpened = true;
@@ -1044,7 +1045,7 @@ export function convert(source: string, file: string, options: ConvertOptions = 
         command("voice-auto", [/^[^\s"=]+$/.test(who) ? who : str(who)], [
           ["pattern", str(pattern.replace(/\{number\}/g, "{n}")), null],
           ["next", v("number", "0"), null],
-          ["folder", "sound", "voice"],
+          ["folder", "se", "voice"],
           ["start", "false", "true"],
         ]);
         return "mapped";

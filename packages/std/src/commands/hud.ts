@@ -97,8 +97,8 @@ const hudButtonCommand: CommandDefinition = {
   params: {
     name: t.required(t.string(NAME_DOC)),
     call: { type: { kind: "target" }, required: true, doc: "押したときに呼ぶ場面（#ラベル、ファイル#ラベル）。@return か次のラベルで戻る" },
-    image: t.asset("image", "ボタンの画像（省くと label の文字のボタン）"),
-    hover: t.asset("image", "マウスを載せたときの画像"),
+    image: t.asset("images", "ボタンの画像（省くと label の文字のボタン）"),
+    hover: t.asset("images", "マウスを載せたときの画像"),
     label: t.text("ボタンの文字（image を省いたとき。読み上げにも使う）"),
     x: t.number("左端（px）", "0"),
     y: t.number("上端（px）", "0"),

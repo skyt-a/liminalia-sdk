@@ -8,7 +8,7 @@ export { readLoopTags };
 export { SOUND_FILTERS, soundFilter, type SoundFilter, type SoundFilterType } from "./audio-filter.ts";
 
 /** 音を読むフォルダ。 */
-export type AudioFolder = "bgm" | "sound" | "voice";
+export type AudioFolder = "bgm" | "se" | "voice";
 /** 音量をまとめて掛ける系統（設定画面の音量の単位）。 */
 export type AudioBus = "bgm" | "sound" | "voice" | "ambience";
 type Bus = AudioBus;
@@ -110,7 +110,7 @@ function createContext(): AudioContext {
 export class AudioPlayer {
   readonly context = createContext();
   /** 展開した音の控え（系統ごとに上限を持ち、超えたら長く使っていないものから捨てる）。 */
-  private readonly buffers: Record<AudioFolder, AudioCache<AudioBuffer>> = {
+  private readonly buffers: Record<"bgm" | "sound" | "voice", AudioCache<AudioBuffer>> = {
     bgm: new AudioCache<AudioBuffer>(AUDIO_CACHE_LIMITS.bgm, bufferBytes),
     sound: new AudioCache<AudioBuffer>(AUDIO_CACHE_LIMITS.sound, bufferBytes),
     voice: new AudioCache<AudioBuffer>(AUDIO_CACHE_LIMITS.voice, bufferBytes),
@@ -402,7 +402,7 @@ export class AudioPlayer {
   async playSe(channel: string, file: string, volume: number, loop: boolean, fadeMs: number, o: PlayOptions = {}): Promise<void> {
     this.stopSe(channel, 0);
     const token = this.seTokens.get(channel) ?? 0;
-    const node = await this.start(o.ambience ? "ambience" : "sound", "sound", file, volume, loop, fadeMs, o);
+    const node = await this.start(o.ambience ? "ambience" : "sound", "se", file, volume, loop, fadeMs, o);
     // 読み込んでいる間に同じチャンネルの次の音や止める指示が来ていたら鳴らさない
     if (node && token !== (this.seTokens.get(channel) ?? 0)) {
       node.source.stop();
@@ -421,7 +421,7 @@ export class AudioPlayer {
    * 読み込み中なら鳴らさない（最初の数文字が鳴らなくても、文字の表示を待たせない）。
    */
   playBlip(file: string, volume: number): void {
-    const url = this.url("sound", file);
+    const url = this.url("se", file);
     const loaded = this.blips.get(url);
     if (!loaded) {
       if (this.blips.has(url)) return;
@@ -471,7 +471,7 @@ export class AudioPlayer {
    * ボイスを鳴らす（同じボイスのチャンネルで鳴っているボイスは止める。チャンネルの既定は 1）。speaker は話者ごとの音量と口パクを引くための名前。
    * 二人が同時に話すときは、二つ目を別のチャンネル（2 など）で鳴らす。filter は音のフィルター（電話越しなど）。
    */
-  async playVoice(folder: "voice" | "sound", file: string, volume: number, speaker: string | null, o: { channel?: number; filter?: SoundFilter | null } = {}): Promise<void> {
+  async playVoice(folder: "voice" | "se", file: string, volume: number, speaker: string | null, o: { channel?: number; filter?: SoundFilter | null } = {}): Promise<void> {
     const channel = o.channel ?? 1;
     this.stopVoiceChannel(channel, 0);
     const token = (this.voiceTokens.get(channel) ?? 0) + 1;
@@ -624,7 +624,7 @@ export class AudioPlayer {
     this.stopSample(0);
     const token = this.sampleToken;
     const bus: Bus = kind === "bgm" ? "bgm" : kind === "se" ? "sound" : "voice";
-    const node = await this.start(bus, kind === "se" ? "sound" : kind, file, 100, false, 0);
+    const node = await this.start(bus, kind, file, 100, false, 0);
     if (!node) return;
     if (token !== this.sampleToken) return void node.source.stop();
     this.sample = node;
@@ -732,7 +732,9 @@ export class AudioPlayer {
       source.stop();
       node.tail.disconnect();
       node.filter?.output.disconnect();
-      this.probes.set(url, Promise.resolve({ ranged: false, total: probe.total, tags: probe.tags }));
+      if (!(typeof e === "object" && e !== null && (e as { name?: unknown }).name === "NotAllowedError")) {
+        this.probes.set(url, Promise.resolve({ ranged: false, total: probe.total, tags: probe.tags }));
+      }
       return null;
     }
     // ループの区間の頭は、曲の長さが分かってから確かめる

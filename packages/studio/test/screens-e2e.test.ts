@@ -9,7 +9,6 @@ import { openGameSection } from "./game-section.ts";
 
 /**
  * 制作画面の操作を、lim studio を立てて Chromium で確かめる（三回目の洗い出しの不具合を止めるもの）。
- * - ブロック表示: その場の編集の Home と End、検索の欄の Esc、置換して次へ
  * - ゲームの設定: 配置の編集の数の欄と画面の外、エンディングの名前の欄と見本、差し替えた画面の札
  * - キャラクター: プラグインの無い Live2D を選んでも cast.json に書かない
  * Chrome が要るので、LIMINALIA_E2E_BROWSER=1 のときだけ動かす。
@@ -43,7 +42,6 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の操作（lim
   let page: Page;
   const errors: string[] = [];
 
-  const app = <T>(code: string) => page.evaluate(`(async () => { const s = window.__liminaliaStudioApp; const ed = s.debug.editor; ${code} })()`) as Promise<T>;
   const showView = (id: string) => page.evaluate((v) => (window as unknown as { __liminaliaStudio: { showView(id: string): void } }).__liminaliaStudio.showView(v), id);
   const view = (id: string): Locator => page.locator(`.view-surface[data-view="${id}"]`);
   const readJson = (path: string) => JSON.parse(readFileSync(join(dir, path), "utf8")) as Record<string, unknown>;
@@ -70,7 +68,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の操作（lim
     });
     browser = await chromium.launch({ executablePath: findChromium(), args: ["--mute-audio"] });
     const context = await browser.newContext({ locale: "ja-JP", viewport: { width: 1440, height: 900 } });
-    await context.addInitScript('localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "1")');
+    await context.addInitScript('localStorage.setItem("liminalia.studio.tourDone", "1")');
     page = await context.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(url);
@@ -82,78 +80,6 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の操作（lim
     await browser?.close();
     server?.kill();
     if (dir) rmSync(dir, { recursive: true, force: true });
-  });
-
-  describe("ブロック表示", () => {
-    /** 地の文の行を押してその場の編集を始める。 */
-    const startEditing = async (line: number) => {
-      await showView("desk");
-      await app(`await s.open("start", ${line}); s.debug.setBlockMode(true)`);
-      const target = page.locator(`.blk-text[data-edit-line="${line}"]`);
-      await target.waitFor();
-      await target.scrollIntoViewIfNeeded();
-      await target.click();
-      await page.waitForTimeout(200);
-      await target.click();
-      await page.waitForFunction(() => document.querySelector(".blk-list")?.getAttribute("contenteditable") === "plaintext-only");
-    };
-    const caret = () =>
-      page.evaluate(() => {
-        const sel = getSelection()!;
-        const list = document.querySelector(".blk-list")!;
-        return { off: sel.focusOffset, len: sel.focusNode?.textContent?.length ?? -1, scroll: list.parentElement!.scrollTop };
-      });
-
-    it("その場の編集で Home と End は、一覧を動かさずにカーソルを行の頭と終わりへ動かす", async () => {
-      await startEditing(39);
-      const start = await caret();
-      await page.keyboard.press("End");
-      const end = await caret();
-      expect(end.off).toBe(end.len);
-      expect(Math.abs(end.scroll - start.scroll)).toBeLessThan(40);
-      await page.keyboard.press("Home");
-      const home = await caret();
-      expect(home.off).toBe(0);
-      expect(Math.abs(home.scroll - start.scroll)).toBeLessThan(40);
-      // 打った字はカーソルの所に入る
-      await page.keyboard.type("前");
-      await page.keyboard.press("Escape");
-      await page.keyboard.press("Control+Z").catch(() => undefined);
-    });
-
-    it("検索の欄でボタンに入力があっても、Esc で閉じる", async () => {
-      await showView("desk");
-      await app(`await s.open("start", 1); s.debug.setBlockMode(true)`);
-      await page.locator(".blk-list").click({ position: { x: 5, y: 5 } });
-      await page.keyboard.press("Control+f");
-      await page.locator(".blk-find:not([hidden])").waitFor();
-      await page.locator(".blk-find-toggle").click();
-      await page.locator(".blk-find-action").first().focus();
-      await page.keyboard.press("Escape");
-      await expect.poll(() => page.locator(".blk-find").isHidden()).toBe(true);
-    });
-
-    it("置き換える文字に探す文字が入っていても、置換して次へで同じ所を繰り返さない", async () => {
-      await showView("desk");
-      await app(`await s.open("start", 1); s.debug.setBlockMode(true)`);
-      const before = await app<string>("return ed.text()");
-      await page.locator(".blk-list").click({ position: { x: 5, y: 5 } });
-      await page.keyboard.press("Control+f");
-      await page.locator(".blk-find-input").first().fill("天文台");
-      await expect.poll(() => page.locator(".blk-find-count").textContent()).toMatch(/^1 \/ \d+$/);
-      const total = Number(((await page.locator(".blk-find-count").textContent()) ?? "").split("/")[1]);
-      await page.locator(".blk-find-row:not([hidden]) .blk-find-input").nth(1).fill("天文台の跡");
-      for (let i = 0; i < 3; i++) {
-        await page.locator(".blk-find-action").first().click();
-        await expect.poll(() => page.locator(".blk-find-count").textContent()).toBe(`${i + 2} / ${total}`);
-      }
-      const text = await app<string>("return ed.text()");
-      expect(text).not.toContain("の跡の跡");
-      expect(text.split("天文台の跡").length - 1).toBe(3);
-      await page.keyboard.press("Escape");
-      // 元に戻す
-      await app(`ed.replaceAll(${JSON.stringify(before)})`);
-    });
   });
 
   describe("ゲームの設定", () => {

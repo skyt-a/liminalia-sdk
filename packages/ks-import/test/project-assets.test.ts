@@ -35,7 +35,7 @@ describe("TyranoScript の作品のフォルダ", () => {
   it("素材を同じ名前のフォルダへ写し、TyranoScript のプラグイン（others/plugin）は写さない", () => {
     out = mkdtempSync(join(tmpdir(), "liminalia-tyrano-assets-"));
     const r = copyTyranoAssets(join(FIXTURES, "builder-project"), out);
-    expect(r.copied.sort()).toEqual(["bgimage/room.png", "bgm/morning.ogg", "fgimage/chara/akari/normal.png"]);
+    expect(r.copied.sort()).toEqual(["backgrounds/room.png", "bgm/morning.ogg", "characters/chara/akari/normal.png"]);
     expect(existsSync(join(out, "others/plugin/sample/button.png"))).toBe(false);
     // 二回目は同じものとして数え、写し直さない
     expect(copyTyranoAssets(join(FIXTURES, "builder-project"), out)).toMatchObject({ copied: [], same: 3 });

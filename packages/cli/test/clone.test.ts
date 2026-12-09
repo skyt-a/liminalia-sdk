@@ -72,23 +72,23 @@ describe("書き出しの素材の写し（複製と空き）", () => {
   it("フォルダごとにまとめて写し、名前の変わるもの・- で始まる名前・空白のある名前・千を超える数も写す", { timeout: 30_000 }, () => {
     const d = temp();
     const src = join(d, "assets");
-    mkdirSync(join(src, "bgimage", "sub dir"), { recursive: true });
+    mkdirSync(join(src, "backgrounds", "sub dir"), { recursive: true });
     mkdirSync(join(src, "sound"), { recursive: true });
     const pairs = [];
     for (let i = 0; i < 1200; i++) {
       writeFileSync(join(src, "sound", `s${i}.ogg`), `s${i}`);
       pairs.push({ from: join(src, "sound", `s${i}.ogg`), to: join(d, "out", "sound", `s${i}.ogg`) });
     }
-    writeFileSync(join(src, "bgimage", "sub dir", "-a b.png"), "png");
-    pairs.push({ from: join(src, "bgimage", "sub dir", "-a b.png"), to: join(d, "out", "bgimage", "sub dir", "-a b.png") });
-    pairs.push({ from: join(src, "bgimage", "sub dir", "-a b.png"), to: join(d, "out", "renamed.png") });
+    writeFileSync(join(src, "backgrounds", "sub dir", "-a b.png"), "png");
+    pairs.push({ from: join(src, "backgrounds", "sub dir", "-a b.png"), to: join(d, "out", "backgrounds", "sub dir", "-a b.png") });
+    pairs.push({ from: join(src, "backgrounds", "sub dir", "-a b.png"), to: join(d, "out", "renamed.png") });
     copyFiles(pairs, planCopy(pairs, join(d, "out")));
     expect(readdirSync(join(d, "out", "sound"))).toHaveLength(1200);
     expect(readFileSync(join(d, "out", "sound", "s1199.ogg"), "utf8")).toBe("s1199");
-    expect(readFileSync(join(d, "out", "bgimage", "sub dir", "-a b.png"), "utf8")).toBe("png");
+    expect(readFileSync(join(d, "out", "backgrounds", "sub dir", "-a b.png"), "utf8")).toBe("png");
     expect(readFileSync(join(d, "out", "renamed.png"), "utf8")).toBe("png");
     // 写したものを書き換えても、元は変わらない（複製は書き換えたところから別のものになる）
     writeFileSync(join(d, "out", "renamed.png"), "changed");
-    expect(readFileSync(join(src, "bgimage", "sub dir", "-a b.png"), "utf8")).toBe("png");
+    expect(readFileSync(join(src, "backgrounds", "sub dir", "-a b.png"), "utf8")).toBe("png");
   });
 });

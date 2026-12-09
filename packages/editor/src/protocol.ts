@@ -130,10 +130,10 @@ export const STUDIO_PLUGIN_HEADER = "x-liminalia-studio";
 /** デスクトップ版の制作画面のウィンドウに置く口の名前。ブラウザで開いた制作画面（lim studio）には無い。 */
 export const STUDIO_DESKTOP_GLOBAL = "liminaliaDesktop";
 /** 口の呼び名（invoke のチャンネルは studio:<名前>）。 */
-export const STUDIO_DESKTOP_CHANNELS = ["pickPluginFolder", "pickAssetFiles", "pickSettingsPath", "showFile", "focusStagePopup", "tourSeen", "markTourSeen", "setTheme", "askLoadPlugins", "notify", "testPlayReply"] as const;
+export const STUDIO_DESKTOP_CHANNELS = ["pickPluginFolder", "pickAssetFiles", "pickSettingsPath", "pickPlaytestKnowledge", "showFile", "focusStagePopup", "tourSeen", "markTourSeen", "setTheme", "askLoadPlugins", "notify", "testPlayReply"] as const;
 
 /**
- * 素材のファイルを選ぶ画面（pickAssetFiles）に渡すもの。kind は素材の種類（fgimage など）、folder はその中のフォルダ（キャラクターの画像の
+ * 素材のファイルを選ぶ画面（pickAssetFiles）に渡すもの。kind は素材の種類（characters など）、folder はその中のフォルダ（キャラクターの画像の
  * フォルダなど。無ければ種類のフォルダ）。extensions は選べる拡張子（. を除く。空ならすべて）。
  */
 export interface AssetFilePick {
@@ -166,6 +166,8 @@ export interface StudioDesktopApi {
   pickAssetFiles(pick: AssetFilePick): Promise<PickedFile[]>;
   /** 設定に使うファイルやフォルダを OS の画面で選び、base からの相対パスを返す（やめたら null）。 */
   pickSettingsPath(pick: SettingsPathPick): Promise<string | null>;
+  /** OS の選択画面から指定した前作資料を読み、テストプレイ用の抜粋を返す。 */
+  pickPlaytestKnowledge(kind: "file" | "project"): Promise<string | null>;
   /** 作品の中のファイル（作品のフォルダからの相対パス）を、OS のファイルの画面（Finder・エクスプローラー）で選んだ状態で開く。 */
   showFile(path: string): Promise<void>;
   /** この作品の別ウィンドウのプレビューを前に出す。無い場合は false。 */
@@ -447,7 +449,7 @@ export interface ProjectInfo {
  */
 export type AssetIndex = Record<string, string[]>;
 
-export const ASSET_FOLDERS = ["bgimage", "fgimage", "image", "bgm", "sound", "video"] as const;
+export const ASSET_FOLDERS = ["backgrounds", "characters", "images", "bgm", "se", "video"] as const;
 
 export interface FileInfo {
   file: string;
@@ -692,7 +694,7 @@ export const STUDIO_SHARED_KEYS = ["sceneMarks", "castNotes", "faces", "heads", 
 export interface StudioState {
   /** キャスト名 → 立ち絵から顔を切り出す位置。無ければ FACE_CROP。 */
   faces?: Record<string, FaceCrop>;
-  /** 立ち絵の画像のパス（fgimage から）→ 確認した頭の測定点（「頭の大きさを揃える」が使う）。 */
+  /** 立ち絵の画像のパス（characters から）→ 確認した頭の測定点（「頭の大きさを揃える」が使う）。 */
   heads?: Record<string, HeadMark>;
   /** 地図の場面の id（MapNode.id）→ 書き手が動かした位置（地図の座標。倍率 100% の px）。 */
   mapPositions?: Record<string, { x: number; y: number }>;
@@ -916,8 +918,8 @@ export const FACE_CROP: FaceCrop = { x: 50, y: 6, size: 200 };
 // ---- POST /asset（素材を足す） ----
 
 /**
- * POST /asset?kind=fgimage&path=chara/a.png[&overwrite=1]。本文はファイルの中身そのもの。
- * kind は素材のフォルダ（bgimage・fgimage・image・bgm・sound・video・others など、paths.assets の下）。
+ * POST /asset?kind=characters&path=chara/a.png[&overwrite=1]。本文はファイルの中身そのもの。
+ * kind は素材のフォルダ（backgrounds・characters・image・bgm・sound・video・others など、paths.assets の下）。
  * 同じ名前のファイルがあれば、overwrite が無いと 409（exists: true）。
  */
 export type AssetUploadResult = { ok: true; kind: string; path: string; undo?: string } | { ok: false; exists: true };
@@ -1693,7 +1695,7 @@ export type Replaceable =
   | "extra"
   | "flowchart"
   | "indicator"
-  | "codex"
+  | "archive"
   | "toast"
   | "choice"
   | "name"

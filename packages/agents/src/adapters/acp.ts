@@ -48,7 +48,7 @@ export async function startAcp(def: AgentDefinition, start: SessionStart): Promi
       const full: Record<string, unknown> = { ...seen, ...Object.fromEntries(Object.entries(tool).filter(([, v]) => v !== undefined && v !== null)) };
       const kind = approvalKind(typeof full.kind === "string" ? full.kind : toolKinds.get(String(tool.toolCallId ?? "")));
       const paths = acpPaths(full);
-      const mcpTool = start.mcp ? acpProjectMcpTool(full, start.mcp.name, kind) : null;
+      const mcpTool = start.mcp ? acpProjectMcpTool(full, start.mcp.name, kind, start.readOnlyMcpTools) : null;
       const options: ApprovalOption[] = [];
       if (Array.isArray(params.options)) for (const option of params.options) {
         if (!option || typeof option.optionId !== "string" || !option.optionId) continue;
@@ -59,7 +59,10 @@ export async function startAcp(def: AgentDefinition, start: SessionStart): Promi
       }
       // 相談では、許された読み取りだけを一度許可する。エージェントの永続設定は変えない。
       if (start.readOnly || options.length === 0) {
-        const readable = mcpTool && isProjectMcpRead(normalizeToolName(mcpTool)) && paths.every((p) => inside(start.cwd, p) && containedPath(start.cwd, p));
+        const named = mcpTool ? normalizeToolName(mcpTool) : "";
+        // 相談でも、許した MCP の道具だけは使わせる
+        const allowed = !!start.mcp && !!start.readOnlyMcpTools?.some((t) => named === `${start.mcp!.name.toLowerCase()}.${t.toLowerCase()}`);
+        const readable = allowed || (mcpTool && isProjectMcpRead(named) && paths.every((p) => inside(start.cwd, p) && containedPath(start.cwd, p)));
         const answer = (readable && options.find((o) => o.kind === "allow_once")) || options.find((o) => o.kind === "reject_once");
         return answer ? { outcome: { outcome: "selected", optionId: answer.id } } : { outcome: { outcome: "cancelled" } };
       }
@@ -155,7 +158,7 @@ export async function startAcp(def: AgentDefinition, start: SessionStart): Promi
   const info = (init.agentInfo ?? {}) as { name?: string; version?: string };
   const promptCaps = ((init.agentCapabilities as Record<string, unknown> | undefined)?.promptCapabilities ?? {}) as Record<string, unknown>;
   const supportsImage = promptCaps.image === true;
-  const capabilities: AgentCapabilities = { streaming: true, cancel: true, approvals: true, followUp: true, mcp: true, toolEvents: true };
+  const capabilities: AgentCapabilities = { streaming: true, cancel: true, approvals: true, followUp: true, mcp: true, toolEvents: true, images: supportsImage };
   let first = true;
 
   return {
@@ -333,10 +336,16 @@ function approvalKind(kind: string | undefined): "edit" | "command" | "tool" | "
  * ACP の toolCall（title・name・toolName・_meta）からプロジェクト MCP のツール名を拾う。
  * サーバー名付きの形（mcp__liminalia__scene_context 等）に加え、コマンド・編集以外で先頭語が読み取り専用ツール名に一致する場合も補完する。
  */
-export function acpProjectMcpTool(full: Record<string, unknown>, mcpName: string, kind: "edit" | "command" | "tool" | "read"): string | null {
+export function acpProjectMcpTool(
+  full: Record<string, unknown>,
+  mcpName: string,
+  kind: "edit" | "command" | "tool" | "read",
+  readOnlyTools?: readonly string[],
+): string | null {
   const meta = full._meta && typeof full._meta === "object" ? (full._meta as Record<string, unknown>) : null;
   const cc = meta?.claudeCode && typeof meta.claudeCode === "object" ? (meta.claudeCode as Record<string, unknown>) : null;
-  const candidates = [meta?.toolName, meta?.tool_name, cc?.toolName, full.toolName, full.name, full.title].filter((v): v is string => typeof v === "string" && v.trim() !== "");
+  const nameCandidates = [meta?.toolName, meta?.tool_name, cc?.toolName, full.toolName, full.name].filter((v): v is string => typeof v === "string" && v.trim() !== "");
+  const candidates = typeof full.title === "string" && full.title.trim() !== "" ? [...nameCandidates, full.title] : nameCandidates;
   const serverPattern = new RegExp(`(?:mcp__${mcpName}__|mcp_${mcpName}_|\\b${mcpName}\\s*[:/.]\\s*)([\\w-]+)`, "i");
   for (const raw of candidates) {
     const norm = normalizeToolName(raw);
@@ -345,9 +354,10 @@ export function acpProjectMcpTool(full: Record<string, unknown>, mcpName: string
     if (embedded) return `${mcpName.toLowerCase()}.${embedded[1]!.toLowerCase()}`;
   }
   if (kind !== "edit" && kind !== "command") {
-    for (const raw of candidates) {
+    const allowedExtra = readOnlyTools ? new Set(readOnlyTools.map((t) => t.toLowerCase())) : null;
+    for (const raw of nameCandidates) {
       const head = /^\s*([a-z][a-z0-9_]*)(?:\s*\(|\s|$)/i.exec(raw)?.[1]?.toLowerCase();
-      if (head && PROJECT_MCP_READ_TOOLS.includes(head)) return `${mcpName.toLowerCase()}.${head}`;
+      if (head && (PROJECT_MCP_READ_TOOLS.includes(head) || allowedExtra?.has(head))) return `${mcpName.toLowerCase()}.${head}`;
     }
   }
   return null;

@@ -49,6 +49,7 @@ async function copyToClipboard(text: string): Promise<boolean> {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
+    // Clipboard API が拒否された環境では textarea 選択コピーを試す
     const area = document.createElement("textarea");
     area.value = text;
     Object.assign(area.style, { position: "fixed", opacity: "0", pointerEvents: "none" });
@@ -57,6 +58,7 @@ async function copyToClipboard(text: string): Promise<boolean> {
     try {
       return document.execCommand("copy");
     } catch {
+      // execCommand も使えない環境では false で呼び出し側に知らせる
       return false;
     } finally {
       area.remove();
@@ -338,7 +340,7 @@ class DefaultSystem implements SystemController, SessionOwner {
     // 作品の演出が使うシステム画面の層（RenderContext.systemLayer）と、ロードの終わり（組み立て直しが済んだ）
     env.host.systemLayer = this.layer;
     env.host.context.on("restore", () => this.loadRestored());
-    this.bar = new MenuBar((a) => void this.act(a), env.project.ui?.menuBar, (path) => env.host.context.asset("image", path), (name) => this.screenLabel(name));
+    this.bar = new MenuBar((a) => void this.act(a), env.project.ui?.menuBar, (path) => env.host.context.asset("images", path), (name) => this.screenLabel(name));
     // 作品が帯の見た目を差し替えていれば、標準の帯は置かずにそれを置く
     this.customBar = env.screens?.menuBar ? this.makeCustomBar(env.screens.menuBar) : null;
     this.layer.append(this.customBar ?? this.bar.el);
@@ -494,7 +496,7 @@ class DefaultSystem implements SystemController, SessionOwner {
     // タイトル画面の背景があれば、暗くして敷く（ページに組み込んだときに、真っ黒な四角にならないように）
     const background = resolveTitle(this.env.project.ui?.title, (c) => systemCondition(c, this.system))?.background;
     if (background) {
-      const url = this.env.host.context.asset("bgimage", background).replace(/"/g, '\\"');
+      const url = this.env.host.context.asset("backgrounds", background).replace(/"/g, '\\"');
       gate.style.backgroundImage = `linear-gradient(rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.55)), url("${url}")`;
       gate.classList.add("has-image");
     }
@@ -502,6 +504,7 @@ class DefaultSystem implements SystemController, SessionOwner {
       "click",
       (e) => {
         e.stopPropagation();
+        void this.host.audio.unlock().catch(() => undefined);
         void this.boot();
       },
       { once: true },
@@ -526,7 +529,11 @@ class DefaultSystem implements SystemController, SessionOwner {
     if (window.liminaliaDesktop?.update?.startup) void this.offerUpdate(false);
     // 注意書き（同意しなければ始めない）
     if (!(await this.showContentWarning())) return;
-    await this.host.audio.unlock();
+    let unlockTimer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      this.host.audio.unlock().catch(() => undefined),
+      new Promise<void>((r) => { unlockTimer = setTimeout(r, 1000); }),
+    ]).finally(() => clearTimeout(unlockTimer));
     // 起動の演出（WebPlugin.splash。無ければ liminalia.json の ui.splash）は、立ち上げてから一度だけ
     if (this.env.splash && !this.splashed) {
       this.splashed = true;
@@ -538,7 +545,7 @@ class DefaultSystem implements SystemController, SessionOwner {
     } else if (this.env.project.ui?.splash && !this.splashed) {
       this.splashed = true;
       try {
-        await playSplash(this.layer, this.env.project.ui.splash, { asset: (path) => this.host.context.asset("image", path) });
+        await playSplash(this.layer, this.env.project.ui.splash, { asset: (path) => this.host.context.asset("images", path) });
       } catch (e) {
         console.warn("起動時の演出（ui.splash）を表示できません", e);
       }
@@ -687,7 +694,7 @@ class DefaultSystem implements SystemController, SessionOwner {
   private renderTitle(): void {
     // クリアの状況などで変わるタイトル（ui.title.variants）
     const t = resolveTitle(this.env.project.ui?.title, (c) => systemCondition(c, this.system));
-    const asset = (kind: "bgimage" | "image", path: string) => this.env.host.context.asset(kind, path);
+    const asset = (kind: "backgrounds" | "images", path: string) => this.env.host.context.asset(kind, path);
     if (t?.bgm && !this.titleBgm) {
       this.titleBgm = true;
       void this.env.host.audio.playBgm(t.bgm, t.bgmVolume ?? 100, true, 1000);
@@ -750,7 +757,7 @@ class DefaultSystem implements SystemController, SessionOwner {
     // 導入の演出は一度だけ（言語を替えて作り直したときは出さない）
     this.titleIntro = false;
     if (t?.background) {
-      made.style.backgroundImage = `url("${asset("bgimage", t.background).replace(/"/g, '\\"')}")`;
+      made.style.backgroundImage = `url("${asset("backgrounds", t.background).replace(/"/g, '\\"')}")`;
       made.classList.add("has-image");
       const focus = this.env.project.ui?.backgroundFocus;
       const at = focus?.[t.background] ?? focus?.["*"];
@@ -775,7 +782,7 @@ class DefaultSystem implements SystemController, SessionOwner {
   }
 
   /** 標準のタイトル（題名かロゴと、ボタンの並び）。 */
-  private standardTitle(views: LazyScreens, t: ReturnType<typeof resolveTitle>, asset: (kind: "bgimage" | "image", path: string) => string): { el: HTMLElement; dispose(): void } {
+  private standardTitle(views: LazyScreens, t: ReturnType<typeof resolveTitle>, asset: (kind: "backgrounds" | "images", path: string) => string): { el: HTMLElement; dispose(): void } {
     // 押したときのシステムボイスは、ui.systemVoice.actions の start、load、extra、flowchart、config、help、exit
     const said = (action: string, run: () => void) => () => {
       this.sayAction(action);
@@ -786,7 +793,7 @@ class DefaultSystem implements SystemController, SessionOwner {
     return views.createTitle(this.templatesNow(), {
       // 作品の題は遊んでいる言語の訳（訳のファイルの作品の設定の文字）
       name: this.project.title,
-      logo: t?.logo ? asset("image", t.logo) : "",
+      logo: t?.logo ? asset("images", t.logo) : "",
       showName: t?.showName !== false,
       canLoad: this.latestSave() !== null,
       roles: {
@@ -1615,13 +1622,21 @@ class DefaultSystem implements SystemController, SessionOwner {
     const context = this.host.audio.context;
     const speech = typeof speechSynthesis === "undefined" ? null : speechSynthesis;
     if (hidden) {
-      void context.suspend().catch(() => undefined);
+      void context.suspend().catch(() => {
+        /* すでに閉じている AudioContext は無視する */
+      });
       this.pausedMedia = [...this.host.stage.querySelectorAll<HTMLMediaElement>("video, audio")].filter((m) => !m.paused && !m.ended);
       for (const m of this.pausedMedia) m.pause();
       speech?.pause?.();
     } else {
-      void context.resume().catch(() => undefined);
-      for (const m of this.pausedMedia.splice(0)) if (m.isConnected) void m.play().catch(() => undefined);
+      void context.resume().catch(() => {
+        /* ユーザー操作前で再開できない場合は次の操作時に再開される */
+      });
+      for (const m of this.pausedMedia.splice(0))
+        if (m.isConnected)
+          void m.play().catch(() => {
+            /* 自動再生制限で拒否されたメディアは無視する */
+          });
       speech?.resume?.();
     }
     this.sync();
@@ -2304,6 +2319,7 @@ class DefaultSystem implements SystemController, SessionOwner {
       this.screenGone(s);
     }
     this.screens = [];
+    for (const resolve of this.screenWaiters.splice(0)) resolve();
     this.releaseScenario();
     this.sync();
   }
@@ -2651,7 +2667,7 @@ class DefaultSystem implements SystemController, SessionOwner {
             textStyle: (speaker) => this.host.speakerText(speaker),
             // 今のページ（最後の項目）へは戻らない
             jump: (entry, index) => (index < this.log.entries.length - 1 && entry.resume ? () => void this.jumpBack(index) : null),
-            image: (path) => this.host.context.asset("image", path),
+            image: (path) => this.host.context.asset("images", path),
           },
         );
         const screen = this.openStandard("backlog", made.el);
@@ -2981,7 +2997,7 @@ class DefaultSystem implements SystemController, SessionOwner {
       // 尋ねたら、答えによらず二度は尋ねない（見つからなかったときは、あとで体験版を遊んだら尋ねられるように覚えない）
       this.storage.write("carry-asked", true);
       if (!(await this.ask(TEXT.saves.carryConfirm(title), "carry"))) return false;
-      const problem = this.storage.importAll({ format: "liminalia-saves", version: 1, project: id, date: "", entries: found.entries }, [id]);
+      const problem = this.storage.importAll({ format: "liminalia-saves", version: 1, project: id, date: "", entries: found.entries }, [id], { mergeProgress: true });
       if (problem) {
         toast(this.layer, problem === "full" ? TEXT.saves.full : TEXT.saves.invalid);
         return false;

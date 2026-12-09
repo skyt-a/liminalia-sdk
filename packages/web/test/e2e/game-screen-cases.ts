@@ -14,8 +14,8 @@ export interface ScreenCase {
 export const SCREENS: Record<string, ScreenCase> = {
   investigate: { line: "@investigate room", shown: ".lm-investigate-spot", escape: "menu", rightClick: "menu" },
   "map-choice": { line: "@map-choice town result=temp.where", shown: ".lm-map-choice-spot", escape: "menu", rightClick: "menu" },
-  codex: { line: "@codex", shown: ".lm-codex", escape: "back", rightClick: "back" },
-  "open-screen": { line: "@open-screen codex", shown: ".lm-codex", escape: "back", rightClick: "back" },
+  archive: { line: "@archive", shown: ".lm-archive", escape: "back", rightClick: "back" },
+  "open-screen": { line: "@open-screen archive", shown: ".lm-archive", escape: "back", rightClick: "back" },
   "item-select": { line: "@item-select temp.used", shown: "[data-lm-screen='items']", escape: "back", rightClick: "back" },
   "text-input": { line: '@text-input temp.name prompt="名前"', shown: ".lm-panel input", typing: true, escape: "menu", rightClick: "menu" },
   dialog: { line: '@dialog "続けますか" type=confirm', shown: ".lm-panel", escape: "back", rightClick: "menu" },

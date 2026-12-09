@@ -91,6 +91,11 @@ const BLOCKED = "script, iframe, frame, frameset, object, embed, applet, link, m
 const URL_ATTRS = new Set(["href", "xlink:href", "src", "srcset", "action", "formaction", "poster", "background", "ping", "data", "lowsrc", "dynsrc"]);
 /** リンクを書く属性（どの要素でもページの中の # だけ。<a>、<area>、SVG の <a>、MathML の href など）。 */
 const LINK_ATTRS = new Set(["href", "xlink:href"]);
+/**
+ * 必ず外す属性（動くもの、ページを移るもの、押したときに POST を出すもの）。型に書いたものも、data-attr-* で書くものも同じ。
+ * ping は相対の URL でも外す（リンクを押すと、同じオリジンの制作画面の口や外へ POST が出る）。
+ */
+const UNSAFE_ATTR = /^(on|srcdoc$|target$|formtarget$|action$|formaction$|ping$)/i;
 
 /**
  * URL を、ブラウザが解くときと同じ形にする（先頭と末尾の制御文字と空白を捨て、途中のタブと改行を捨てる）。
@@ -192,8 +197,8 @@ function sanitize(root: DocumentFragment | Element): void {
     for (const attr of d.names(el)) {
       const value = d.get(el, attr) ?? "";
       const name = attr.toLowerCase();
-      // ページを移るもの（フォームの送り先、別のページへのリンク）も外す。リンクはページの中の # だけ
-      if (name.startsWith("on") || name === "srcdoc" || name === "formtarget" || name === "target" || name === "action" || name === "formaction") d.unset(el, attr);
+      // ページを移るもの（フォームの送り先、別のページへのリンク）と ping も外す。リンクはページの中の # だけ
+      if (UNSAFE_ATTR.test(name)) d.unset(el, attr);
       else if (LINK_ATTRS.has(name)) {
         if (!pageLink(value)) d.unset(el, attr);
       } else if (URL_ATTRS.has(name) && !(name === "srcset" ? value.split(",").every((s) => safeUrl(s.trim())) : safeUrl(value))) d.unset(el, attr);
@@ -209,6 +214,23 @@ function sanitize(root: DocumentFragment | Element): void {
   const blank: Text[] = [];
   for (let n = walker.nextNode(); n; n = walker.nextNode()) if (/^\s*\n\s*$/.test(n.nodeValue ?? "") && !n.parentElement?.closest("pre, textarea")) blank.push(n as Text);
   for (const n of blank) n.remove();
+}
+
+/**
+ * 作った部品のいちばん外の要素の属性（名前と値）。画面が、その属性を前からある要素へ写すときに使う（選択肢の層）。
+ * 要素のプロパティ（el.attributes、el.classList）は直に読まない: いちばん外が <form> だと、欄の id や name で上書きされ、
+ * 欄の name と value が属性の名前と値として読まれる（掃除していない on* や style が写ってしまう）。上の dom() で読む。
+ * 念のため、掃除と同じ決まりをもう一度掛ける（必ず外す属性は返さない。style は掃除して返す）。
+ */
+export function outerAttributes(el: Element): [name: string, value: string][] {
+  const d = dom();
+  const out: [string, string][] = [];
+  for (const name of d.names(el)) {
+    if (UNSAFE_ATTR.test(name)) continue;
+    const value = d.get(el, name) ?? "";
+    out.push([name, name.toLowerCase() === "style" ? safeCss(value) : value]);
+  }
+  return out;
 }
 
 // ---- 読む ----
@@ -281,9 +303,6 @@ function empty(data: TemplateData, name: string): boolean {
   const v = data.show?.[name] ?? data.fields?.[name];
   return v === undefined || v === false || v === "" || v === 0;
 }
-
-/** data-attr-* で書かない属性（動くもの、ページを移るもの）。 */
-const UNSAFE_ATTR = /^(on|srcdoc$|target$|formtarget$|action$|formaction$)/i;
 
 /** 一覧の一行を作る。 */
 function renderItems(t: ScreenTemplate, name: string, fallback: string | undefined, items: readonly TemplateItem[]): HTMLElement[] {

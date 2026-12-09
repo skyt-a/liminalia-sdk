@@ -12,7 +12,7 @@ describe.skipIf(!e2e)("傍点と本文の中の画像（ブラウザ）", { time
     project = await startProject({
       scenario: { a: "@window show\nこれは{dot 大事}な{img icon.png 40}こと。\n次。\n" },
       config: { entry: "a", ui: { text: { emphasis: "open circle" } } },
-      files: { "assets/image/icon.png": resolve(import.meta.dirname, "../../../../templates/default/assets/bgimage/hill_dusk.webp") },
+      files: { "assets/images/icon.png": resolve(import.meta.dirname, "../../../../templates/default/assets/backgrounds/hill_dusk.webp") },
     });
     list = await browsers();
   });

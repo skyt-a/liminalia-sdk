@@ -117,7 +117,7 @@ describe("画面なしの流しの入口と実行器の設定", () => {
         expect(key in got, key).toBe(key in want);
         const value = want[key];
         if (key === "commands") expect((got[key] as { name: string }[]).map((c) => c.name), key).toEqual((value as { name: string }[]).map((c) => c.name));
-        else if (key === "cg") expect((got.cg as RuntimeOptions["cg"])?.("bgimage", "hill_night.webp"), key).toBe(true);
+        else if (key === "cg") expect((got.cg as RuntimeOptions["cg"])?.("backgrounds", "hill_night.webp"), key).toBe(true);
         else if (key === "stripQuotes") expect((got.stripQuotes as () => boolean)(), key).toBe((value as () => boolean)());
         else if (typeof value === "function") expect(typeof got[key], key).toBe("function");
         else expect(got[key], key).toEqual(value);

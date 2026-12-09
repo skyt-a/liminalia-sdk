@@ -17,7 +17,7 @@ export type TaskTargetItem =
   | { kind: "scene"; file: string; label?: string; line?: number; to?: number; text?: string }
   /** キャラクター（cast.json の ID）。 */
   | { kind: "character"; id: string; name?: string }
-  /** 素材（素材のフォルダからの相対パス。"bgimage/cape_night.png"）。 */
+  /** 素材（素材のフォルダからの相対パス。"backgrounds/cape_night.png"）。 */
   | { kind: "asset"; path: string }
   /** 画面パーツ（part を省くと、画面全体）。 */
   | { kind: "part"; screen: string; part?: string; name?: string }

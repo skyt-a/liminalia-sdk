@@ -1,5 +1,5 @@
 /**
- * 大きな作品で探す、見るための動きを、lim studio の画面で操作して確かめる（ブロック表示の ⌘F の検索と置換、全体の検索の範囲と話者と欄の幅、
+ * 大きな作品で探す、見るための動きを、lim studio の画面で操作して確かめる（コード表示の ⌘F の検索と置換、全体の検索の範囲と話者と欄の幅、
  * ⌘K のシーンの本文と題とタグ、シーンのタグと色と状態、マクロの定義へ移動と使う行と名前の変更、TODO コメント、見出しの文字数、チェックの分類の件数）。
  *   npx tsx packages/studio/dev/verify-find.ts <スクリーンショットの置き場所> [ポート（既定 5319）]
  *   npx tsx packages/studio/dev/verify-find.ts <置き場所> <ポート> --project <作品の写し> --file <大きなファイル> --word <よく出る言葉>
@@ -39,7 +39,7 @@ if (!given) {
     join(scenario, "macros.lim"),
     ["// 名前を呼んで手を振る", "@define wave(who: cast, mood: enum(calm|loud) = calm)", "  @chara (who) normal", "@end", "", "# macros_use", "@wave who=アカリ", "アカリ「{@wave who=ソウ}またね」", "// TODO: 背景を差し替える", "  //fixme 音量をそろえる", "@stop"].join("\n"),
   );
-  // 3,000 行のファイル（最後の方にだけ「ほしぞら」がある。ブロック表示では、はじめは仮の箱）
+  // 3,000 行のファイル（最後の方にだけ「ほしぞら」がある。コード表示は、はじめは見えている行しか描かない）
   const big: string[] = [];
   for (let s = 0; s < 60; s++) {
     big.push(`# part${s}`);
@@ -68,7 +68,7 @@ const time = (name: string, ms: number) => console.log(`TIME ${name} ${Math.roun
 const errors: string[] = [];
 const browser = await chromium.launch({ executablePath: findChromium(), args: ["--mute-audio"] });
 const context = await browser.newContext({ locale: "ja-JP", viewport: { width: 1440, height: 900 } });
-await context.addInitScript('localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "1")');
+await context.addInitScript('localStorage.setItem("liminalia.studio.tourDone", "1")');
 const page: Page = await context.newPage();
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => m.type() === "error" && !/favicon|404|409|autoplay/i.test(m.text()) && errors.push(m.text()));
@@ -89,48 +89,54 @@ const measure = async (run: () => Promise<unknown>, until: () => Promise<boolean
 };
 
 try {
-  // ---- ブロック表示の検索と置換（⌘F） ----
-  await app(`await s.open(${JSON.stringify(bigFile)}, 1); s.debug.setBlockMode(true)`);
+  // ---- コード表示のファイルの中の検索と置換（⌘F） ----
+  await app(`await s.open(${JSON.stringify(bigFile)}, 1)`);
   await page.waitForTimeout(600);
-  const pendingBefore = await page.locator(".blk-pending").count();
-  await page.locator(".blk-list").click({ position: { x: 5, y: 5 } }).catch(() => undefined);
+  await page.locator(".script .cm-content").click({ position: { x: 5, y: 5 } }).catch(() => undefined);
   await page.keyboard.press("Control+f");
-  ok("ブロック表示で ⌘F を押すと、検索の欄が出る", await page.locator(".blk-find:not([hidden])").isVisible());
+  const panel = page.locator(".script .cm-panel.cm-search");
+  const searchInput = panel.locator('input[name="search"]');
+  await panel.waitFor({ timeout: 5000 }).catch(() => undefined);
+  ok("コード表示で ⌘F を押すと、検索の欄が出る", await panel.isVisible());
+  const start = await where();
   const findMs = await measure(
-    () => page.locator(".blk-find-input").first().fill(word),
-    async () => /\d+ \/ \d+/.test((await page.locator(".blk-find-count").textContent()) ?? ""),
+    async () => {
+      // 検索の欄は change か keyup で言葉を受け取るので、入れたら change を送ってから Enter
+      await searchInput.fill(word);
+      await searchInput.dispatchEvent("change");
+      await searchInput.press("Enter");
+    },
+    async () => (await where()).line !== start.line,
   );
-  time(`ブロック表示の検索（${word}）`, findMs);
-  const count = (await page.locator(".blk-find-count").textContent()) ?? "";
-  ok("まだ描いていない行も数える", /^1 \/ \d+$/.test(count), count);
+  time(`コード表示の検索（${word}）`, findMs);
+  const first = await where();
+  const hitText = await app<string>(`return ed.state.doc.line(${first.line}).text`);
+  ok("Enter で、描いていない遠い行の当たりへ移る", hitText.includes(word), { first, hitText });
   await page.waitForTimeout(300);
-  const current = page.locator(".blk-line-row.find-current");
-  ok("今の当たりの行を描いて、見えるところへ寄せる", (await current.count()) === 1 && (await current.isVisible()), { count: await current.count(), pendingBefore, pendingAfter: await page.locator(".blk-pending").count() });
-  ok("当たった行に印を付ける", (await page.locator(".blk-line-row.find-hit").count()) >= 2);
-  const before = await where();
-  await page.locator(".blk-find-input").first().press("Enter");
+  ok("今の当たりを見えるところへ寄せ、印を付ける", await page.locator(".cm-searchMatch-selected").first().isVisible());
+  await searchInput.press("Enter");
   await page.waitForTimeout(200);
-  ok("Enter で次の当たりへ（その行を選ぶ）", (await page.locator(".blk-find-count").textContent())?.startsWith("2 /") === true && (await where()).line > before.line, { count: await page.locator(".blk-find-count").textContent(), before, after: await where() });
-  await page.screenshot({ path: join(shots, "01-block-find.png") });
+  ok("Enter で次の当たりへ（その行を選ぶ）", (await where()).line > first.line, { first, after: await where() });
+  await page.screenshot({ path: join(shots, "01-code-find.png") });
   if (!given) {
-    await page.locator(".blk-find-toggle").click();
-    await page.locator(".blk-find-row:not([hidden]) .blk-find-input").nth(1).fill("ほしの海");
-    await page.locator(".blk-find-action", { hasText: "すべて置換" }).click();
+    await panel.locator('input[name="replace"]').fill("ほしの海");
+    await panel.locator('input[name="replace"]').dispatchEvent("change");
+    await panel.locator('button[name="replaceAll"]').click();
     await page.waitForTimeout(400);
     const text = await app<string>("return ed.text()");
     ok("すべて置換で、ファイルの中のすべてを置き換える", !text.includes("ほしぞら") && text.split("ほしの海").length - 1 === 6, text.split("ほしの海").length - 1);
-    await page.screenshot({ path: join(shots, "02-block-replace.png") });
-    // 「すべて置換」のボタンに入力があるまま ⌘Z
-    await page.keyboard.press("Control+z");
+    await page.screenshot({ path: join(shots, "02-code-replace.png") });
+    // シナリオに入力を戻して ⌘Z
+    await app("ed.view.focus()");
+    await page.keyboard.press("ControlOrMeta+z");
     await page.waitForTimeout(300);
     ok("すべて置換は ⌘Z の一回で元に戻る", (await app<string>("return ed.text()")).split("ほしぞら").length - 1 === 6);
   }
-  await page.locator(".blk-find-input").first().press("Escape");
-  ok("Esc で閉じる", await page.locator(".blk-find").isHidden());
+  await searchInput.press("Escape");
+  await page.waitForTimeout(200);
+  ok("Esc で閉じる", (await panel.count()) === 0);
 
-  // ---- コード表示の ⌘F ----
-  await app("s.debug.setBlockMode(false)");
-  await page.waitForTimeout(300);
+  // ---- コード表示の ⌘F（シナリオの外に入力があるとき） ----
   await page.locator(".toc").click({ position: { x: 10, y: 200 } }).catch(() => undefined);
   await page.keyboard.press("Control+f");
   await page.waitForTimeout(200);
@@ -235,7 +241,7 @@ try {
 
   if (!given) {
     // ---- マクロの定義へ移動と、使う行 ----
-    await app('await s.open("macros", 7); s.debug.setBlockMode(false)');
+    await app('await s.open("macros", 7)');
     await page.waitForTimeout(400);
     await app("ed.gotoLine(7)");
     await page.keyboard.press("F12");

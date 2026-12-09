@@ -47,7 +47,7 @@ describe("lim new", { timeout: 60_000 }, () => {
     const dir = join(work, "story");
     const config = JSON.parse(readFileSync(join(dir, "liminalia.json"), "utf8")) as Record<string, unknown>;
     expect(config).toMatchObject({ id: "test_story", title: "テストの話", entry: "start", titleScreen: true, screen: { width: 1280, height: 720 } });
-    for (const f of ["cast.json", "scenario/start.lim", ".gitignore", "assets/bgimage/hill_dusk.webp"]) expect(existsSync(join(dir, f)), f).toBe(true);
+    for (const f of ["cast.json", "scenario/start.lim", ".gitignore", "assets/backgrounds/hill_dusk.webp"]) expect(existsSync(join(dir, f)), f).toBe(true);
     expect(existsSync(join(dir, "gitignore"))).toBe(false);
   });
 
@@ -333,7 +333,7 @@ describe("ひな形", { timeout: 120_000 }, () => {
     writeFileSync(start, readFileSync(start, "utf8").replace("@bg hill_dusk.webp", "@bg hill_dask.webp"));
     const r = lim(["check", broken, "--json"]);
     expect(r.code).toBe(1);
-    expect((JSON.parse(r.out) as { diagnostics: { code: string; message: string }[] }).diagnostics.map((d) => [d.code, d.message])).toEqual([["missing-asset", "素材 bgimage/hill_dask.webp がありません"]]);
+    expect((JSON.parse(r.out) as { diagnostics: { code: string; message: string }[] }).diagnostics.map((d) => [d.code, d.message])).toEqual([["missing-asset", "素材 backgrounds/hill_dask.webp がありません"]]);
   });
 
   it("選び方を変えても最後まで流れ、選び方によって結末が変わる", () => {

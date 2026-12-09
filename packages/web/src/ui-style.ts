@@ -12,7 +12,7 @@ export interface UiTargets {
   message: HTMLElement;
   name: HTMLElement;
   /** 素材の URL。 */
-  asset(kind: "image" | "bgimage" | "others", path: string): string;
+  asset(kind: "images" | "backgrounds" | "others", path: string): string;
 }
 
 /** NVL の見た目の CSS 変数（ui.nvl は舞台に、ui.nvlStyles の名前ごとのものは枠に置く）。 */
@@ -336,10 +336,10 @@ export function applyUiStyle(t: UiTargets, ui: UiConfig | undefined): void {
   set("--message-radius", m?.radius, "px");
   set("--message-padding", m?.padding, "px");
   if (m?.image && m.imageSlice !== undefined) {
-    set("--message-border-image", sliced(cssUrl(t.asset("image", m.image)), m.imageSlice));
+    set("--message-border-image", sliced(cssUrl(t.asset("images", m.image)), m.imageSlice));
     set("--message-frame-border", "1px");
   }
-  else if (m?.image) set("--message-image", cssUrl(t.asset("image", m.image)));
+  else if (m?.image) set("--message-image", cssUrl(t.asset("images", m.image)));
   set("--message-backdrop", m?.backdrop);
   set("--message-backdrop-height", m?.backdropHeight, "px");
   t.message.classList.toggle("has-backdrop", !!m?.backdrop);
@@ -391,8 +391,8 @@ export function applyUiStyle(t: UiTargets, ui: UiConfig | undefined): void {
   set("--name-line", n?.lineHeight);
   set("--name-rule", n?.rule);
   t.name.classList.toggle("has-rule", !!n?.rule);
-  if (n?.image && n.imageSlice !== undefined) set("--name-border-image", sliced(cssUrl(t.asset("image", n.image)), n.imageSlice));
-  else if (n?.image) set("--name-image", cssUrl(t.asset("image", n.image)));
+  if (n?.image && n.imageSlice !== undefined) set("--name-border-image", sliced(cssUrl(t.asset("images", n.image)), n.imageSlice));
+  else if (n?.image) set("--name-image", cssUrl(t.asset("images", n.image)));
   const name = t.name.style;
   name.removeProperty("left");
   name.removeProperty("top");
@@ -421,11 +421,11 @@ export function applyUiStyle(t: UiTargets, ui: UiConfig | undefined): void {
   if (c?.borderColor === "none") set("--choice-border-width", "0px");
   else set("--choice-border", c?.image ? "transparent" : c?.borderColor);
   if (c?.image && c.imageSlice !== undefined) {
-    set("--choice-border-image", sliced(cssUrl(t.asset("image", c.image)), c.imageSlice));
-    set("--choice-hover-border-image", sliced(cssUrl(t.asset("image", c.hoverImage ?? c.image)), c.imageSlice));
+    set("--choice-border-image", sliced(cssUrl(t.asset("images", c.image)), c.imageSlice));
+    set("--choice-hover-border-image", sliced(cssUrl(t.asset("images", c.hoverImage ?? c.image)), c.imageSlice));
   } else {
-    if (c?.image) set("--choice-image", cssUrl(t.asset("image", c.image)));
-    if (c?.hoverImage ?? c?.image) set("--choice-hover-image", cssUrl(t.asset("image", (c?.hoverImage ?? c?.image)!)));
+    if (c?.image) set("--choice-image", cssUrl(t.asset("images", c.image)));
+    if (c?.hoverImage ?? c?.image) set("--choice-hover-image", cssUrl(t.asset("images", (c?.hoverImage ?? c?.image)!)));
   }
   set("--choice-font", c?.font);
   set("--choice-weight", c?.weight);
@@ -449,7 +449,7 @@ export function applyUiStyle(t: UiTargets, ui: UiConfig | undefined): void {
   t.stage.classList.toggle("lm-choice-hide-message", c?.hideMessage === true);
   set("--choice-height", c?.height, "px");
   set("--choice-y", c?.y, "px");
-  if (c?.backdrop) set("--choice-backdrop", cssUrl(t.asset("image", c.backdrop)));
+  if (c?.backdrop) set("--choice-backdrop", cssUrl(t.asset("images", c.backdrop)));
   t.stage.classList.toggle("lm-choice-top", c?.y !== undefined);
   t.stage.classList.toggle("lm-choice-backdrop", !!c?.backdrop);
   const sys = ui?.system;
@@ -472,8 +472,8 @@ export function applyUiStyle(t: UiTargets, ui: UiConfig | undefined): void {
     set("--lm-control-bg", "transparent");
     set("--lm-control-hover", "transparent");
     set("--lm-button-border", "transparent");
-    const button = cssUrl(t.asset("image", images.button));
-    const hover = cssUrl(t.asset("image", images.buttonHover ?? images.button));
+    const button = cssUrl(t.asset("images", images.button));
+    const hover = cssUrl(t.asset("images", images.buttonHover ?? images.button));
     if (images.buttonSlice !== undefined) {
       set("--lm-button-border-image", sliced(button, images.buttonSlice));
       set("--lm-button-hover-border-image", sliced(hover, images.buttonSlice));
@@ -486,15 +486,15 @@ export function applyUiStyle(t: UiTargets, ui: UiConfig | undefined): void {
     set("--lm-control-hover", `color-mix(in srgb, ${sys.controlBg}, var(--lm-accent) 22%)`);
     set("--lm-control-active", `color-mix(in srgb, ${sys.controlBg}, var(--lm-accent) 36%)`);
   }
-  if (images?.screen) set("--lm-screen-image", cssUrl(t.asset("bgimage", images.screen)));
+  if (images?.screen) set("--lm-screen-image", cssUrl(t.asset("backgrounds", images.screen)));
   if (images?.frame) {
-    if (images.frameSlice !== undefined) set("--lm-frame-border-image", sliced(cssUrl(t.asset("image", images.frame)), images.frameSlice));
-    else set("--lm-frame-image", cssUrl(t.asset("image", images.frame)));
+    if (images.frameSlice !== undefined) set("--lm-frame-border-image", sliced(cssUrl(t.asset("images", images.frame)), images.frameSlice));
+    else set("--lm-frame-image", cssUrl(t.asset("images", images.frame)));
     set("--lm-frame-bg", "transparent");
     set("--lm-frame-border", "transparent");
   }
 
-  if (images?.sliderThumb) set("--lm-slider-thumb", cssUrl(t.asset("image", images.sliderThumb)));
+  if (images?.sliderThumb) set("--lm-slider-thumb", cssUrl(t.asset("images", images.sliderThumb)));
   t.stage.classList.toggle("lm-slider-image", !!images?.sliderThumb);
 
   // 本文の上に出す枠と知らせ（@dialog・@text-input の枠、@notify の通知、システムの短い知らせ）は、システム画面の色に合わせる。
@@ -510,7 +510,7 @@ export function applyUiStyle(t: UiTargets, ui: UiConfig | undefined): void {
   // 結末の名前の画面（system/default.css の .lm-ending）。書いていない項目はシステム画面の色と本文の書体
   const ending = ui?.ending;
   set("--lm-ending-bg", ending?.background);
-  if (ending?.image) set("--lm-ending-image", cssUrl(t.asset("bgimage", ending.image)));
+  if (ending?.image) set("--lm-ending-image", cssUrl(t.asset("backgrounds", ending.image)));
   // 書体を書いていなければ本文の書体（ui.text.font）。--lm-text-font は :root で決まり舞台の --font を読まないので、ここで渡す。
   // 吹き出しの作品は --lm-text-font（チャットの書体）のまま
   set("--lm-ending-font", ending?.font ?? (family && !ui?.chat?.dialogue ? `${family}, var(--font-fallback)` : undefined));
@@ -526,12 +526,12 @@ export function applyUiStyle(t: UiTargets, ui: UiConfig | undefined): void {
   t.stage.classList.toggle("lm-ending-no-rule", ending?.rule === "none");
 
   // NVL（style.css の .message.nvl）。名前を付けた見た目は @nvl on style= のときに枠に重ねる（dom-host.ts の setNvl）
-  for (const [k, v] of Object.entries(nvlVars(ui?.nvl, (path) => t.asset("image", path)))) s.setProperty(k, v);
+  for (const [k, v] of Object.entries(nvlVars(ui?.nvl, (path) => t.asset("images", path)))) s.setProperty(k, v);
 
   // 章の扉と章末（std の chapter.css の .lim-chapter）。書いていない項目はシステム画面の色と本文の書体
   const chapter = ui?.chapter;
   set("--lim-chapter-bg", chapter?.background);
-  if (chapter?.image) set("--lim-chapter-image", cssUrl(t.asset("bgimage", chapter.image)));
+  if (chapter?.image) set("--lim-chapter-image", cssUrl(t.asset("backgrounds", chapter.image)));
   set("--lim-chapter-font", chapter?.font);
   set("--lim-chapter-fg", chapter?.color);
   set("--lim-chapter-size", chapter?.size, "px");
@@ -551,7 +551,7 @@ export function applyUiStyle(t: UiTargets, ui: UiConfig | undefined): void {
   set("--chat-font", chat?.font);
   set("--chat-fg", chat?.color);
   set("--chat-bg", chat?.background);
-  if (chat?.image) set("--chat-image", cssUrl(t.asset("image", chat.image)));
+  if (chat?.image) set("--chat-image", cssUrl(t.asset("images", chat.image)));
   set("--chat-head-bg", chat?.headBackground);
   set("--chat-head-fg", chat?.headColor);
   set("--chat-other-bg", chat?.otherBackground);
@@ -579,12 +579,12 @@ export function applyUiStyle(t: UiTargets, ui: UiConfig | undefined): void {
   // カーソル（動く画像は ui-pointer.ts が舞台の上に描く）
   const cursor = ui?.cursor;
   const image = cursor?.image && !cursor.animated ? cursor.image : undefined;
-  t.stage.style.cursor = image ? `${cssUrl(t.asset("image", image))} ${cursor!.x ?? 0} ${cursor!.y ?? 0}, auto` : "";
-  if (image) set("--choice-cursor", `${cssUrl(t.asset("image", image))} ${cursor!.x ?? 0} ${cursor!.y ?? 0}, pointer`);
+  t.stage.style.cursor = image ? `${cssUrl(t.asset("images", image))} ${cursor!.x ?? 0} ${cursor!.y ?? 0}, auto` : "";
+  if (image) set("--choice-cursor", `${cssUrl(t.asset("images", image))} ${cursor!.x ?? 0} ${cursor!.y ?? 0}, pointer`);
 }
 
 /** クリック待ちの印（ui.glyph）。設定が無ければ null（既定の ▼）。 */
-export function uiGlyph(ui: UiConfig | undefined, asset: (kind: "image", path: string) => string): HTMLElement | null {
+export function uiGlyph(ui: UiConfig | undefined, asset: (kind: "images", path: string) => string): HTMLElement | null {
   const g = ui?.glyph;
   if (!g || (!g.image && !g.text && !g.motion && !g.shape)) return null;
   const el = document.createElement("span");
@@ -592,7 +592,7 @@ export function uiGlyph(ui: UiConfig | undefined, asset: (kind: "image", path: s
   if (g.shape) return el;
   if (g.image) {
     const img = document.createElement("img");
-    img.src = asset("image", g.image);
+    img.src = asset("images", g.image);
     img.alt = "";
     el.append(img);
   } else el.textContent = g.text ?? "▼";

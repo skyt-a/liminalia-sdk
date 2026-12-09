@@ -48,9 +48,22 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("複数の固定した対象
       // 「@ 対象を追加」から、シーン、キャラクター、素材を足す（固定した順に並ぶ）
       await addTarget(page, cmp, "#night");
       await addTarget(page, cmp, "アカリ");
-      await addTarget(page, cmp, "bgimage/");
+      await addTarget(page, cmp, "backgrounds/");
       expect(await tags(cmp)).toEqual(["fixed", "fixed", "thing", "thing"]);
       expect(await cmp.locator('.agents-tgt[data-target="thing"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.thing))).toEqual(["character", "asset"]);
+      // 固定した行の範囲とシーンのタグは、押すとシナリオのその場所を開く（行の範囲ははじめの行、シーンはラベルの行）。タグはそのまま
+      const cursorLine = () => page.evaluate(() => (window as any).__liminaliaStudioApp.debug.editor.cursorLine() as number);
+      const fixedBodies = cmp.locator('.agents-tgt[data-target="fixed"] .agents-tgt-body');
+      const night = readFileSync(join(run.root, "scenario/start.lim"), "utf8").split(/\r?\n/).findIndex((l) => l.trim() === "# night") + 1;
+      expect(night).toBeGreaterThan(0);
+      await fixedBodies.nth(1).click();
+      await expect.poll(cursorLine).toBe(night);
+      const from = Number(/\.lim (\d+)/.exec(await fixedBodies.nth(0).innerText())![1]);
+      expect(from).not.toBe(night);
+      await fixedBodies.nth(0).click();
+      await expect.poll(cursorLine).toBe(from);
+      expect(await page.locator(".desk.ai-wide .agents-pane.mid").count()).toBe(1);
+      expect(await tags(cmp)).toEqual(["fixed", "fixed", "thing", "thing"]);
       // 同じ対象は二度足さない。× で一つ外せる
       await addTarget(page, cmp, "#night");
       expect(await tags(cmp)).toEqual(["fixed", "fixed", "thing", "thing"]);
@@ -70,7 +83,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("複数の固定した対象
       expect(t.targets![0]).toMatchObject({ file: "start" });
       expect(t.targets![0]!.text).toBeTruthy();
       expect(t.targets![1]).toMatchObject({ kind: "scene", file: "start", label: "night" });
-      expect(t.targets![2]!.path).toMatch(/^bgimage\//);
+      expect(t.targets![2]!.path).toMatch(/^backgrounds\//);
       expect(t.targets![3]).toMatchObject({ kind: "character" });
       expect(t.target).toMatchObject({ file: "start", line: t.targets![0]!.line });
       // 頼みの文には、素材とキャラクターの資料（引用）が添えてある
@@ -174,13 +187,21 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("複数の固定した対象
       expect(await tags(cmp)).toEqual(["thing", "live"]);
       const before = (await records()).length;
 
-      // 行を選んで「AI に相談」: その場の入力のクイック操作で送信する。対象は、選んだ行だけ（固定していたキャラクターは付かない）
+      // 行を選び、行番号の右クリックの「AI に相談」: その場の入力のクイック操作で送信する。対象は、選んだ行だけ（固定していたキャラクターは付かない）
       const lines = readFileSync(join(run.root, "scenario", "start.lim"), "utf8").split("\n");
       const from = lines.findIndex((l) => l.startsWith("アカリ「着いた……っ。")) + 1;
-      await page.locator(`.blk-line-row[data-from="${from}"]`).click({ position: { x: 300, y: 30 } });
-      await page.locator(`.blk-line-row[data-from="${from + 1}"]`).click({ position: { x: 300, y: 10 }, modifiers: ["Shift"] });
-      await page.locator(".blk-selbar button.primary").click();
-      const ask = page.locator(".blk-ask");
+      await page.evaluate(
+        ([a, b]) => {
+          type Editor = { view: { dispatch(t: unknown): void }; state: { doc: { line(n: number): { from: number; to: number } } }; gotoLine(n: number): void };
+          const ed = (window as unknown as { __liminaliaStudioApp: { debug: { editor: Editor } } }).__liminaliaStudioApp.debug.editor;
+          ed.gotoLine(a);
+          ed.view.dispatch({ selection: { anchor: ed.state.doc.line(a).from, head: ed.state.doc.line(b).to } });
+        },
+        [from, from + 1] as const,
+      );
+      await page.locator(".cm-lineNumbers .cm-gutterElement", { hasText: new RegExp(`^${from}$`) }).click({ button: "right" });
+      await page.locator(".ctx-menu").last().locator("[role=menuitem]", { hasText: "2 行を AI に相談" }).click();
+      const ask = page.locator(".cm-draft-hunk.accent .blk-ask");
       await ask.waitFor();
       await pickAgents(ask, ["local:consult"]);
       await ask.locator('.agents-op[data-action="continue"]').click();

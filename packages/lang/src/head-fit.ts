@@ -111,14 +111,16 @@ export function estimateHead(pixels: ArrayLike<number>, width: number, height: n
     const s = span(y);
     widths.push(s ? s[1] - s[0] : 0);
   }
-  // 頭の幅: 上から幅が増えていき、最大の 70% を切る（首へ細くなる）手前までの最大。肩が広がる前で止める
+  // 頭の幅: 上から幅が増えていき、最大の 70% を切る（首へ細くなる）手前までの最大。肩が広がる前で止める。
+  // 頭頂のアホ毛や分け目の隙間（体の高さの 6% 未満）で早く切れないよう、一定の高さと幅に達してから首の細まりを見る
   let maxWidth = 0;
   let widest = top;
   let narrowed = -1;
+  const minHeadSpan = Math.round(body * 0.06);
   for (let i = 0; i < widths.length; i++) {
     const w = widths[i]!;
     if (w > maxWidth) (maxWidth = w), (widest = top + i);
-    else if (maxWidth > 0 && w < maxWidth * 0.7) {
+    else if (i >= minHeadSpan && maxWidth >= minHeadSpan && w < maxWidth * 0.7) {
       narrowed = i;
       break;
     }
@@ -134,7 +136,9 @@ export function estimateHead(pixels: ArrayLike<number>, width: number, height: n
     // 長い髪などで首が細く見えないときは、立ち絵の頭の割合（体の高さの 16.5%）で推し、頭の幅もその範囲で測り直す
     maxWidth = Math.max(...widths.slice(0, Math.max(1, chin - top)));
   }
-  const face = skinFace(pixels, width, top, limit);
+  // 首より下の淡色の服（カーディガンなど）を顔と誤認しないよう、肌の探索は顎（首が見えないときは体の高さの 22%）までに限る
+  const faceLimit = narrowed >= 0 ? Math.min(limit, chin) : Math.min(limit, top + Math.round(body * 0.22));
+  const face = skinFace(pixels, width, top, faceLimit);
   let chinX: number;
   if (face) {
     // 顔の肌が一番広い行（目・頬）から顎までは頭の高さの 10〜30% 下。アルファの幅の推定が髪の裾で早く切れたときに、そこへ引き上げる

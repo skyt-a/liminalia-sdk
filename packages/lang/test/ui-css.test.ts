@@ -30,7 +30,7 @@ describe("作品の CSS（ui.css）", () => {
     const css = [
       "/* url(comment.png) */",
       '@import "parts.css";',
-      ".a { background: url(../assets/image/frame.png) no-repeat; }",
+      ".a { background: url(../assets/images/frame.png) no-repeat; }",
       '.b { background-image: url( "img/b c.png" ); content: "url(no.png)"; }',
       ".c { mask: url('data:image/svg+xml;utf8,<svg/>'); }",
     ].join("\n");
@@ -38,7 +38,7 @@ describe("作品の CSS（ui.css）", () => {
     expect(problem).toBeNull();
     expect(references).toEqual([
       { kind: "import", value: "parts.css", line: 2 },
-      { kind: "url", value: "../assets/image/frame.png", line: 3 },
+      { kind: "url", value: "../assets/images/frame.png", line: 3 },
       { kind: "url", value: "img/b c.png", line: 4 },
       { kind: "url", value: "data:image/svg+xml;utf8,<svg/>", line: 5 },
     ]);
@@ -49,7 +49,7 @@ describe("作品の CSS（ui.css）", () => {
   });
 
   it("参照は CSS のファイルからの相対のパスで解き、作品の外は outside", () => {
-    expect(resolveCssReference("ui/screens.css", "../assets/image/a.png")).toEqual({ path: "assets/image/a.png" });
+    expect(resolveCssReference("ui/screens.css", "../assets/images/a.png")).toEqual({ path: "assets/images/a.png" });
     expect(resolveCssReference("ui/screens.css", "img/a%20b.png?v=1#x")).toEqual({ path: "ui/img/a b.png" });
     expect(resolveCssReference("screens.css", "a.png")).toEqual({ path: "a.png" });
     expect(resolveCssReference("ui/screens.css", "../../a.png")).toEqual({ outside: true });
@@ -61,15 +61,15 @@ describe("作品の CSS（ui.css）", () => {
   });
 
   it("束ねずに渡すとき（スマホ版）は、作品の中を指す参照だけを配る URL に書き換える", () => {
-    const css = '@import "parts.css";\n.a { background: url(../assets/image/a.png), url("data:image/png;base64,AA"), url(https://example.com/x.png); }';
-    expect(rewriteCssReferences(css, "ui/screens.css", (p) => `/files/${p}`)).toBe('@import "/files/ui/parts.css";\n.a { background: url("/files/assets/image/a.png"), url("data:image/png;base64,AA"), url(https://example.com/x.png); }');
+    const css = '@import "parts.css";\n.a { background: url(../assets/images/a.png), url("data:image/png;base64,AA"), url(https://example.com/x.png); }';
+    expect(rewriteCssReferences(css, "ui/screens.css", (p) => `/files/${p}`)).toBe('@import "/files/ui/parts.css";\n.a { background: url("/files/assets/images/a.png"), url("data:image/png;base64,AA"), url(https://example.com/x.png); }');
   });
 
   it("lim check: 無いファイル、読めない CSS、無い素材、作品の外を指す参照", () => {
     const files = project({
-      "ui/screens.css": ['@import "parts.css";', ".a { background: url(../assets/image/frame.png); }", ".b { background: url(missing.png); }", ".c { background: url(https://example.com/x.png); }", ".d { background: url(../../up.png); }"].join("\n"),
+      "ui/screens.css": ['@import "parts.css";', ".a { background: url(../assets/images/frame.png); }", ".b { background: url(missing.png); }", ".c { background: url(https://example.com/x.png); }", ".d { background: url(../../up.png); }"].join("\n"),
       "ui/parts.css": ".e { color: red;\n",
-      "assets/image/frame.png": "",
+      "assets/images/frame.png": "",
     });
     const list = checkUiCss({ css: ["ui/screens.css", "ui/gone.css"] }, files);
     expect(list.map((d) => `${d.file}:${d.line} ${d.severity} ${d.code}`)).toEqual([

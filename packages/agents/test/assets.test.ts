@@ -30,62 +30,62 @@ describe("作業コピーの素材の見分け", () => {
     const w = await copy();
     expect(existsSync(join(w.path, ASSET_SNAPSHOT))).toBe(true);
     expect(diffAssets(w, root)).toEqual({ linked: false, changes: [], removed: 0 });
-    const bg = first("bgimage");
+    const bg = first("backgrounds");
     // 増やす
-    mkdirSync(join(w.path, "assets", "bgimage", "night"), { recursive: true });
-    writeFileSync(join(w.path, "assets", "bgimage", "night", "cape_dawn.png"), "新しい絵");
+    mkdirSync(join(w.path, "assets", "backgrounds", "night"), { recursive: true });
+    writeFileSync(join(w.path, "assets", "backgrounds", "night", "cape_dawn.png"), "新しい絵");
     // 大きさを変える
-    writeFileSync(join(w.path, "assets", "bgimage", bg), "書き換えた絵（大きさが違う）");
+    writeFileSync(join(w.path, "assets", "backgrounds", bg), "書き換えた絵（大きさが違う）");
     // 大きさは同じで、更新の時刻だけ違う
-    const other = assetFiles(join(root, "assets", "bgimage"))[1];
+    const other = assetFiles(join(root, "assets", "backgrounds"))[1];
     if (other) {
-      const body = readFileSync(join(w.path, "assets", "bgimage", other));
-      writeFileSync(join(w.path, "assets", "bgimage", other), body);
-      utimesSync(join(w.path, "assets", "bgimage", other), new Date(), new Date(Date.now() + 60_000));
+      const body = readFileSync(join(w.path, "assets", "backgrounds", other));
+      writeFileSync(join(w.path, "assets", "backgrounds", other), body);
+      utimesSync(join(w.path, "assets", "backgrounds", other), new Date(), new Date(Date.now() + 60_000));
     }
     const d = diffAssets(w, root);
     expect(d.linked).toBe(false);
-    expect(d.changes.find((c) => c.path === "bgimage/night/cape_dawn.png")).toMatchObject({ status: "added", existing: null, authorChanged: false });
-    expect(d.changes.find((c) => c.path === `bgimage/${bg}`)).toMatchObject({ status: "modified", authorChanged: false });
-    expect(d.changes.find((c) => c.path === `bgimage/${bg}`)!.existing).toBeGreaterThan(0);
-    if (other) expect(d.changes.find((c) => c.path === `bgimage/${other}`)?.status).toBe("modified");
+    expect(d.changes.find((c) => c.path === "backgrounds/night/cape_dawn.png")).toMatchObject({ status: "added", existing: null, authorChanged: false });
+    expect(d.changes.find((c) => c.path === `backgrounds/${bg}`)).toMatchObject({ status: "modified", authorChanged: false });
+    expect(d.changes.find((c) => c.path === `backgrounds/${bg}`)!.existing).toBeGreaterThan(0);
+    if (other) expect(d.changes.find((c) => c.path === `backgrounds/${other}`)?.status).toBe("modified");
     removeWorkcopy(root, w, "");
   });
 
   it("動くコードは、素材のフォルダの中でも数えない。記号リンクはたどらず、素材のフォルダの外へも出ない", async () => {
     const w = await copy();
     writeFileSync(join(w.path, "assets", "others-plugin.js"), "process.exit(1)");
-    writeFileSync(join(w.path, "assets", "bgimage", "x.ts"), "export {}");
+    writeFileSync(join(w.path, "assets", "backgrounds", "x.ts"), "export {}");
     // エージェントが置いた記号リンク（作者の別のファイルを指す）
     writeFileSync(join(work, "secret.txt"), "秘密");
-    symlinkSync(join(work, "secret.txt"), join(w.path, "assets", "bgimage", "link.png"));
+    symlinkSync(join(work, "secret.txt"), join(w.path, "assets", "backgrounds", "link.png"));
     symlinkSync(work, join(w.path, "assets", "linked-dir"));
     const names = diffAssets(w, root).changes.map((c) => c.path);
     expect(names).toEqual([]);
-    expect(assetFiles(join(w.path, "assets"))).not.toContain("bgimage/link.png");
+    expect(assetFiles(join(w.path, "assets"))).not.toContain("backgrounds/link.png");
     expect(assetFiles(join(w.path, "assets")).some((f) => f.startsWith("linked-dir/"))).toBe(false);
-    expect(lstatSync(join(w.path, "assets", "bgimage", "link.png")).isSymbolicLink()).toBe(true);
+    expect(lstatSync(join(w.path, "assets", "backgrounds", "link.png")).isSymbolicLink()).toBe(true);
     removeWorkcopy(root, w, "");
   });
 
   it("作業コピーを作ったあとに、作者が同じ名前の素材を足したり変えたりしていたら、それが分かる", async () => {
     const w = await copy();
-    const bg = first("bgimage");
+    const bg = first("backgrounds");
     // 作者が、作ったあとに同じ名前の素材を足す。エージェントも同じ名前を足す
-    writeFileSync(join(root, "assets", "bgimage", "same.png"), "作者の絵");
-    writeFileSync(join(w.path, "assets", "bgimage", "same.png"), "エージェントの絵");
+    writeFileSync(join(root, "assets", "backgrounds", "same.png"), "作者の絵");
+    writeFileSync(join(w.path, "assets", "backgrounds", "same.png"), "エージェントの絵");
     // エージェントが書き換えた素材を、作者もあとから変える
-    writeFileSync(join(w.path, "assets", "bgimage", bg), "エージェントの書き換え");
-    writeFileSync(join(root, "assets", "bgimage", bg), "作者の書き換え（別の大きさ）");
+    writeFileSync(join(w.path, "assets", "backgrounds", bg), "エージェントの書き換え");
+    writeFileSync(join(root, "assets", "backgrounds", bg), "作者の書き換え（別の大きさ）");
     const d = diffAssets(w, root);
-    expect(d.changes.find((c) => c.path === "bgimage/same.png")).toMatchObject({ status: "added", existing: Buffer.byteLength("作者の絵") });
-    expect(d.changes.find((c) => c.path === `bgimage/${bg}`)).toMatchObject({ status: "modified", authorChanged: true });
+    expect(d.changes.find((c) => c.path === "backgrounds/same.png")).toMatchObject({ status: "added", existing: Buffer.byteLength("作者の絵") });
+    expect(d.changes.find((c) => c.path === `backgrounds/${bg}`)).toMatchObject({ status: "modified", authorChanged: true });
     removeWorkcopy(root, w, "");
   });
 
   it("作業コピーに無くなっていた素材は、数だけ知らせる（反映では消さない）", async () => {
     const w = await copy();
-    rmSync(join(w.path, "assets", "bgimage", first("bgimage")));
+    rmSync(join(w.path, "assets", "backgrounds", first("backgrounds")));
     expect(diffAssets(w, root)).toMatchObject({ changes: [], removed: 1 });
     removeWorkcopy(root, w, "");
   });
@@ -93,11 +93,11 @@ describe("作業コピーの素材の見分け", () => {
   it("作った時点の一覧が無い（前の版の）作業コピーは、作者の素材に無いものを増えたもの、大きさが違うものを書き換えた（確かでない）ものとして出す", async () => {
     const w = await copy();
     rmSync(join(w.path, ASSET_SNAPSHOT));
-    writeFileSync(join(w.path, "assets", "bgimage", "new.png"), "新しい");
-    writeFileSync(join(w.path, "assets", "bgimage", first("bgimage")), "大きさが違う");
+    writeFileSync(join(w.path, "assets", "backgrounds", "new.png"), "新しい");
+    writeFileSync(join(w.path, "assets", "backgrounds", first("backgrounds")), "大きさが違う");
     const d = diffAssets(w, root);
-    expect(d.changes.find((c) => c.path === "bgimage/new.png")).toMatchObject({ status: "added" });
-    expect(d.changes.find((c) => c.path === `bgimage/${first("bgimage")}`)).toMatchObject({ status: "modified", unsure: true });
+    expect(d.changes.find((c) => c.path === "backgrounds/new.png")).toMatchObject({ status: "added" });
+    expect(d.changes.find((c) => c.path === `backgrounds/${first("backgrounds")}`)).toMatchObject({ status: "modified", unsure: true });
     removeWorkcopy(root, w, "");
   });
 
@@ -111,10 +111,10 @@ describe("作業コピーの素材の見分け", () => {
     const draftConfig = join(w.path, "liminalia.json");
     const staged = JSON.parse(readFileSync(draftConfig, "utf8"));
     expect(resolve(w.path, staged.paths.assets).startsWith(w.path + sep)).toBe(true);
-    const file = join(w.path, staged.paths.assets, "bgimage", "added.png");
+    const file = join(w.path, staged.paths.assets, "backgrounds", "added.png");
     writeFileSync(file, "案の絵");
-    expect(existsSync(join(shared, "bgimage", "added.png"))).toBe(false);
-    expect(diffAssets(w, root, "../shared").changes.map((c) => c.path)).toEqual(["bgimage/added.png"]);
+    expect(existsSync(join(shared, "backgrounds", "added.png"))).toBe(false);
+    expect(diffAssets(w, root, "../shared").changes.map((c) => c.path)).toEqual(["backgrounds/added.png"]);
     expect(changedFiles(w, "../shared")).toEqual([]);
     writeFileSync(draftConfig, JSON.stringify({ ...staged, title: "別の題" }));
     const pair = filePair(openWorkcopy(w.path)!, "liminalia.json", folderWriter(root));
@@ -140,11 +140,11 @@ describe("反映した素材の記録", () => {
     const w = await copy();
     expect(readAdopted(w.path)).toEqual({});
     writeAdopted(w.path, {
-      "bgimage/a.png": { to: "bgimage/a_2.png", at: "2026-11-29T00:00:00.000Z" },
-      "bgimage/b.png": { to: "bgimage/b.png", at: "2026-11-29T00:00:00.000Z", overwrote: { trash: "20261129-000000-000" } },
+      "backgrounds/a.png": { to: "backgrounds/a_2.png", at: "2026-11-29T00:00:00.000Z" },
+      "backgrounds/b.png": { to: "backgrounds/b.png", at: "2026-11-29T00:00:00.000Z", overwrote: { trash: "20261129-000000-000" } },
     });
-    expect(readAdopted(w.path)["bgimage/b.png"]).toEqual({ to: "bgimage/b.png", at: "2026-11-29T00:00:00.000Z", overwrote: { trash: "20261129-000000-000" } });
-    expect(Object.keys(readAdopted(w.path))).toEqual(["bgimage/a.png", "bgimage/b.png"]);
+    expect(readAdopted(w.path)["backgrounds/b.png"]).toEqual({ to: "backgrounds/b.png", at: "2026-11-29T00:00:00.000Z", overwrote: { trash: "20261129-000000-000" } });
+    expect(Object.keys(readAdopted(w.path))).toEqual(["backgrounds/a.png", "backgrounds/b.png"]);
     // 形の違う項目は、その項目だけ捨てる
     writeFileSync(join(w.path, ".liminalia-task", "assets-adopted.json"), JSON.stringify({ ok: { to: "x/y.png", at: "t" }, bad: { to: 3 }, worse: "text", trash: { to: "a/b.png", at: "t", overwrote: { trash: 5 } } }));
     expect(Object.keys(readAdopted(w.path))).toEqual(["ok"]);

@@ -73,7 +73,7 @@ describe.skipIf(!e2e)("調べる場所の視点と地図の選択（ブラウザ
     project = await startProject({
       scenario: { a: SCENARIO },
       config: { entry: "a" },
-      files: { "assets/image/face.png": join(FIXTURES, "layer-top.png") },
+      files: { "assets/images/face.png": join(FIXTURES, "layer-top.png") },
       before: (dir) => {
         mkdirSync(join(dir, "data"), { recursive: true });
         writeFileSync(join(dir, "data", "investigation.json"), JSON.stringify(DATA));

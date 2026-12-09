@@ -40,8 +40,8 @@ describe("lim rename", () => {
     expect(scenario("start")).toContain("@chara akari normal");
     expect(lim("rename", "speaker", "ソウ", "蒼").status).toBe(0);
     expect(scenario("start")).toMatch(/^蒼「/m);
-    expect(lim("rename", "asset", "bgimage/hill_dusk.webp", "bgimage/dusk.webp").status).toBe(0);
-    expect(existsSync(join(dir, "assets", "bgimage", "dusk.webp"))).toBe(true);
+    expect(lim("rename", "asset", "backgrounds/hill_dusk.webp", "backgrounds/dusk.webp").status).toBe(0);
+    expect(existsSync(join(dir, "assets", "backgrounds", "dusk.webp"))).toBe(true);
     expect(scenario("start")).toContain("@bg dusk.webp");
     writeFileSync(join(dir, "scenario", "parts.lim"), "@define card(text: string)\n@wait 1s\n@end\n\n# p\n@card text=a\n");
     const m = lim("rename", "macro", "card", "title-card");

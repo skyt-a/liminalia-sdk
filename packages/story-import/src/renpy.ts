@@ -40,7 +40,7 @@ export interface RenpyOptions extends StoryImportOptions {
 
 /** 台本が使う素材（node.ts が game/ から作品の素材のフォルダへ写す）。 */
 export interface RenpyAsset {
-  folder: "bgimage" | "fgimage" | "bgm" | "sound" | "voice";
+  folder: "backgrounds" | "characters" | "bgm" | "se" | "voice";
   /** .lim に書いた名前（素材のフォルダからのパス）。 */
   path: string;
   /** game/ からのパス（image の文で決めた画像は game/ か game/images/ からのパス）。分からなければ null。 */
@@ -82,9 +82,12 @@ export function importRenpy(all: readonly RenpySource[], o: RenpyOptions = {}): 
   // 英語の作品なら、台詞（e "…"）を "" で囲む（Ren'Py の台詞の引用符は区切りで、本文には入らない）
   const english = englishStory(...sources.map((x) => x.text));
   const assets: RenpyAsset[] = [];
-  const files = sources.map((src, i) => {
-    let lim = sources.length === 1 && o.name ? o.name : limFileName(src.file);
-    for (let n = 2; sources.slice(0, i).some((x) => limFileName(x.file) === lim); n++) lim = `${limFileName(src.file)}_${n}`;
+  const usedFiles = new Set<string>();
+  const files = sources.map((src) => {
+    const base = sources.length === 1 && o.name ? o.name : limFileName(src.file);
+    let lim = base;
+    for (let n = 2; usedFiles.has(lim); n++) lim = `${base}_${n}`;
+    usedFiles.add(lim);
     s.file = src.file;
     return { src, lim, tree: tree(src.text) };
   });
@@ -275,7 +278,7 @@ export function importRenpy(all: readonly RenpySource[], o: RenpyOptions = {}): 
    * Ren'Py の画像の名前を、素材のフォルダの中の名前にする（image の文で決めたファイル、game/images のファイル、無ければ "名前.png"）。
    * 使った画像は assets に入れる（同じものは一度）。
    */
-  const imageFile = (name: string, folder: "bgimage" | "fgimage"): string => {
+  const imageFile = (name: string, folder: "backgrounds" | "characters"): string => {
     const defined = images.get(name);
     const auto = defined === undefined ? o.imageFiles?.get(name.toLowerCase()) : undefined;
     const path = defined ?? (auto !== undefined ? auto.replace(/^.*\//, "") : `${name}.png`);
@@ -286,12 +289,12 @@ export function importRenpy(all: readonly RenpySource[], o: RenpyOptions = {}): 
     const variant = attrs.length > 0 ? attrs.join("_") : "default";
     const name = [tag, ...attrs].join(" ");
     const entry = (cast[tag] ??= { appearances: { default: { variants: {} } } });
-    entry.appearances.default.variants[variant] ??= { image: imageFile(name, "fgimage") };
+    entry.appearances.default.variants[variant] ??= { image: imageFile(name, "characters") };
     return variant;
   };
-  const bgImage = (name: string) => imageFile(name, "bgimage");
+  const bgImage = (name: string) => imageFile(name, "backgrounds");
   /** 音のファイル（書いたパスか、引用符なしの audio. の名前）を素材の名前にし、assets に入れる。 */
-  const soundFile = (written: string, folder: "bgm" | "sound" | "voice", name = written): string => {
+  const soundFile = (written: string, folder: "bgm" | "se" | "voice", name = written): string => {
     const path = written.replace(/^(audio|music|sound|voice)\//, "");
     if (!assets.some((a) => a.folder === folder && a.path === path)) assets.push({ folder, path, from: written, name });
     return path;
@@ -552,7 +555,7 @@ export function importRenpy(all: readonly RenpySource[], o: RenpyOptions = {}): 
       const written = file ? unquote(file[1]!) : named!;
       s.count("mapped");
       if (channel === "music") return [{ k: "raw", text: `@bgm ${arg(soundFile(written, "bgm", file ? written : words[2]!))}${time("fadein")}${/\bnoloop\b/.test(t) ? " loop=false" : ""}` }];
-      if (channel === "sound" || channel === "audio") return [{ k: "raw", text: `@se ${arg(soundFile(written, "sound", file ? written : words[2]!))}` }];
+      if (channel === "sound" || channel === "audio") return [{ k: "raw", text: `@se ${arg(soundFile(written, "se", file ? written : words[2]!))}` }];
       if (channel === "voice") return [{ k: "raw", text: `@voice ${arg(soundFile(written, "voice", file ? written : words[2]!))}` }];
       s.count("dropped");
       s.issue("info", "renpy-audio", `チャンネル ${channel} は変換しません`, line);

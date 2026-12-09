@@ -47,7 +47,7 @@ export function assetRequests(ws: StudioWorkspace): AssetRequest[] {
   }
   // キャラクターの定義（cast.json）が指す立ち絵
   for (const r of castAssetReferences(ws.castFile.cast as Record<string, unknown>)) {
-    const folder = r.folder ?? "fgimage";
+    const folder = r.folder ?? "characters";
     if (!exists(folder, r.path)) add(`asset:${folder}/${r.path}`, { kind: "asset", folder, name: r.path, who: r.who, file: "cast.json", line: 1, text: "" });
   }
   // 無い立ち絵の差分（構文チェックの unknown-variant）
@@ -55,7 +55,7 @@ export function assetRequests(ws: StudioWorkspace): AssetRequest[] {
     const m = d.code === "unknown-variant" ? UNKNOWN_VARIANT.exec(d.message) : null;
     if (!m || !rank.has(d.file)) continue;
     const [, who, appearance, variant] = m;
-    add(`variant:${who}\u0000${appearance}\u0000${variant}`, { kind: "variant", folder: "fgimage", name: appearance === "default" ? variant! : `${appearance}/${variant}`, who: who!, file: d.file, line: d.line, text: lineText(d.file, d.line) });
+    add(`variant:${who}\u0000${appearance}\u0000${variant}`, { kind: "variant", folder: "characters", name: appearance === "default" ? variant! : `${appearance}/${variant}`, who: who!, file: d.file, line: d.line, text: lineText(d.file, d.line) });
   }
   // 収録していないボイス（決まった名前のファイルが無い台詞）
   for (const r of voiceList(ws).rows) {

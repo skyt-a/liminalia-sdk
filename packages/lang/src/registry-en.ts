@@ -118,7 +118,7 @@ export const CORE_COMMANDS_EN: Readonly<Record<string, CommandEnglish>> = {
     summary: "Layer a background image with depth (distant sky, mountains, grass in front and so on). When @camera moves, farther planes move less. The same name replaces the old plane, and @bg removes them",
     params: {
       name: "Name (used by @plane-hide)",
-      image: "Image (bgimage; transparent areas show what's behind)",
+      image: "Image (backgrounds; transparent areas show what's behind)",
       depth: "Depth (0 moves with the sprites and values near 1 barely move; negative values are in front and move more). Farther planes are drawn behind",
       front: "Place it in front of the sprites",
       time: "Time to appear",

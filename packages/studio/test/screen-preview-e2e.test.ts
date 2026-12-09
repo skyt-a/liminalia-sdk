@@ -130,8 +130,8 @@ const CONTENT: Record<string, Check> = {
   toast: has(".lm-toast", "セーブしました"),
   term: async (f, s) => has(".lm-term-pop", s === "long" ? "霧の日" : "灯台の明かりを守る人")(f, s),
   captions: async (f, s) => has(".lm-caption", s === "long" ? "波の音" : "汽笛")(f, s),
-  codex: async (f, s) => {
-    const body = await text(f, ".lm-codex");
+  archive: async (f, s) => {
+    const body = await text(f, ".lm-archive");
     if (s === "empty") expect(body).not.toContain("案内人");
     else expect(body).toContain(s === "long" ? "とても長い肩書き" : "案内人");
   },

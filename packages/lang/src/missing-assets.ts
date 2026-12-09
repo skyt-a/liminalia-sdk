@@ -22,7 +22,7 @@ export interface AssetSources {
 }
 
 export interface MissingAssetSources extends AssetSources {
-  /** 素材のフォルダ（bgimage など）の中にそのパスがあるか。同じ素材は一度だけ聞く。 */
+  /** 素材のフォルダ（backgrounds など）の中にそのパスがあるか。同じ素材は一度だけ聞く。 */
   exists: (folder: string, path: string) => boolean;
   /** 素材のフォルダの中のファイル（修正案の候補。分からなければ undefined）。 */
   files?: (folder: string) => readonly string[] | undefined;
@@ -165,7 +165,7 @@ function referencedAssets(src: AssetSources): Referenced[] {
   for (const [file, script] of src.scripts) {
     for (const r of assetReferences(script, src.registry, macros)) out.push({ folder: r.folder, path: r.path, file, line: r.line, column: r.column, owner: null });
   }
-  for (const r of castAssetReferences(src.cast)) out.push({ folder: r.folder ?? "fgimage", path: r.path, file: src.castFile, line: 1, owner: { kind: "cast", who: r.who } });
+  for (const r of castAssetReferences(src.cast)) out.push({ folder: r.folder ?? "characters", path: r.path, file: src.castFile, line: 1, owner: { kind: "cast", who: r.who } });
   for (const r of [...extraAssetReferences(src.extra), ...itemAssetReferences(src.items), ...uiAssetReferences(src.ui)]) {
     out.push({ folder: r.folder, path: r.path, file: "liminalia.json", line: 1, owner: { kind: "config", where: r.where } });
   }
@@ -235,7 +235,7 @@ export function missingAssets(src: MissingAssetSources): Diagnostic[] {
             r.owner === null
               ? `素材 ${key} は実体が入っていない参照ファイルのままです（表示や再生ができません）`
               : r.owner.kind === "cast"
-                ? `キャラクター ${r.owner.who} の立ち絵 fgimage/${r.path} は実体が入っていない参照ファイルのままです（表示できません）`
+                ? `キャラクター ${r.owner.who} の立ち絵 characters/${r.path} は実体が入っていない参照ファイルのままです（表示できません）`
                 : `${r.owner.where} の素材 ${key} は実体が入っていない参照ファイルのままです（表示や再生ができません）`;
           out.push({
             severity: "error",
@@ -257,7 +257,7 @@ export function missingAssets(src: MissingAssetSources): Diagnostic[] {
               r.owner === null
                 ? `SVG 素材 ${key} が外部画像（${list}）を参照しています（<img> 表示では描画されません）`
                 : r.owner.kind === "cast"
-                  ? `キャラクター ${r.owner.who} の立ち絵 fgimage/${r.path} が外部画像（${list}）を参照しています（<img> 表示では描画されません）`
+                  ? `キャラクター ${r.owner.who} の立ち絵 characters/${r.path} が外部画像（${list}）を参照しています（<img> 表示では描画されません）`
                   : `${r.owner.where} の SVG 素材 ${key} が外部画像（${list}）を参照しています（<img> 表示では描画されません）`;
             out.push({
               severity: "warning",
@@ -277,7 +277,7 @@ export function missingAssets(src: MissingAssetSources): Diagnostic[] {
         r.owner === null
           ? `素材 ${r.folder}/${r.path} は、ファイルの名前と大文字と小文字が違います（ファイルは ${actual}。Web サーバーやスマホでは読み込めません）`
           : r.owner.kind === "cast"
-            ? `キャラクター ${r.owner.who} の立ち絵 fgimage/${r.path} は、ファイルの名前と大文字と小文字が違います（ファイルは ${actual}。Web サーバーやスマホでは読み込めません）`
+            ? `キャラクター ${r.owner.who} の立ち絵 characters/${r.path} は、ファイルの名前と大文字と小文字が違います（ファイルは ${actual}。Web サーバーやスマホでは読み込めません）`
             : `${r.owner.where} の素材 ${r.folder}/${r.path} は、ファイルの名前と大文字と小文字が違います（ファイルは ${actual}。Web サーバーやスマホでは読み込めません）`;
       out.push({
         severity: "error",
@@ -293,7 +293,7 @@ export function missingAssets(src: MissingAssetSources): Diagnostic[] {
       r.owner === null
         ? `素材 ${r.folder}/${r.path} がありません`
         : r.owner.kind === "cast"
-          ? `キャラクター ${r.owner.who} の立ち絵 fgimage/${r.path} がありません`
+          ? `キャラクター ${r.owner.who} の立ち絵 characters/${r.path} がありません`
           : `${r.owner.where} の素材 ${r.folder}/${r.path} がありません`;
     out.push({ severity: "error", code: "missing-asset", message, ...at(r), ...missingAssetHint(r.path, src.files?.(r.folder), r.owner === null) });
   }

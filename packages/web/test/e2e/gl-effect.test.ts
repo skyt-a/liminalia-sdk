@@ -138,12 +138,12 @@ describe.skipIf(!e2e)("WebGL の画面効果（ブラウザ）", { timeout: 180_
     project = await startProject({
       scenario: { a: scenario, b: still, c: moving },
       config: { entry: "a" },
-      files: { "assets/bgimage/stripes.png": STRIPES },
+      files: { "assets/backgrounds/stripes.png": STRIPES },
       before: (dir) => {
         mkdirSync(join(dir, "assets/others/shaders"), { recursive: true });
         writeFileSync(join(dir, "assets/others/shaders/fill.frag"), SHADER);
-        writeFileSync(join(dir, "assets/bgimage/moving.svg"), MOVING_SVG);
-        writeFileSync(join(dir, "assets/bgimage/moving.gif"), animatedGif(8, 8, [2, 3], 10));
+        writeFileSync(join(dir, "assets/backgrounds/moving.svg"), MOVING_SVG);
+        writeFileSync(join(dir, "assets/backgrounds/moving.gif"), animatedGif(8, 8, [2, 3], 10));
       },
     });
   });

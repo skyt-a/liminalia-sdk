@@ -99,7 +99,7 @@ function inlineUnlocks(doc: Lowered, match: CgMatcher, registry: Registry): Lowe
         if (!match(shown.folder, shown.image)) continue;
         const image = printValue(shown.image);
         if (next.includes(`{@cg-unlock ${image}`)) continue;
-        next = next.replace(m[0], `${m[0]}{@cg-unlock ${image}${shown.folder === "bgimage" ? "" : ` folder=${shown.folder}`}}`);
+        next = next.replace(m[0], `${m[0]}{@cg-unlock ${image}${shown.folder === "backgrounds" ? "" : ` folder=${shown.folder}`}}`);
       }
     }
     return next;
@@ -346,7 +346,7 @@ function implicitUnlocks(body: readonly Statement[], match: CgMatcher, registry:
           const key = `${shown.folder}/${shown.image}`;
           if (present.has(key) || !match(shown.folder, shown.image)) continue;
           present.add(key);
-          const line = `@cg-unlock ${printValue(shown.image)}${shown.folder === "bgimage" ? "" : ` folder=${shown.folder}`}`;
+          const line = `@cg-unlock ${printValue(shown.image)}${shown.folder === "backgrounds" ? "" : ` folder=${shown.folder}`}`;
           out.set(s.line, [...(out.get(s.line) ?? []), line]);
         }
       }
@@ -387,7 +387,7 @@ export function tbCgRule(extra: ExtraConfig | undefined): BackportRule {
     if (original !== null) return null;
     const u = unlockOf(parseArgs(line.replace(/^@cg-unlock\s*/, ""), 1).args);
     if (!u || u === "dynamic") return null;
-    const entry = (extra?.cg ?? []).find((c) => (c.folder ?? "bgimage") === u.folder && Array.isArray(c.images) && c.images.includes(u.image));
+    const entry = (extra?.cg ?? []).find((c) => (c.folder ?? "backgrounds") === u.folder && Array.isArray(c.images) && c.images.includes(u.image));
     return entry ? `[tb_cg  id="${entry.id}"  storage="${u.image}"  ]` : null;
   };
 }

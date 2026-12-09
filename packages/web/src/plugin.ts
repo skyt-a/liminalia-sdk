@@ -321,10 +321,10 @@ export interface StandardScreens {
    */
   indicator?(api: IndicatorApi): HTMLElement;
   /**
-   * 図鑑（@codex・メニュー・おまけから開く。data/codex.json がある作品だけ。開くたびに作る）。中身は標準の命令（@liminalia/std）が
+   * 図鑑（@archive・メニュー・おまけから開く。data/archive.json がある作品だけ。開くたびに作る）。中身は標準の命令（@liminalia/std）が
    * 条件と記録から決め、api に渡す（開いている項目・段・相関図の線、新しい印）。区分の見せ方（list・timeline・relations・map）も api の data にある。
    */
-  codex?(api: CodexScreenApi): HTMLElement;
+  archive?(api: ArchiveScreenApi): HTMLElement;
   /**
    * 積み上げる通知（@notify・RenderContext.notify）の一枚の見た目（出すたびに作る）。積み方・上限・同じ文をまとめる・出し入れの時間は
    * システムが受け持ち、要素に class の lm-notice と lm-notice--<種類>、data-kind、data-lm-state（enter・in・out）、data-lm-count を付ける。
@@ -361,7 +361,7 @@ export interface HelpScreenApi extends ScreenLifecycle {
   rows: readonly { label: string; keyboard: string; touch: string; pad: string }[];
   /** 作品が足すページ（liminalia.json の ui.help.pages）。 */
   pages: readonly UiHelpPage[];
-  asset(kind: "image", path: string): string;
+  asset(kind: "images", path: string): string;
   close(): void;
 }
 
@@ -371,7 +371,7 @@ export interface ItemsScreenApi extends ScreenLifecycle {
   items: ItemsConfig;
   /** 持っている数（持ち物の名前 → 数）。 */
   held: Readonly<Record<string, number>>;
-  asset(kind: "image", path: string): string;
+  asset(kind: "images", path: string): string;
   /** 選ばせるとき（@item-select）は見出しと、選んだものを渡す pick。見るだけなら無い。 */
   select?: { title?: string; pick(key: string): void };
   /** 閉じる（選ばせるときは選ばなかったことになる）。 */
@@ -400,7 +400,7 @@ export interface ChoiceScreenApi {
   /** その番号を選ぶ（押せないものは選ばない）。選んだ効果音も鳴らす。 */
   choose(index: number): void;
   /** 素材の URL（選択肢の画像など。RenderContext.asset と同じ）。 */
-  asset(kind: "image", path: string): string;
+  asset(kind: "images", path: string): string;
 }
 
 /** 名前欄に出す話者（NameScreenApi）。 */
@@ -439,19 +439,19 @@ export interface DialogScreenApi {
   cancel(): void;
 }
 
-/** 図鑑の区分（data/codex.json の categories）。type は見せ方（list 一覧・timeline 年表・relations 相関図・map 地図。既定 list）。 */
-export interface CodexScreenCategory {
+/** 図鑑の区分（data/archive.json の categories）。type は見せ方（list 一覧・timeline 年表・relations 相関図・map 地図。既定 list）。 */
+export interface ArchiveScreenCategory {
   id: string;
   label: string;
   labelEn?: string;
   sort?: "order" | "reading";
   type?: "list" | "timeline" | "relations" | "map";
-  /** 地図の絵（map と relations の背景）。bgimage からのパス（前の版の作品は image に置いたものもある。標準の画面は bgimage、無ければ image から読む）。 */
+  /** 地図の絵（map と relations の背景）。backgrounds からのパス（前の版の作品は image に置いたものもある。標準の画面は backgrounds、無ければ image から読む）。 */
   map?: string;
 }
 
 /** 図鑑の画面に出す項目（開いているもの）。sections と links は開いているものだけ。fresh はまだ読んでいない印。 */
-export interface CodexScreenEntry {
+export interface ArchiveScreenEntry {
   id: string;
   category: string;
   title: string;
@@ -475,13 +475,13 @@ export interface CodexScreenEntry {
   fresh: boolean;
 }
 
-/** 図鑑の画面を作る関数に渡すもの（StandardScreens.codex）。 */
-export interface CodexScreenApi extends ScreenLifecycle {
-  /** 画面の見出しと区分（data/codex.json の title・categories）。 */
-  data: { title?: string; titleEn?: string; categories: readonly CodexScreenCategory[] };
-  /** 開いている項目（data/codex.json の並び）。 */
-  entries: readonly CodexScreenEntry[];
-  /** 最初に出す項目（@codex <id> で開いたとき）。 */
+/** 図鑑の画面を作る関数に渡すもの（StandardScreens.archive）。 */
+export interface ArchiveScreenApi extends ScreenLifecycle {
+  /** 画面の見出しと区分（data/archive.json の title・categories）。 */
+  data: { title?: string; titleEn?: string; categories: readonly ArchiveScreenCategory[] };
+  /** 開いている項目（data/archive.json の並び）。 */
+  entries: readonly ArchiveScreenEntry[];
+  /** 最初に出す項目（@archive <id> で開いたとき）。 */
   entry?: string;
   /** 遊んでいる最中か（おまけから開いたときは false。新しい印は遊んでいる間だけ）。 */
   playing: boolean;
@@ -489,7 +489,7 @@ export interface CodexScreenApi extends ScreenLifecycle {
   markSeen(keys: readonly string[]): void;
   /** 遊んでいる言語の文字（英語なら en、無ければ ja）。 */
   text(ja: string | undefined, en?: string): string;
-  asset(kind: "bgimage" | "fgimage" | "image", path: string): string;
+  asset(kind: "backgrounds" | "characters" | "images", path: string): string;
   close(): void;
   /** Esc・右クリック・パッドの B で呼ぶ。true を返せば閉じない（渡さなければ閉じる）。 */
   onBack(handler: () => boolean): void;
@@ -550,7 +550,7 @@ export interface ExtraScreenApi extends ScreenLifecycle {
   chapters: readonly ChapterInfo[];
   /** 章から読み直す（確かめてから。おまけを閉じる）。 */
   startChapter(entry: ExtraChapter): void;
-  asset(kind: "bgimage" | "fgimage" | "bgm" | "image", path: string): string;
+  asset(kind: "backgrounds" | "characters" | "bgm" | "images", path: string): string;
   audio: AudioPlayer;
   /** 回想を再生する（おまけを閉じてから。終わったらおまけの回想のタブへ戻る）。 */
   replay(entry: ExtraReplay): void;
@@ -688,7 +688,7 @@ export interface BacklogScreenApi extends ScreenLifecycle {
   /** 話者の台詞の文字の見た目（cast.json の text: color、font、italic）。無ければ null。 */
   textStyle(speaker: string): { color?: string; font?: string; italic?: boolean } | null;
   /** 素材の URL（顔の絵・本文の中の画像など。RenderContext.asset と同じ）。 */
-  asset(kind: "bgimage" | "fgimage" | "image", path: string): string;
+  asset(kind: "backgrounds" | "characters" | "images", path: string): string;
   close(): void;
 }
 
@@ -1206,7 +1206,7 @@ declare global {
        * セーブのファイル（保存先の saves/。load は起動したときに全部を同期で読む）。書くのと消すのは後で行い、済んだら結果を返す
        * （書けなければ ok が false。前の版の殻は何も返さない）。
        */
-      storage?: { load(): Record<string, string>; set(key: string, value: string): void | Promise<DesktopWriteResult>; remove(key: string): void | Promise<DesktopWriteResult> };
+      storage?: { deviceId?: string; load(): Record<string, string>; set(key: string, value: string): void | Promise<DesktopWriteResult>; remove(key: string): void | Promise<DesktopWriteResult> };
       /**
        * Steam の画面のキーボード（Steam Deck かゲームパッドで遊んでいるとき）で文字を打ってもらう。打った文字、やめたか使えなければ null。
        * 使えないとき（Steam につながっていない・キーボードとマウスで遊んでいる）は無い。

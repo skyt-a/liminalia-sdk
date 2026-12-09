@@ -228,6 +228,8 @@ function commandArgs(s: Extract<Statement, { kind: "command" }>, spec: CommandSp
   for (const a of normalizeBooleanArgs(spec, s.args)) {
     const key = a.key ?? spec.positional[pos++];
     if (key && a.value.kind === "string") args[key] = a.value.value;
+    // 数の字面（@pick room=3 など）も、書いたとおりの文字で渡す（プラグインの targets は文字で受け取る）
+    else if (key && a.value.kind === "number") args[key] = String(a.value.value);
     // ending=true はエンディングの種類の true（真偽の字面に読める）
     else if (key === "ending" && spec.ends && a.value.kind === "bool" && a.value.value) args[key] = "true";
   }

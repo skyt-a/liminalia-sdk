@@ -92,7 +92,7 @@ export function copyAssets(source: string, assets: string, list: readonly AssetC
 
 /**
  * source の中のフォルダ（folders。取り込み元からのパス）の中身を、assets の同じ名前のフォルダへそのまま写す（サブフォルダも）。
- * map でフォルダの名前を替えられる（{ "data/bgimage": "bgimage" } など）。. で始まるもの（.DS_Store など）は写さない。
+ * map でフォルダの名前を替えられる（{ "data/backgrounds": "backgrounds" } など）。. で始まるもの（.DS_Store など）は写さない。
  */
 export function copyAssetFolders(source: string, assets: string, map: Readonly<Record<string, string>>, skip: (from: string) => boolean = () => false): AssetCopyResult {
   const list: AssetCopy[] = [];

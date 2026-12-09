@@ -47,7 +47,7 @@ export function sanitizeHtml(ctx: Pick<RenderContext, "asset">, html: string): D
         if (/javascript\s*:/i.test(value)) continue;
         if (name === "src") {
           if (value.trim() === "" || EXTERNAL_URL.test(value)) continue;
-          el.setAttribute("src", ctx.asset("image", value.trim()));
+          el.setAttribute("src", ctx.asset("images", value.trim()));
           continue;
         }
         if (name === "style" && unsafeStyle(value)) continue;

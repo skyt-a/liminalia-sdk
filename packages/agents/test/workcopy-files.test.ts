@@ -22,7 +22,7 @@ function project(files: readonly string[]): string {
 
 describe("作品の本文のファイル", () => {
   it("作品の文字のファイルだけを数える（素材のフォルダと、文字でないファイルは入れない）", () => {
-    const root = project(["scenario/start.lim", "cast.json", "liminalia.json", "assets/bgimage/a.svg", "assets/bgimage/a.png", "scenario/memo.bin"]);
+    const root = project(["scenario/start.lim", "cast.json", "liminalia.json", "assets/backgrounds/a.svg", "assets/backgrounds/a.png", "scenario/memo.bin"]);
     expect(textFiles(root)).toEqual(["cast.json", "liminalia.json", "scenario/start.lim"]);
   });
 

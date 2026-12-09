@@ -14,7 +14,7 @@ const run = (files: Record<string, string>) =>
 
 describe("マクロの引数の型", () => {
   it("asset(フォルダ)、cast、appearance、variant、position、target、enum(a|b) を読む", () => {
-    expect(paramTypeFromName("asset(bgimage)")).toEqual({ kind: "asset", folder: "bgimage" });
+    expect(paramTypeFromName("asset(backgrounds)")).toEqual({ kind: "asset", folder: "backgrounds" });
     expect(paramTypeFromName("enum(calm|angry)")).toEqual({ kind: "enum", values: ["calm", "angry"] });
     for (const k of ["cast", "appearance", "variant", "position", "target"]) expect(paramTypeFromName(k)).toEqual({ kind: k });
     expect(paramTypeFromName("enum()")).toBeNull();
@@ -46,9 +46,9 @@ describe("マクロの引数の型", () => {
   });
 
   it("asset(フォルダ) の値は素材の実在を確かめる（ひな形の @scene image=nofile.webp を見逃さない）", () => {
-    const s = scripts({ a: "@define scene(image: asset(bgimage), time: duration = 800ms)\n@bg (image)\n@end\n@scene image=hill.webp\n@scene image=nofile.webp\n" });
-    const d = missingAssets({ scripts: s, registry, cast: {}, castFile: "cast.json", exists: (folder, path) => `${folder}/${path}` === "bgimage/hill.webp" });
-    expect(d.map((x) => `${x.line} ${x.code} ${x.message}`)).toEqual(["5 missing-asset 素材 bgimage/nofile.webp がありません"]);
+    const s = scripts({ a: "@define scene(image: asset(backgrounds), time: duration = 800ms)\n@bg (image)\n@end\n@scene image=hill.webp\n@scene image=nofile.webp\n" });
+    const d = missingAssets({ scripts: s, registry, cast: {}, castFile: "cast.json", exists: (folder, path) => `${folder}/${path}` === "backgrounds/hill.webp" });
+    expect(d.map((x) => `${x.line} ${x.code} ${x.message}`)).toEqual(["5 missing-asset 素材 backgrounds/nofile.webp がありません"]);
   });
 
   it("無い型は、近い型の名前を修正案にする", () => {
@@ -70,7 +70,7 @@ describe("マクロの中の飛び先", () => {
 
 describe("マクロの要約", () => {
   it("@define のすぐ上に続く // の行を要約にする（空行を挟めば要約にしない）", () => {
-    const s = parse("// 場面転換の部品。\n// 暗転して背景を替える。\n@define scene(image: asset(bgimage))\n@end\n// 離れたコメント\n\n@define other()\n@end\n", "a");
+    const s = parse("// 場面転換の部品。\n// 暗転して背景を替える。\n@define scene(image: asset(backgrounds))\n@end\n// 離れたコメント\n\n@define other()\n@end\n", "a");
     const defines = s.body.filter((x) => x.kind === "define");
     expect(defines.map((d) => defineSpec(d)!.summary)).toEqual(["場面転換の部品。 暗転して背景を替える。", ""]);
   });

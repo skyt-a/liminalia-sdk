@@ -21,7 +21,7 @@ import type { CommandSpec, Registry } from "./registry.ts";
 export const SCRIPT_ASSET_FORMS = ["command", "macro", "with", "inline-command", "inline-image", "html-image", "staff-roll-image", "choice-image"] as const;
 export type ScriptAssetForm = (typeof SCRIPT_ASSET_FORMS)[number];
 
-/** 参照されている素材。folder は素材の種類のフォルダ（bgimage・fgimage・bgm など）、path はその中のパス。 */
+/** 参照されている素材。folder は素材の種類のフォルダ（backgrounds・characters・bgm など）、path はその中のパス。 */
 export interface AssetReference {
   folder: string;
   path: string;
@@ -87,7 +87,7 @@ export function assetReferences(script: Script, registry: Registry, macros?: Rea
   // 本文の中の画像（{img …}）と命令（{@…}）
   const inline = (nodes: readonly Inline[], line: number) => {
     for (const n of nodes) {
-      if (n.kind === "image") out.push({ folder: "image", path: n.path, line, column: n.column ?? 1, form: "inline-image" });
+      if (n.kind === "image") out.push({ folder: "images", path: n.path, line, column: n.column ?? 1, form: "inline-image" });
       else if (n.kind === "command") command(n.name, n.args, line, "inline-command");
       else if ("children" in n) inline(n.children, line);
     }
@@ -100,7 +100,7 @@ export function assetReferences(script: Script, registry: Registry, macros?: Rea
         if (s.name === "staff-roll" && s.body) {
           s.body.text.split("\n").forEach((row, n) => {
             // 桁はパスの頭（修正案と名前の変更がその字に当てる。中身の行は字下げを外した字面）
-            for (const c of parseCredits([row])) if (c.kind === "image") out.push({ folder: "image", path: c.path, line: s.body!.line + n, column: s.body!.indent + 1 + Math.max(0, row.indexOf(c.path)), form: "staff-roll-image" });
+            for (const c of parseCredits([row])) if (c.kind === "image") out.push({ folder: "images", path: c.path, line: s.body!.line + n, column: s.body!.indent + 1 + Math.max(0, row.indexOf(c.path)), form: "staff-roll-image" });
           });
         }
         // @html の <img src>（image フォルダ。{img …} と同じ）
@@ -108,14 +108,14 @@ export function assetReferences(script: Script, registry: Registry, macros?: Rea
           const body = s.body;
           for (const src of scanHtml(body.text).sources) {
             const p = htmlPosition(body.text, src.offset);
-            out.push({ folder: "image", path: src.path, line: body.line + p.line, column: body.indent + p.column + 1, form: "html-image" });
+            out.push({ folder: "images", path: src.path, line: body.line + p.line, column: body.indent + p.column + 1, form: "html-image" });
           }
         }
       }
       if (s.kind === "prose" || s.kind === "say") inline(s.content, s.line);
       if (s.kind === "choice") {
         for (const o of s.options) inline(o.content, o.line);
-        for (const o of s.options) for (const a of o.args) if ((a.key === "image" || a.key === "hover") && a.value.kind === "string") out.push({ folder: "image", path: a.value.value, line: o.line, column: a.column, form: "choice-image" });
+        for (const o of s.options) for (const a of o.args) if ((a.key === "image" || a.key === "hover") && a.value.kind === "string") out.push({ folder: "images", path: a.value.value, line: o.line, column: a.column, form: "choice-image" });
       }
       if (s.kind === "if") {
         if (s.with) command(s.with.name, s.with.args, s.line, "with");
@@ -155,7 +155,7 @@ export function inlineAssetSites(line: string, registry: Registry, macros?: Read
   }
   for (const m of line.matchAll(/(?<!\\)\{img ([^\s{}]+)(?: \d+(?:\.\d+)?)?\}/g)) {
     const start = m.index + "{img ".length;
-    out.push({ folder: "image", path: m[1]!, start, end: start + m[1]!.length, form: "inline-image" });
+    out.push({ folder: "images", path: m[1]!, start, end: start + m[1]!.length, form: "inline-image" });
   }
   return out.sort((a, b) => a.start - b.start);
 }
@@ -215,7 +215,7 @@ export function dynamicAssetReferences(script: Script, registry: Registry, macro
     // 画像の選択肢（image= / hover=）を式で書いたもの
     if (s.kind === "choice") {
       for (const o of (s as unknown as Extract<Statement, { kind: "choice" }>).options) {
-        for (const a of o.args) if ((a.key === "image" || a.key === "hover") && a.value.kind === "expr") out.push({ folder: "image", line: o.line, column: a.column, source: a.value.source, form: "choice-image" });
+        for (const a of o.args) if ((a.key === "image" || a.key === "hover") && a.value.kind === "expr") out.push({ folder: "images", line: o.line, column: a.column, source: a.value.source, form: "choice-image" });
       }
     }
     // 素材の型のパラメータ（asset(フォルダ)）だけ。呼ぶ側の値は assetReferences と、式ならここで、呼ぶ所で見る
@@ -236,15 +236,15 @@ export function dynamicAssetReferences(script: Script, registry: Registry, macro
 }
 
 /**
- * キャストの定義（立ち絵セット → 差分 → image・lip・blink）が参照する立ち絵（fgimage）と、名前の欄と枠の画像（nameImage・windowImage。image）。
- * folder を省いたものは fgimage。形の崩れたキャストは飛ばす。
+ * キャストの定義（立ち絵セット → 差分 → image・lip・blink）が参照する立ち絵（characters）と、名前の欄と枠の画像（nameImage・windowImage。image）。
+ * folder を省いたものは characters。形の崩れたキャストは飛ばす。
  */
-export function castAssetReferences(cast: Readonly<Record<string, unknown>>): { who: string; path: string; folder?: "image" }[] {
-  const out: { who: string; path: string; folder?: "image" }[] = [];
+export function castAssetReferences(cast: Readonly<Record<string, unknown>>): { who: string; path: string; folder?: "images" }[] {
+  const out: { who: string; path: string; folder?: "images" }[] = [];
   for (const [who, c] of Object.entries(cast as Cast)) {
     for (const k of ["nameImage", "windowImage"] as const) {
       const path = (c as Partial<Cast[string]> | null)?.[k];
-      if (typeof path === "string" && path !== "") out.push({ who, path, folder: "image" });
+      if (typeof path === "string" && path !== "") out.push({ who, path, folder: "images" });
     }
     const appearances = (c as Partial<Cast[string]> | null)?.appearances ?? {};
     for (const a of Object.values(appearances)) {

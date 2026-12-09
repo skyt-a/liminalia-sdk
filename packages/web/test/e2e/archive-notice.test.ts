@@ -15,7 +15,7 @@ const SCENARIO = `@window show
 次のページ。
 `;
 
-const CODEX = { categories: [{ id: "people", label: "人物" }], entries: [{ id: "haru", category: "people", title: "ハル", if: "game.met" }] };
+const ARCHIVE = { categories: [{ id: "people", label: "人物" }], entries: [{ id: "haru", category: "people", title: "ハル", if: "game.met" }] };
 
 describe.skipIf(!e2e)("図鑑の新着の知らせ（ブラウザ）", { timeout: 180_000 }, () => {
   let project: TestProject;
@@ -26,7 +26,7 @@ describe.skipIf(!e2e)("図鑑の新着の知らせ（ブラウザ）", { timeout
       config: { entry: "a" },
       before: (dir) => {
         mkdirSync(join(dir, "data"), { recursive: true });
-        writeFileSync(join(dir, "data", "codex.json"), JSON.stringify(CODEX));
+        writeFileSync(join(dir, "data", "archive.json"), JSON.stringify(ARCHIVE));
       },
     });
     list = await browsers();
@@ -60,18 +60,18 @@ describe.skipIf(!e2e)("図鑑の新着の知らせ（ブラウザ）", { timeout
 /** 続けて開いたものと、一度に開いたもの。知らせは標準の知らせ（積み上げる）で出す。 */
 const MANY = `@window show
 はじまり。
-@codex-unlock aki
-@codex-unlock fuyu
-@codex-unlock natsu
+@archive-unlock aki
+@archive-unlock fuyu
+@archive-unlock natsu
 続けて開いた。
 @set game.all = true
 一度に開いた。
-@codex-unlock aki section=more
-@codex-unlock fuyu section=more
+@archive-unlock aki section=more
+@archive-unlock fuyu section=more
 段が開いた。
 `;
 
-const MANY_CODEX = {
+const MANY_ARCHIVE = {
   categories: [{ id: "people", label: "人物" }],
   entries: [
     { id: "aki", category: "people", title: "アキ", sections: [{ text: "はじめ" }, { id: "more", text: "続き", locked: true }] },
@@ -92,7 +92,7 @@ describe.skipIf(!e2e)("図鑑の知らせを続けて出す（ブラウザ）", 
       config: { entry: "a" },
       before: (dir) => {
         mkdirSync(join(dir, "data"), { recursive: true });
-        writeFileSync(join(dir, "data", "codex.json"), JSON.stringify(MANY_CODEX));
+        writeFileSync(join(dir, "data", "archive.json"), JSON.stringify(MANY_ARCHIVE));
       },
     });
     list = await browsers();
@@ -102,7 +102,7 @@ describe.skipIf(!e2e)("図鑑の知らせを続けて出す（ブラウザ）", 
     await project?.close();
   });
 
-  it("@codex-unlock を続けて書けば一つずつ知らせ、条件で一度に開いたものは数でまとめる", async () => {
+  it("@archive-unlock を続けて書けば一つずつ知らせ、条件で一度に開いたものは数でまとめる", async () => {
     for (const { name, browser } of list) {
       const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
       // 出た知らせの文を、出た順にすべて控える（出しておく時間によらない）

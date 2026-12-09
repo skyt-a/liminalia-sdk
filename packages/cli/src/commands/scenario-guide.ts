@@ -163,7 +163,7 @@ const GUIDE = `# シナリオ（.lim）の書き方
 
 \`\`\`
 // 場面転換（すぐ上の // の行はマクロの要約。補完と説明に出る）
-@define scene(image: asset(bgimage), time: duration = 800ms)
+@define scene(image: asset(backgrounds), time: duration = 800ms)
 @mask time=(time)
 @bg (image)
 @mask-off time=(time)

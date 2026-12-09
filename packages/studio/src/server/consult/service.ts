@@ -1,8 +1,13 @@
-import type { AgentCapabilities, AgentDefinition, ConsultActionId, ConsultFailure, ConsultInfo, ConsultIssue, ConsultPhase, ConsultResult, ConsultSession, PromptAttachment, TaskManager, TaskRecord } from "@liminalia/agents";
-import { CONSULT_REPLACE_ONLY, threadOf } from "@liminalia/editor/agent-types";
+import type { AgentCapabilities, AgentDefinition, CharacterAsk, ConsultActionId, ConsultFailure, ConsultInfo, ConsultIssue, ConsultPhase, ConsultResult, ConsultSession, ConsultSource, PromptAttachment, TaskManager, TaskRecord } from "@liminalia/agents";
+import { CONSULT_REPLACE_ONLY, REHEARSAL_CAST_MAX, REHEARSAL_SEPARATE_MAX, threadOf, type RehearsalCast, type RehearsalLine, type RehearsalMode } from "@liminalia/editor/agent-types";
 import { isPlaceTarget, primaryTarget, type TaskTargetItem } from "@liminalia/editor/agent-targets";
+import { createHash } from "node:crypto";
 import { join, relative, sep } from "node:path";
-import { CONSULT_BUSY, CONSULT_NEEDS_LINES, CONSULT_ONE_RANGE, selectionError } from "../consult-request.ts";
+import { CONSULT_BUSY, CONSULT_NEEDS_LINES, CONSULT_ONE_RANGE, CHARACTER_EMPTY_ANSWER, CHARACTER_NEEDS_QUESTION, CHARACTER_SLOW_ROUTE, CHARACTER_UNREACHABLE, REHEARSAL_REQUEST, REHEARSAL_SEPARATE_LIMIT, REHEARSAL_SPEAKERS, REHEARSAL_THREAD, characterMissing, selectionError } from "../consult-request.ts";
+import { characterBrief, characterInstructions, characterResult, reaches, type CharacterSource } from "../character/ask.ts";
+import { createMemoryTool, storyOverflowsBudget, type MemoryToolHandle } from "../character/memory.ts";
+import { CHARACTER_BUDGET, characterQuestion, ROUTE_BUDGET_MS, type CharacterTurn } from "../character/prompt.ts";
+import { rehearsalCharacterInstructions, rehearsalInstructions, rehearsalPrompt, rehearsalResult, rehearsalResultFromLines, rehearsalSpeech, rehearsalStory, rehearsalTurnPrompt } from "../character/rehearsal.ts";
 import { StudioError } from "../workspace.ts";
 import { checkExpansion, checkProofread, extractLim, lineKind, lintProposal, safeJson, withoutFence } from "../../model/lim-lines.ts";
 import type { ConsultProject } from "./project.ts";
@@ -21,11 +26,13 @@ import { ACTION_LABELS, buildContext, commandGuide, commandsIn, consultInstructi
 export interface ConsultHost {
   manager(): Pick<TaskManager, "start" | "list" | "push" | "touch" | "setCanceler">;
   /** 相談の会話を開く（エージェントの定義の確認と、選んだ項目の確かめを含む）。 */
-  open(agent: string, o: { instructions: string; options?: Record<string, string> }): Promise<ConsultSession>;
+  open(agent: string, o: { instructions: string; options?: Record<string, string>; mcp?: { name: string; script: string; args: string[]; tools: readonly string[] } }): Promise<ConsultSession>;
   /** 読み込み済みのプロジェクト。 */
   project(): Promise<ConsultProject>;
   /** プロジェクトの指示と、正本の資料の一覧（制作画面の共有するデータ）。 */
   settings(): { instructions: string; references: readonly string[] };
+  /** キャラクターに聞くの材料（メモ、台詞、話の範囲までの話）。無ければ、キャラクターに聞くを断る。 */
+  character?(): Promise<CharacterSource>;
 }
 
 /** 頼むエージェントと、選んだ項目（agents.resolvePicks が確かめたもの）。 */
@@ -58,6 +65,10 @@ export interface ConsultRequest {
   targets?: readonly TaskTargetItem[];
   /** プロジェクトの外から添えた添付ファイル（テキストと画像のみ）。 */
   attachments?: readonly PromptAttachment[];
+  /** キャラクターに聞く（mode は chat。file、from、to は聞いた行で、問いに引用する）。 */
+  character?: CharacterAsk;
+  rehearsal?: readonly string[];
+  rehearsalMode?: RehearsalMode;
   picks: readonly ConsultPick[];
 }
 
@@ -81,6 +92,9 @@ const ACTIVE = new Set(["preparing", "running", "waiting", "checking"]);
 /** 止められた。 */
 class CancelledError extends Error {}
 
+/** 前置きのハッシュ（置いてある会話の前置きと同じかを見る）。 */
+const briefHash = (text: string): string => createHash("sha256").update(text).digest("hex");
+
 /** 画面が自分の言葉で出せる失敗（理由の文は、画面が使えないときのもの）。 */
 class ConsultFailureError extends Error {
   constructor(
@@ -97,10 +111,15 @@ interface Live {
   thread: string;
   busy: boolean;
   timer: ReturnType<typeof setTimeout> | null;
+  /** キャラクターに聞くの会話を起こしたときの、シナリオの版と前置きのハッシュ（シナリオが変わったら、前置きが同じかを見直す）。 */
+  brief?: { rev: number; hash: string };
+  /** セッションに紐付けた一時ファイル（過去記憶 MCP など）の後片付け。 */
+  cleanup?: () => void;
 }
 
 /** 一つの頼みの、組の中で同じ材料。 */
 interface Job {
+  kind?: undefined;
   req: Omit<ConsultRequest, "picks">;
   project: ConsultProject;
   context: Context;
@@ -113,8 +132,38 @@ interface Job {
   attachments?: readonly PromptAttachment[];
 }
 
+/** キャラクターに聞くの、組の中で同じ材料。前置き（話の範囲までの話）は、会話を新しく起こすときに作る。 */
+interface CharacterJob {
+  kind: "character";
+  req: { mode: "chat"; message: string };
+  ask: CharacterAsk;
+  /** 呼ぶ名前（表示名か、キャラクター ID）と、答えから取り除く名前（表示名と話者名）。 */
+  name: string;
+  names: string[];
+  display?: string;
+  /** 聞いた行（問いに引用する）。 */
+  shown?: { file: string; from: number; to: number; text: string };
+  project: ConsultProject;
+  src: CharacterSource;
+}
+
+interface RehearsalJob {
+  kind: "rehearsal";
+  mode: RehearsalMode;
+  req: { mode: "chat"; message: string };
+  cast: RehearsalCast[];
+  source: ConsultSource;
+  src: CharacterSource;
+}
+
+const SEPARATE_REHEARSAL_ROUNDS = 2;
+
+type ConsultJob = Job | CharacterJob | RehearsalJob;
+
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const sameOptions = (a: Record<string, string> | undefined, b: Record<string, string> | undefined): boolean =>
+  JSON.stringify(Object.entries(a ?? {}).sort()) === JSON.stringify(Object.entries(b ?? {}).sort());
 
 /** 答えを、前の版の画面と記録の読み手が読める一つの文にする（説明、シナリオの案、指摘）。 */
 export function displayText(result: ConsultResult): string {
@@ -136,6 +185,10 @@ function cleanIssues(raw: unknown[]): ConsultIssue[] {
 
 export class ConsultService {
   private readonly live = new Map<string, Live>();
+  /** 届くかの確かめの覚え（シナリオの版と行 → 届くか）。 */
+  private readonly reached = new Map<string, boolean>();
+  /** 動いている確かめ（一本だけ）。 */
+  private reaching: { key: string; ctl: AbortController; done: Promise<boolean> } | null = null;
 
   constructor(
     private readonly host: ConsultHost,
@@ -144,6 +197,12 @@ export class ConsultService {
 
   /** 頼む。picks の数だけ相談の記録を作って動かし（待たずに）、記録を返す。頼みの誤りは 400、前の返事が終わっていなければ 409。 */
   async start(req: ConsultRequest): Promise<TaskRecord[]> {
+    if (req.rehearsal) return this.startRehearsal(req, req.rehearsal);
+    if (req.thread && this.host.manager().list().some((t) => threadOf(t) === req.thread && t.consult?.rehearsal)) {
+      throw new StudioError(409, REHEARSAL_THREAD);
+    }
+    // キャラクターに聞くは、選んだ行の周りの本文や正本の資料を渡さないので、文脈を作る前に分ける
+    if (req.character) return this.startCharacter(req, req.character);
     const manager = this.host.manager();
     const project = await this.host.project();
     // 行の範囲なしの相談（素材、画面パーツなど、シナリオの行でないものについて）は、シナリオを読まない
@@ -222,6 +281,136 @@ export class ConsultService {
     });
   }
 
+  private async startRehearsal(req: ConsultRequest, ids: readonly string[]): Promise<TaskRecord[]> {
+    const message = req.message?.trim();
+    const fromLine = req.from;
+    const toLine = req.to;
+    const pick = req.picks[0];
+    if (req.mode !== "chat" || !req.file || !fromLine || !toLine || !Number.isInteger(fromLine) || !Number.isInteger(toLine) || fromLine < 1 || fromLine > toLine || !message ||
+        req.picks.length !== 1 || !pick || pick.def.protocol === "cli" || ids.length < 2 || ids.length > REHEARSAL_CAST_MAX ||
+        new Set(ids).size !== ids.length) throw new StudioError(400, REHEARSAL_REQUEST);
+    const src = await this.host.character?.();
+    if (!src) throw new StudioError(400, REHEARSAL_REQUEST);
+    const project = await this.host.project();
+    const manager = this.host.manager();
+    const cast: RehearsalCast[] = ids.map((id) => {
+      const entries = project.cast.cast as Record<string, { speaker?: unknown }>;
+      if (!Object.hasOwn(entries, id) || !entries[id]) throw new StudioError(400, characterMissing(id));
+      const configured = entries[id].speaker;
+      const speaker = typeof configured === "string" && configured ? configured : id;
+      if (!project.speakers.includes(speaker)) throw new StudioError(400, REHEARSAL_SPEAKERS);
+      return { id, speaker };
+    });
+    if (new Set(cast.map((who) => who.speaker)).size !== cast.length) throw new StudioError(400, REHEARSAL_SPEAKERS);
+    const group = req.thread ? manager.list().filter((t) => threadOf(t) === req.thread) : [];
+    const previous = group[0];
+    const mode: RehearsalMode = req.rehearsalMode ?? previous?.consult?.rehearsalMode ?? "single";
+    if (mode === "separate" && ids.length > REHEARSAL_SEPARATE_MAX) throw new StudioError(400, REHEARSAL_SEPARATE_LIMIT);
+    let source: ConsultSource;
+    if (req.thread) {
+      const origin = previous?.consult?.source;
+      const prevMode: RehearsalMode = previous?.consult?.rehearsalMode ?? "single";
+      if (!origin || !previous?.consult?.rehearsal || origin.file !== req.file || origin.to !== toLine ||
+          (fromLine !== toLine && origin.from !== fromLine) ||
+          JSON.stringify(previous.consult.rehearsal) !== JSON.stringify(cast) || previous.agent.id !== pick.def.id ||
+          !sameOptions(previous.agent.options, pick.options) || prevMode !== mode) throw new StudioError(409, REHEARSAL_THREAD);
+      if (group.some((t) => ACTIVE.has(t.status))) throw new StudioError(409, CONSULT_BUSY);
+      source = origin;
+    } else {
+      const lines = project.read(req.file).split("\n");
+      if (toLine > lines.length) throw new StudioError(400, REHEARSAL_REQUEST);
+      const from = fromLine === toLine ? Math.max(1, toLine - 2) : fromLine;
+      source = { file: req.file, from, to: toLine, expect: lines.slice(from - 1, toLine).join("\n") };
+    }
+    const info: ConsultInfo = { mode: "chat", message, source, rehearsal: cast, ...(mode === "separate" ? { rehearsalMode: mode } : {}), phase: "connecting" };
+    const job: RehearsalJob = { kind: "rehearsal", mode, req: { mode: "chat", message }, source, cast, src };
+    return manager.start({
+      prompt: message,
+      agents: [{ ...pick.def, ...(pick.options ? { options: pick.options } : {}), ...(pick.label ? { label: pick.label } : {}) }],
+      target: { file: source.file, line: source.from, ...(source.to > source.from ? { to: source.to } : {}) },
+      consult: { info, ...(req.thread ? { thread: req.thread } : {}), run: (task) => this.run(task, job) },
+    });
+  }
+
+  /**
+   * キャラクターに聞く。問いと、聞いた行（file、from、to）と、話の範囲を確かめて、記録を作る（話の範囲までの話は、会話を起こすときに集める。
+   * 届かなければ、その記録が失敗になる。送る前の確かめは reaches）。
+   */
+  private async startCharacter(req: ConsultRequest, ask: CharacterAsk): Promise<TaskRecord[]> {
+    const manager = this.host.manager();
+    const src = await this.host.character?.();
+    const message = (req.message ?? "").trim();
+    if (!src || req.mode !== "chat" || !message) throw new StudioError(400, CHARACTER_NEEDS_QUESTION);
+    const project = await this.host.project();
+    const entry = (project.cast.cast as Record<string, { speaker?: unknown } | undefined>)[ask.id];
+    if (!entry) throw new StudioError(400, characterMissing(ask.id));
+    // 話者名は、作品の話者に居るものだけ（画面がキャラクターから引いたもの）
+    const speakers = [...new Set(ask.speakers)].filter((n) => project.speakers.includes(n)).slice(0, 8);
+    const display = typeof entry.speaker === "string" && entry.speaker !== "" && entry.speaker !== ask.id ? entry.speaker : speakers.includes(ask.id) || !speakers[0] ? undefined : speakers[0];
+    // 聞いた行（無いファイルは 404。行は、そのファイルの中に収める）
+    let source: ConsultSource | undefined;
+    if (req.file !== undefined) {
+      const lines = project.read(req.file).split("\n");
+      const from = clamp(req.from ?? 1, 1, lines.length);
+      const to = clamp(req.to ?? from, from, lines.length);
+      source = { file: req.file, from, to, expect: lines.slice(from - 1, to).join("\n") };
+    }
+    let until: { file: string; line: number } | undefined;
+    if (ask.until) until = { file: ask.until.file, line: clamp(ask.until.line, 1, project.read(ask.until.file).split("\n").length) };
+    const character: CharacterAsk = { id: ask.id, speakers, name: display ?? ask.id, ...(until ? { until } : {}) };
+    const info: ConsultInfo = { mode: "chat", message, ...(source ? { source } : {}), character, phase: "connecting" };
+    const job: CharacterJob = {
+      kind: "character",
+      req: { mode: "chat", message },
+      ask: character,
+      name: display ?? ask.id,
+      names: [...new Set([display ?? ask.id, ask.id, ...speakers])],
+      ...(display ? { display } : {}),
+      ...(source ? { shown: { file: source.file, from: source.from, to: source.to, text: source.expect } } : {}),
+      project,
+      src,
+    };
+    if (req.thread && manager.list().some((x) => x.stage === "consult" && threadOf(x) === req.thread && ACTIVE.has(x.status))) throw new StudioError(409, CONSULT_BUSY);
+    return manager.start({
+      prompt: message,
+      agents: req.picks.map((p) => ({ ...p.def, ...(p.options ? { options: p.options } : {}), ...(p.label ? { label: p.label } : {}) })),
+      ...(source ? { target: { file: source.file, line: source.from, ...(source.to > source.from ? { to: source.to } : {}) } } : {}),
+      consult: { info, ...(req.thread ? { thread: req.thread } : {}), run: (t) => this.run(t, job) },
+    });
+  }
+
+  /** キャラクターに聞くの話の範囲の行に、はじめから届くか（入力欄が、送る前に確かめる）。シナリオが変わるまで覚えておく。 */
+  async reaches(until: { file: string; line: number }): Promise<boolean> {
+    const src = await this.host.character?.();
+    if (!src) return false;
+    const key = `${src.revision()}|${until.file}:${until.line}`;
+    const known = this.reached.get(key);
+    if (known !== undefined) return known;
+    // 確かめは一本だけ動かす（同じ行なら、動いているものの答えを待つ。ほかの行なら、前のものを止める。入力欄は最後の答えだけ使う）
+    if (this.reaching?.key === key) return this.reaching.done;
+    this.reaching?.ctl.abort();
+    const ctl = new AbortController();
+    const signal = AbortSignal.any([ctl.signal, AbortSignal.timeout(Math.min(this.limits.review, ROUTE_BUDGET_MS))]);
+    const done = reaches(src, until, signal).then(
+      (ok) => {
+        if (this.reaching?.ctl === ctl) this.reaching = null;
+        // 止めたときと時間切れは、届かないのと見分けられない（道筋探しは止められると null を返す）。送るのを止めず、覚えもしない（送ったあとの記録が確かめる）
+        if (signal.aborted) return true;
+        this.reached.set(key, ok);
+        // 覚えすぎない（古いものから捨てる）
+        while (this.reached.size > 64) this.reached.delete(this.reached.keys().next().value!);
+        return ok;
+      },
+      // 確かめられなかった（作品を読めないなど）。送るのを止めず、覚えもしない（送ったあとの記録が、理由を付けて失敗する）
+      () => {
+        if (this.reaching?.ctl === ctl) this.reaching = null;
+        return true;
+      },
+    );
+    this.reaching = { key, ctl, done };
+    return done;
+  }
+
   /** 記録を削除した。その依頼の会話を片付ける（記録の残りは、続けて相談するときの前のやり取りになる）。 */
   forget(task: TaskRecord): void {
     this.closeThread(threadOf(task));
@@ -239,23 +428,30 @@ export class ConsultService {
   // ---- ここから中 ----
 
   /** 一つの記録の相談を動かす。止められたら cancelled、失敗は failed（画面が言葉にできるものは failure に）。 */
-  private async run(t: TaskRecord, job: Job): Promise<void> {
+  private async run(t: TaskRecord, job: ConsultJob): Promise<void> {
+    if (job.kind === "rehearsal" && job.mode === "separate") return this.runSeparateRehearsal(t, job);
     const m = this.host.manager();
     const info = t.consult!;
     const ctl = new AbortController();
     m.setCanceler(t.id, () => ctl.abort());
-    const key = `${threadOf(t)}|${t.agent.id}|${JSON.stringify(t.agent.options ?? {})}`;
+    // キャラクターに聞くは、前置き（話の範囲までの話）が会話を起こしたときに決まるので、キャラクターと話の範囲も鍵に入れる
+    const who = job.kind === "character" ? `|${job.ask.id}@${job.ask.until ? `${job.ask.until.file}:${job.ask.until.line}` : ""}` : "";
+    const key = `${threadOf(t)}|${t.agent.id}|${JSON.stringify(Object.entries(t.agent.options ?? {}).sort())}${who}${job.kind === "rehearsal" ? "|rehearsal" : ""}`;
     let live: Live | null = null;
     let ok = false;
     try {
-      const opened = await this.session(key, t, job);
+      const opened = await this.session(key, t, job, ctl.signal);
       live = opened.live;
       if (ctl.signal.aborted) throw new CancelledError();
       t.capabilities = CAPABILITIES;
       t.status = "running";
       info.phase = "writing";
       m.touch(t);
-      const result = await this.answer(t, live.session, job, ctl, opened.fresh);
+      const result = job.kind === "character"
+        ? await this.answerCharacter(t, live.session, job, ctl, opened.fresh)
+        : job.kind === "rehearsal"
+          ? await this.answerRehearsal(t, live.session, job, ctl, opened.fresh)
+          : await this.answer(t, live.session, job, ctl, opened.fresh);
       info.result = result;
       delete info.phase;
       delete info.failure;
@@ -283,16 +479,73 @@ export class ConsultService {
   }
 
   /** 会話を用意する。続けて相談するなら置いてある会話を使い（fresh は false）、無ければ新しく起こす（fresh は true）。 */
-  private async session(key: string, t: TaskRecord, job: Job): Promise<{ live: Live; fresh: boolean }> {
+  private async session(key: string, t: TaskRecord, job: ConsultJob, signal: AbortSignal): Promise<{ live: Live; fresh: boolean }> {
     const kept = job.req.mode === "chat" ? this.live.get(key) : undefined;
+    let instructions: string | null = null;
+    let memoryTool: MemoryToolHandle | null = null;
     if (kept && !kept.busy) {
       if (kept.timer) clearTimeout(kept.timer);
       kept.timer = null;
       kept.busy = true;
-      return { live: kept, fresh: false };
+      // キャラクターに聞くは、置いたあとにシナリオが変わっていたら前置き（話の範囲までの話）を作り直し、変わっていれば会話を起こし直す
+      if (job.kind !== "character" || kept.brief?.rev === job.src.revision()) return { live: kept, fresh: false };
+      const rev = job.src.revision();
+      try {
+        const prepared = await this.characterPrepOf(job, signal);
+        instructions = prepared.instructions;
+        memoryTool = prepared.memoryTool;
+      } catch (e) {
+        this.release(key, kept, true);
+        throw e;
+      }
+      if (kept.brief?.hash === briefHash(instructions)) {
+        memoryTool?.cleanup();
+        kept.brief.rev = rev;
+        return { live: kept, fresh: false };
+      }
+      void this.drop(key, kept);
     }
-    const session = await this.host.open(t.agent.id, { instructions: job.instructions, ...(t.agent.options ? { options: t.agent.options } : {}) });
-    const live: Live = { session, thread: threadOf(t), busy: true, timer: null };
+    const rev = job.kind === "character" ? job.src.revision() : 0;
+    if (instructions === null) {
+      switch (job.kind) {
+        case "character": {
+          const prepared = await this.characterPrepOf(job, signal);
+          instructions = prepared.instructions;
+          memoryTool = prepared.memoryTool;
+          break;
+        }
+        case "rehearsal": {
+          const timeout = AbortSignal.timeout(this.limits.review);
+          instructions = await rehearsalInstructions(job.src, job.cast, job.source, AbortSignal.any([signal, timeout]));
+          if (timeout.aborted) throw new Error(CHARACTER_SLOW_ROUTE);
+          break;
+        }
+        default: instructions = job.instructions;
+      }
+    }
+    if (signal.aborted) {
+      memoryTool?.cleanup();
+      throw new CancelledError();
+    }
+    let session: ConsultSession;
+    try {
+      session = await this.host.open(t.agent.id, {
+        instructions,
+        ...(t.agent.options ? { options: t.agent.options } : {}),
+        ...(memoryTool ? { mcp: memoryTool.mcp } : {}),
+      });
+    } catch (e) {
+      memoryTool?.cleanup();
+      throw e;
+    }
+    const live: Live = {
+      session,
+      thread: threadOf(t),
+      busy: true,
+      timer: null,
+      ...(job.kind === "character" ? { brief: { rev, hash: briefHash(instructions) } } : {}),
+      ...(memoryTool ? { cleanup: memoryTool.cleanup } : {}),
+    };
     if (job.req.mode === "chat") {
       // 同じ会話を二つ置かない（使っていない古いほうは閉じる）
       const old = this.live.get(key);
@@ -319,6 +572,182 @@ export class ConsultService {
     if (key && this.live.get(key) === live) this.live.delete(key);
     // 閉じるときの失敗（もう終わっていた）は扱わない
     await live.session.close().catch(() => undefined);
+    live.cleanup?.();
+  }
+
+  /** キャラクターとして答える会話の前置きと（履歴が予算を超えるときの）過去記憶 MCP を用意する。 */
+  private async characterPrepOf(job: CharacterJob, signal: AbortSignal): Promise<{ instructions: string; memoryTool: MemoryToolHandle | null }> {
+    const timeout = AbortSignal.timeout(this.limits.review);
+    const brief = await characterBrief(job.src, job.ask, job.display, AbortSignal.any([signal, timeout]));
+    if (signal.aborted) throw new CancelledError();
+    // 時間切れは、届かないのと見分けられないので、別の失敗にする
+    if (timeout.aborted) throw new Error(CHARACTER_SLOW_ROUTE);
+    if (!brief) throw new ConsultFailureError(CHARACTER_UNREACHABLE, { code: "unreachable" });
+    const memoryTool = storyOverflowsBudget(brief.story, CHARACTER_BUDGET.story) ? createMemoryTool(brief.story!, job.ask.id) : null;
+    return { instructions: characterInstructions(brief, CHARACTER_BUDGET, { hasMemoryTool: memoryTool !== null }), memoryTool };
+  }
+
+  /** キャラクターに問いを渡して、台詞の答えと（聞いた行があるときの）修正提案を受け取る。 */
+  private async answerCharacter(t: TaskRecord, session: ConsultSession, job: CharacterJob, ctl: AbortController, fresh: boolean): Promise<ConsultResult> {
+    const deadline = Date.now() + this.limits.run;
+    // 会話を新しく起こした続きの問いだけ、前のやり取りを添える（置いてあった会話は覚えている）
+    const history = fresh ? this.characterHistory(t) : [];
+    const prompt = characterQuestion({ question: job.req.message, name: job.name, ...(job.shown ? { shown: job.shown } : {}), ...(history.length > 0 ? { history } : {}) });
+    const raw = await this.ask(t, session, prompt, ctl, deadline, "writing");
+    const commands = commandsIn(job.project.texts().join("\n"));
+    for (const c of job.project.commands) commands.add(c.name);
+    const assets = new Set(Object.entries(job.project.assets).flatMap(([kind, files]) => files.map((f) => `${kind}/${f}`)));
+    let result = characterResult(raw, job.names, { ranged: !!job.shown, speakers: job.project.speakers, commands, assets });
+    if (!result) throw new Error(CHARACTER_EMPTY_ANSWER);
+    if (result.kind === "lim" && result.lim && job.shown) {
+      const lines = job.project.read(job.shown.file).split("\n");
+      const added = result.lim.split("\n");
+      const start = job.shown.from - 1;
+      const text = [...lines.slice(0, start), ...added, ...lines.slice(job.shown.to)].join("\n");
+      const errors = job.project
+        .check(job.shown.file, text)
+        .filter((d) => d.severity === "error" && d.line > start && d.line <= start + added.length)
+        .map((d) => ({ line: d.line - start, message: `チェック: ${d.message}` }));
+      if (errors.length > 0) result = { ...result, warnings: [...result.warnings, ...errors] };
+    }
+    return result;
+  }
+
+  private rehearsalHistory(t: TaskRecord) {
+    return this.host.manager().list()
+      .filter((task) => task.id !== t.id && threadOf(task) === threadOf(t) && task.consult?.result?.dialogue)
+      .reverse()
+      .map((task) => ({ direction: task.prompt, dialogue: task.consult!.result!.dialogue! }));
+  }
+
+  private async answerRehearsal(t: TaskRecord, session: ConsultSession, job: RehearsalJob, ctl: AbortController, fresh: boolean): Promise<ConsultResult> {
+    const history = fresh ? this.rehearsalHistory(t) : [];
+    const prompt = rehearsalPrompt(job.req.message, history);
+    const result = rehearsalResult(await this.ask(t, session, prompt, ctl, Date.now() + this.limits.run, "writing"), job.cast);
+    if (!result) throw new Error(CHARACTER_EMPTY_ANSWER);
+    return result;
+  }
+
+  /** キャラ別 AI モードの読み合わせ: 参加キャラごとに独立セッションを開き、順番に発言させて逐次配信する。 */
+  private async runSeparateRehearsal(t: TaskRecord, job: RehearsalJob): Promise<void> {
+    const m = this.host.manager();
+    const info = t.consult!;
+    const ctl = new AbortController();
+    m.setCanceler(t.id, () => ctl.abort());
+    const baseKey = `${threadOf(t)}|${t.agent.id}|${JSON.stringify(Object.entries(t.agent.options ?? {}).sort())}|rehearsal-separate`;
+    const opened: { who: RehearsalCast; key: string; live: Live; fresh: boolean }[] = [];
+    let ok = false;
+    try {
+      const deadline = Date.now() + this.limits.run;
+      const history = this.rehearsalHistory(t);
+      let storyPromise: ReturnType<typeof rehearsalStory> | null = null;
+      const getStory = async () => {
+        if (!storyPromise) {
+          const timeout = AbortSignal.timeout(this.limits.review);
+          storyPromise = rehearsalStory(job.src, job.source, AbortSignal.any([ctl.signal, timeout])).then((s) => {
+            if (timeout.aborted) throw new Error(CHARACTER_SLOW_ROUTE);
+            return s;
+          });
+        }
+        return storyPromise;
+      };
+      for (const who of job.cast) {
+        if (ctl.signal.aborted) throw new CancelledError();
+        const key = `${baseKey}:${who.id}`;
+        const kept = this.live.get(key);
+        if (kept && !kept.busy) {
+          if (kept.timer) clearTimeout(kept.timer);
+          kept.timer = null;
+          kept.busy = true;
+          opened.push({ who, key, live: kept, fresh: false });
+        } else {
+          const story = await getStory();
+          if (ctl.signal.aborted) throw new CancelledError();
+          const memoryTool = storyOverflowsBudget(story, 12_000) ? createMemoryTool(story!, `rehearsal-${who.id}`) : null;
+          const instructions = rehearsalCharacterInstructions(job.src, who, job.cast, job.source, story, { hasMemoryTool: memoryTool !== null });
+          let session: ConsultSession;
+          try {
+            session = await this.host.open(t.agent.id, {
+              instructions,
+              ...(t.agent.options ? { options: t.agent.options } : {}),
+              ...(memoryTool ? { mcp: memoryTool.mcp } : {}),
+            });
+          } catch (e) {
+            memoryTool?.cleanup();
+            throw e;
+          }
+          const live: Live = { session, thread: threadOf(t), busy: true, timer: null, ...(memoryTool ? { cleanup: memoryTool.cleanup } : {}) };
+          const old = this.live.get(key);
+          if (old && !old.busy) void this.drop(key, old);
+          this.live.set(key, live);
+          opened.push({ who, key, live, fresh: true });
+        }
+      }
+      if (ctl.signal.aborted) throw new CancelledError();
+      t.capabilities = CAPABILITIES;
+      t.status = "running";
+      info.phase = "writing";
+      m.touch(t);
+
+      const dialogue: RehearsalLine[] = [];
+      for (let round = 0; round < SEPARATE_REHEARSAL_ROUNDS; round++) {
+        for (const entry of opened) {
+          if (ctl.signal.aborted) throw new CancelledError();
+          const prompt = rehearsalTurnPrompt(
+            entry.who,
+            job.cast,
+            job.req.message,
+            entry.fresh && round === 0 ? history : [],
+            dialogue,
+            round,
+            SEPARATE_REHEARSAL_ROUNDS,
+          );
+          const raw = await this.ask(t, entry.live.session, prompt, ctl, deadline, "writing", undefined, true);
+          const speech = rehearsalSpeech(raw, entry.who.speaker);
+          if (!speech) continue;
+          const line: RehearsalLine = { character: entry.who.id, text: speech };
+          dialogue.push(line);
+          m.push(t, { type: "message", id: "rehearsal", text: `${JSON.stringify(line)}\n` });
+        }
+      }
+      const result = rehearsalResultFromLines(dialogue, job.cast);
+      if (!result) throw new Error(CHARACTER_EMPTY_ANSWER);
+      info.result = result;
+      delete info.phase;
+      delete info.failure;
+      t.events = t.events.filter((e) => e.type !== "message" && e.type !== "thought");
+      m.push(t, { type: "message", id: "result", text: displayText(result), done: true });
+      t.status = "ready";
+      delete t.error;
+      m.touch(t);
+      ok = true;
+    } catch (e) {
+      delete info.phase;
+      if (e instanceof CancelledError || ctl.signal.aborted) t.status = "cancelled";
+      else {
+        t.status = "failed";
+        t.error = message(e);
+        if (e instanceof ConsultFailureError) info.failure = e.failure;
+      }
+      m.touch(t);
+    } finally {
+      m.setCanceler(t.id, null);
+      for (const entry of opened) this.release(entry.key, entry.live, ok);
+    }
+  }
+
+  /** 会話を新しく起こした続きの問いに添える、前のやり取り（同じ会話、同じエージェントの、答えた問い）。 */
+  private characterHistory(t: TaskRecord): CharacterTurn[] {
+    return this.host
+      .manager()
+      .list()
+      .filter((x) => x.id !== t.id && x.stage === "consult" && threadOf(x) === threadOf(t) && x.agent.id === t.agent.id && x.consult?.result && ((x.consult.result.say?.length ?? 0) > 0 || !!x.consult.result.lim) && x.created < t.created)
+      .sort((a, b) => a.created.localeCompare(b.created))
+      .map((x) => ({
+        question: x.consult!.message ?? x.prompt,
+        answer: x.consult!.result!.say ?? [],
+        ...(x.consult!.result!.lim ? { lim: x.consult!.result!.lim } : {}),
+      }));
   }
 
   /** 頼んで、結果を作る（案は校閲を通す。コマンドの案は、チェックのエラーを一度だけ直させる）。 */
@@ -405,8 +834,8 @@ export class ConsultService {
     return new ConsultFailureError(`AI の返事が ${Math.round(this.limits.run / 60_000)} 分を超えたので止めました`, { code: "timeout" });
   }
 
-  /** 会話に頼み、答えの文を返す。止められたら CancelledError、時間切れは timeout の失敗。 */
-  private async ask(t: TaskRecord, session: ConsultSession, prompt: string, ctl: AbortController, deadline: number, phase: ConsultPhase, attachments?: readonly PromptAttachment[]): Promise<string> {
+  /** 会話に頼み、答えの文を返す。止められたら CancelledError、時間切れは timeout の失敗。quiet=true のときは本文デルタを task.events へ流さない。 */
+  private async ask(t: TaskRecord, session: ConsultSession, prompt: string, ctl: AbortController, deadline: number, phase: ConsultPhase, attachments?: readonly PromptAttachment[], quiet = false): Promise<string> {
     const m = this.host.manager();
     const info = t.consult!;
     info.phase = phase;
@@ -416,8 +845,9 @@ export class ConsultService {
     const id = `${phase}-${t.events.length}`;
     const r = await session.ask(prompt, {
       signal: AbortSignal.any([ctl.signal, timer]),
-      onDelta: (delta) => m.push(t, { type: "message", id, text: delta }),
+      ...(quiet ? {} : { onDelta: (delta: string) => m.push(t, { type: "message", id, text: delta }) }),
       onThought: (delta) => m.push(t, { type: "thought", text: delta }),
+      onTool: (event) => m.push(t, event),
       ...(attachments && attachments.length > 0 ? { attachments } : {}),
     });
     if (r.reason === "cancelled") throw ctl.signal.aborted ? new CancelledError() : this.timeout();

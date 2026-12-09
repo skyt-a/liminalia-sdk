@@ -81,11 +81,11 @@ describe("作業コピー", () => {
 
 describe("素材", () => {
   it("作業コピーで素材を書いても、作者の素材は変わらない", async () => {
-    const before = readdirSync(join(root, "assets", "bgimage")).sort();
+    const before = readdirSync(join(root, "assets", "backgrounds")).sort();
     const w = await createWorkcopy(root, join(work, "wa"), { path: "" });
-    writeFileSync(join(w.path, "assets", "bgimage", "ai.png"), "x");
+    writeFileSync(join(w.path, "assets", "backgrounds", "ai.png"), "x");
     const touched = assetsTouched(w, root);
-    expect(readdirSync(join(root, "assets", "bgimage")).sort()).toEqual(before);
+    expect(readdirSync(join(root, "assets", "backgrounds")).sort()).toEqual(before);
     expect(touched).toEqual([]);
     removeWorkcopy(root, w, "");
   });
@@ -123,8 +123,9 @@ describe("エージェントの一覧", () => {
     expect(reg.map((r) => r.id)).toEqual(["registry:gemini", "registry:cline", "registry:codex-acp"]);
     const local = localAgent({ name: "My Agent", protocol: "acp", command: "/opt/my-agent", args: ["acp"] });
     expect(local).toEqual(expect.objectContaining({ id: "local:my-agent", source: "local" }));
-    const cat = buildCatalog({ path: "/fake/bin", local: [local!], registry: reg, exists: (f) => f === "/fake/bin/claude" || f === "/opt/my-agent" || f === "/fake/bin/npx" });
+    const cat = buildCatalog({ path: "/fake/bin", local: [local!], registry: reg, exists: (f) => f === "/fake/bin/claude" || f === "/fake/bin/devin" || f === "/opt/my-agent" || f === "/fake/bin/npx" });
     expect(cat.find((c) => c.id === "claude")?.found).toBe("/fake/bin/claude");
+    expect(cat.find((c) => c.id === "acp:devin")).toEqual(expect.objectContaining({ command: "devin", args: ["acp"], found: "/fake/bin/devin" }));
     expect(cat.find((c) => c.id === "codex")?.found).toBeNull();
     expect(cat.find((c) => c.id === "local:my-agent")?.found).toBe("/opt/my-agent");
     // 組み込みと同じ名前の Registry のもの（Gemini CLI、Codex）は出さない。npx があっても Registry のものは「入っている」にしない

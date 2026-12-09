@@ -17,7 +17,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("素材の変更の確認（
       tag: "agent-assets-e2e",
       agents: [fakeAcp("alpha", "Alpha", "fake-acp.mjs")],
       // 保存先の選択に出るフォルダ
-      before: (root) => mkdirSync(join(root, "assets", "bgimage", "night"), { recursive: true }),
+      before: (root) => mkdirSync(join(root, "assets", "backgrounds", "night"), { recursive: true }),
     });
   }, 120_000);
   afterAll(async () => {
@@ -36,8 +36,8 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("素材の変更の確認（
   const detail = (page: Page, path: string) => view(page).locator(`.assets-draft[data-asset="${path}"]`);
 
   it("案の素材を素材の画面で確認し、保存先と扱いを選んで反映し、上書きは元に戻せる。シナリオを反映すると、別の名前にした素材の指定が替わる", async () => {
-    const dusk = readFileSync(mine("bgimage/hill_dusk.webp"));
-    await startTask(run, { prompt: "足す: @bg hill_dusk.webp time=300ms\n素材: bgimage/cape_dawn.png\n素材: sound/wind_soft.wav\n素材: bgimage/hill_dusk.webp", agents: [{ id: "local:alpha", options: { approvals: "all" } }] });
+    const dusk = readFileSync(mine("backgrounds/hill_dusk.webp"));
+    await startTask(run, { prompt: "足す: @bg hill_dusk.webp time=300ms\n素材: backgrounds/cape_dawn.png\n素材: sound/wind_soft.wav\n素材: backgrounds/hill_dusk.webp", agents: [{ id: "local:alpha", options: { approvals: "all" } }] });
     const { page, errors } = await run.open();
     // 「AI」のタブで依頼を開く。確認待ちになると、素材の変更のある案の確認カードに「素材 3 件を確認」が出る。押すと、素材の画面へ移る
     const mid = await openAiTab(page);
@@ -66,21 +66,21 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("素材の変更の確認（
 
     // 追加の画像: 見本の画像が読め、大きさと保存先の選択、使用箇所が出る
     await tile(page, "cape_dawn.png").click();
-    const dawn = detail(page, "bgimage/cape_dawn.png");
+    const dawn = detail(page, "backgrounds/cape_dawn.png");
     await dawn.waitFor();
     await page.waitForFunction(() => {
-      const img = document.querySelector<HTMLImageElement>('.assets-draft[data-asset="bgimage/cape_dawn.png"] .assets-draft-thumb img');
+      const img = document.querySelector<HTMLImageElement>('.assets-draft[data-asset="backgrounds/cape_dawn.png"] .assets-draft-thumb img');
       return !!img && img.complete && img.naturalWidth === 1280;
     });
     expect(await view(page).locator(".assets-draft-head .assets-title").textContent()).toBe("cape_dawn.png");
     expect(await view(page).locator(".assets-draft-head .agents-pill").textContent()).toBe("追加");
     expect(await view(page).locator(".assets-draft-head .agents-note").textContent()).toBe("1280 × 720");
-    expect(await dawn.locator("select[data-place] option").allTextContents()).toEqual(["assets/bgimage/", "assets/bgimage/night/"]);
-    expect(await dawn.locator("select[data-place]").inputValue()).toBe("bgimage");
+    expect(await dawn.locator("select[data-place] option").allTextContents()).toEqual(["assets/backgrounds/", "assets/backgrounds/night/"]);
+    expect(await dawn.locator("select[data-place]").inputValue()).toBe("backgrounds");
     expect(await dawn.locator(".assets-draft-uses .agents-note").textContent()).toBe("案 A では使用箇所なし");
     // 同じ名前があるもの: 今の素材と案の見本、既存素材を上書き（既定）か別名で追加、使用箇所
     await tile(page, "hill_dusk.webp").click();
-    const dusky = detail(page, "bgimage/hill_dusk.webp");
+    const dusky = detail(page, "backgrounds/hill_dusk.webp");
     await dusky.waitFor();
     expect(await view(page).locator(".assets-draft-head .agents-pill").textContent()).toBe("変更");
     expect(await dusky.locator(".assets-draft-ba .assets-draft-thumb").count()).toBe(2);
@@ -106,19 +106,19 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("素材の変更の確認（
     await expect.poll(async () => (await bar.locator('[data-act="adopt-assets"]').textContent())?.trim()).toBe("選んだ 2 件を反映");
     await kind(page, "背景").click();
     await tile(page, "cape_dawn.png").click();
-    await dawn.locator("select[data-place]").selectOption("bgimage/night");
+    await dawn.locator("select[data-place]").selectOption("backgrounds/night");
     await tile(page, "hill_dusk.webp").click();
     await dusky.locator('[data-conflict="overwrite"]').check();
     await bar.locator('[data-act="adopt-assets"]').click();
-    await vi.waitFor(() => expect(existsSync(mine("bgimage/night/cape_dawn.png"))).toBe(true), { timeout: 30_000 });
+    await vi.waitFor(() => expect(existsSync(mine("backgrounds/night/cape_dawn.png"))).toBe(true), { timeout: 30_000 });
     await tile(page, "hill_dusk.webp").and(page.locator('[data-draft="adopted"]')).waitFor({ timeout: 30_000 });
-    expect(existsSync(mine("bgimage/cape_dawn.png"))).toBe(false);
-    expect(readFileSync(mine("bgimage/hill_dusk.webp")).includes("ai\0bgimage/hill_dusk.webp")).toBe(true);
+    expect(existsSync(mine("backgrounds/cape_dawn.png"))).toBe(false);
+    expect(readFileSync(mine("backgrounds/hill_dusk.webp")).includes("ai\0bgimage/hill_dusk.webp")).toBe(true);
     expect(existsSync(mine("sound/wind_soft.wav"))).toBe(false);
     // 上書きの元の素材は、ごみ箱にある
     const trashed = readdirSync(join(run.root, ".liminalia", "trash"));
     expect(trashed).toHaveLength(1);
-    expect(readFileSync(join(run.root, ".liminalia", "trash", trashed[0]!, "bgimage", "hill_dusk.webp"))).toEqual(dusk);
+    expect(readFileSync(join(run.root, ".liminalia", "trash", trashed[0]!, "backgrounds", "hill_dusk.webp"))).toEqual(dusk);
     expect(await dusky.locator(".assets-draft-note").textContent()).toBe("上書きしました（元の素材はごみ箱に移動しました）");
     // 反映済みの素材には、反映するものを選ぶチェックを出さない。残りは音の一件（外してあるので、選んだ数は 0）
     expect(await check(page, "hill_dusk.webp").count()).toBe(0);
@@ -128,7 +128,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("素材の変更の確認（
     // 元に戻す: 元の素材が戻り、また「変更」になる（上書きした案の素材は、ごみ箱へ）
     await dusky.locator('[data-act="restore"]').click();
     await tile(page, "hill_dusk.webp").and(page.locator('[data-draft="modified"]')).waitFor({ timeout: 30_000 });
-    expect(readFileSync(mine("bgimage/hill_dusk.webp"))).toEqual(dusk);
+    expect(readFileSync(mine("backgrounds/hill_dusk.webp"))).toEqual(dusk);
     expect(readdirSync(join(run.root, ".liminalia", "trash"))).toHaveLength(1);
 
     // 二回目: 別の名前で追加にして、この素材だけを反映する（詳細の「この素材を反映」）。音は、一覧のチェックを入れて、帯から反映する
@@ -137,10 +137,10 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("素材の変更の確認（
     expect(await dusky.locator('[data-conflict="overwrite"]').isChecked()).toBe(true);
     await dusky.locator('[data-conflict="rename"]').check();
     await dusky.locator('[data-act="adopt-one"]').click();
-    await vi.waitFor(() => expect(existsSync(mine("bgimage/hill_dusk_2.webp"))).toBe(true), { timeout: 30_000 });
-    expect(readFileSync(mine("bgimage/hill_dusk.webp"))).toEqual(dusk);
-    expect(readFileSync(mine("bgimage/hill_dusk_2.webp")).includes("ai\0bgimage/hill_dusk.webp")).toBe(true);
-    await expect.poll(() => dusky.locator(".assets-draft-note").textContent(), { timeout: 10_000 }).toBe("bgimage/hill_dusk_2.webp として追加しました");
+    await vi.waitFor(() => expect(existsSync(mine("backgrounds/hill_dusk_2.webp"))).toBe(true), { timeout: 30_000 });
+    expect(readFileSync(mine("backgrounds/hill_dusk.webp"))).toEqual(dusk);
+    expect(readFileSync(mine("backgrounds/hill_dusk_2.webp")).includes("ai\0bgimage/hill_dusk.webp")).toBe(true);
+    await expect.poll(() => dusky.locator(".assets-draft-note").textContent(), { timeout: 10_000 }).toBe("backgrounds/hill_dusk_2.webp として追加しました");
     expect(await view(page).locator(".assets-draft-head .assets-title").textContent()).toBe("hill_dusk_2.webp");
     expect(await tile(page, "hill_dusk_2.webp").locator(".agents-pill").textContent()).toBe("別名で追加済み");
     expect(await tile(page, "hill_dusk_2.webp").locator(".asset-meta").textContent()).toBe("使用箇所なし");

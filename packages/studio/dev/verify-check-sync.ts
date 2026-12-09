@@ -63,7 +63,7 @@ try {
   ok("訳のファイルが無いことと、書式の版を知らせる", ["missing-translation", "newer-format"].every((c) => studioCheck.diagnostics.some((d) => d.code === c)), brief(studioCheck.diagnostics));
 
   const context = await browser.newContext({ locale: "ja-JP", viewport: { width: 1440, height: 900 } });
-  await context.addInitScript(`localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "0"); localStorage.setItem("liminalia.studio.tocOpen", JSON.stringify(["extra", "start"]));`);
+  await context.addInitScript(`localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.tocOpen", JSON.stringify(["extra", "start"]));`);
   const page: Page = await context.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && !/favicon|403|404|409|autoplay|ERR_FAILED/i.test(m.text()) && errors.push(m.text()));

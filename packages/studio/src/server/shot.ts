@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type { Project } from "@liminalia/project";
+import type { StageState } from "@liminalia/runtime";
 import type { ReviewStageMark, ShotRequest, ShotResult, StageReply } from "../protocol.ts";
 import { describePage, type BrowserPage, type BrowserProvider } from "./browser.ts";
 import { StudioError } from "./workspace.ts";
@@ -64,21 +65,7 @@ export async function captureShot(project: Project, provider: BrowserProvider, b
         )
         .catch(() => undefined);
     }
-    // 作品が撮影を止めていれば（host.holdShot）離すまで待ち、動いている演出は終わらせる（繰り返すものはそのまま）
-    await page.waitFor(() => window.__liminalia?.shotReady?.() !== false, null, 10_000).catch(() => undefined);
-    await page.evaluate(async () => {
-      await document.fonts.ready;
-      for (const a of document.getAnimations()) {
-        try {
-          a.finish();
-        } catch {
-          // 無限に繰り返すアニメーションは終わらせない
-        }
-      }
-      // 画像の読み込みと、描き終わりを待つ
-      await Promise.all([...document.images].map((img) => (img.complete ? null : img.decode().catch(() => null))));
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    }, null);
+    await settle(page);
     if (req.mark) {
       await page.evaluate((mark) => {
         const host = document.querySelector<HTMLElement>(".stage") ?? document.body;
@@ -127,6 +114,107 @@ export async function captureShot(project: Project, provider: BrowserProvider, b
     await page.close().catch(() => undefined);
   }
   return png;
+}
+
+/** 作品が撮影を止めていれば（host.holdShot）離すまで待ち、動いている演出は終わらせ（繰り返すものはそのまま）、画像の読み込みと描き終わりを待つ。 */
+async function settle(page: BrowserPage): Promise<void> {
+  // 作品が撮影を止めていれば、離すまで待つ（待ちきれなくても、そのまま撮る）
+  await page.waitFor(() => window.__liminalia?.shotReady?.() !== false, null, 10_000).catch(() => undefined);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    for (const a of document.getAnimations()) {
+      try {
+        a.finish();
+      } catch {
+        // 無限に繰り返すアニメーションは終わらせない
+      }
+    }
+    // 画像の読み込みと、描き終わりを待つ（読めない画像は待たない）
+    await Promise.all([...document.images].map((img) => (img.complete ? null : img.decode().catch(() => null))));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  }, null);
+}
+
+/** 舞台の静止画を続けて撮るカメラ（AI でテストプレイの、画面を見せる）。 */
+export interface StillCamera {
+  /** 舞台（stage-still で組み立てるもの）を撮って JPEG（STILL_JPEG の質）を返す。組み立てが時間のうちに終わらなければ投げる。 */
+  shoot(stage: StageState): Promise<Buffer>;
+  close(): Promise<void>;
+}
+
+/** 読者に添える画面写真の長い辺の上限（CSS の px。作品の画面の縦横の比のまま縮めて開く。プレイヤーは開いた大きさに合わせて描く）。 */
+export const STILL_EDGE = 1024;
+/** 一枚の組み立てを待つ時間の上限（ミリ秒）。 */
+const STILL_WAIT = 15_000;
+/** 読者に添える画面写真の JPEG の質（0〜100。PNG のままだと一枚 700KB ほどになり、会話に溜まると頼みが重くなる）。 */
+export const STILL_JPEG = 80;
+
+/**
+ * カメラを開く。プレイヤー（/?studio=1）を一度だけ開いて音を消し、頼むたびに stage-still を送って撮る（一枚ごとにページを開かない）。
+ * 開けなければ投げる。base は開発サーバーの URL。
+ */
+export async function openStillCamera(project: Project, provider: BrowserProvider, base: string, o: { edge?: number; wait?: number } = {}): Promise<StillCamera> {
+  const { width, height } = project.screen;
+  const scale = Math.min(1, (o.edge ?? STILL_EDGE) / Math.max(width, height, 1));
+  const page = await provider.open(`${base.replace(/\/$/, "")}/?studio=1`, { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) });
+  /** 用意ができるのを待ち、組み立て終わりの知らせを数える受け口を置いて、音を消す（開いたときと、プレイヤーが読み直されたあと）。 */
+  const prepare = async () => {
+    await untilReady(page, page.waitFor(() => !!window.__liminalia?.system, null, 60_000), 60);
+    await page.evaluate(() => {
+      const w = window as unknown as { __stillShown?: number };
+      w.__stillShown = 0;
+      window.addEventListener("message", (e: MessageEvent<{ type?: string }>) => {
+        if (e.data?.type === "liminalia:stage-still-shown") w.__stillShown = (w.__stillShown ?? 0) + 1;
+      });
+      window.postMessage({ type: "liminalia:stage-mute", muted: true }, location.origin);
+    }, null);
+  };
+  try {
+    await prepare();
+  } catch (e) {
+    // 開けなかったページは閉じるだけ（閉じるときの失敗は扱わない。開けなかった理由のほうを投げる）
+    await page.close().catch(() => undefined);
+    throw e;
+  }
+  let closed = false;
+  const shut = () => new Error("スクリーンショットを撮るブラウザは閉じています");
+  const attempt = async (stage: StageState): Promise<Buffer> => {
+    // 作品のデータやプラグインが変わって、プレイヤーが読み直されていたら、受け口を置き直す
+    const placed = await page.evaluate(() => typeof (window as unknown as { __stillShown?: unknown }).__stillShown === "number", null);
+    if (!placed) await prepare();
+    const before = await page.evaluate(() => (window as unknown as { __stillShown?: number }).__stillShown ?? 0, null);
+    await page.evaluate((s) => window.postMessage({ type: "liminalia:stage-still", stage: s }, location.origin), stage);
+    await page.waitFor((n) => ((window as unknown as { __stillShown?: number }).__stillShown ?? 0) > n, before, o.wait ?? STILL_WAIT);
+    await settle(page);
+    return page.screenshot({ jpeg: STILL_JPEG });
+  };
+  /** 一枚撮る。撮れなければ（読み直しの途中だったなど）、受け口を置き直して、もう一度だけ撮る。 */
+  const one = async (stage: StageState): Promise<Buffer> => {
+    if (closed) throw shut();
+    try {
+      return await attempt(stage);
+    } catch {
+      // 一度目の失敗は、置き直して撮り直す（二度目の失敗を、その頼みに返す）
+      if (closed) throw shut();
+      await prepare();
+      return attempt(stage);
+    }
+  };
+  /** 一枚ずつ撮る（前の一枚が終わるまで次を始めない）。 */
+  let queue: Promise<unknown> = Promise.resolve();
+  return {
+    shoot(stage) {
+      const next = queue.then(() => one(stage));
+      // 一枚の失敗は、その頼みに返す（並びは止めず、次の一枚は続けて撮る）
+      queue = next.catch(() => undefined);
+      return next;
+    },
+    async close() {
+      closed = true;
+      // 閉じるときの失敗（ブラウザがもう終わっていた）は扱わない
+      await page.close().catch(() => undefined);
+    },
+  };
 }
 
 /** exports/shots/<ファイル>-<行>.png に書く（あれば数を付ける）。作品のフォルダからの相対パスを返す。 */

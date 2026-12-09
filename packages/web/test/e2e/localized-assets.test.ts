@@ -17,8 +17,8 @@ describe.skipIf(!e2e)("言語ごとの素材（ブラウザ）", { timeout: 180_
       scenario: { a: "@bg hill_dusk.webp\n@window show\nはじまり。\n@bg hill_dusk.webp\nつぎ。\n" },
       config: { entry: "a", languages: ["ja", "en"] },
       before: (dir) => {
-        mkdirSync(join(dir, "assets/bgimage/@en"), { recursive: true });
-        cpSync(join(dir, "assets/bgimage/hill_morning.webp"), join(dir, "assets/bgimage/@en/hill_dusk.webp"));
+        mkdirSync(join(dir, "assets/backgrounds/@en"), { recursive: true });
+        cpSync(join(dir, "assets/backgrounds/hill_morning.webp"), join(dir, "assets/backgrounds/@en/hill_dusk.webp"));
         mkdirSync(join(dir, "lang"), { recursive: true });
         writeFileSync(join(dir, "lang/en.json"), JSON.stringify({ language: "en", lines: {} }));
       },
@@ -34,12 +34,12 @@ describe.skipIf(!e2e)("言語ごとの素材（ブラウザ）", { timeout: 180_
       const ja = await browser.newPage({ viewport: { width: 1280, height: 720 }, locale: "ja-JP" });
       await ja.goto(`${project.url}?autostart=1&start=a`);
       await ja.waitForSelector(".background img");
-      expect(await bg(ja), name).toMatch(/assets\/bgimage\/hill_dusk\.webp/);
+      expect(await bg(ja), name).toMatch(/assets\/backgrounds\/hill_dusk\.webp/);
       await ja.close();
       const en = await browser.newPage({ viewport: { width: 1280, height: 720 }, locale: "en-US" });
       await en.goto(`${project.url}?autostart=1&start=a`);
       await en.waitForSelector(".background img");
-      expect(await bg(en), name).toMatch(/assets\/bgimage\/@en\/hill_dusk\.webp/);
+      expect(await bg(en), name).toMatch(/assets\/backgrounds\/@en\/hill_dusk\.webp/);
       // 遊んでいる途中で原文に戻すと、次に出す絵から元の素材
       // （言語を替えると設定画面を開き直すので、閉じてから進める）
       await en.evaluate("window.__liminalia.system.updateSettings({ language: 'ja' })");
@@ -52,7 +52,7 @@ describe.skipIf(!e2e)("言語ごとの素材（ブラウザ）", { timeout: 180_
       await en.mouse.click(640, 300);
       await en.waitForFunction(`document.querySelector(".message .text")?.textContent.includes("つぎ")`);
       await en.waitForTimeout(300);
-      expect(await bg(en), name).toMatch(/assets\/bgimage\/hill_dusk\.webp/);
+      expect(await bg(en), name).toMatch(/assets\/backgrounds\/hill_dusk\.webp/);
       await en.close();
     }
   });

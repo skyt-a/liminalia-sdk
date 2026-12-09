@@ -17,7 +17,7 @@ const has = (cmd: string) => {
 const TEMPLATE = resolve(import.meta.dirname, "../../../templates/default/assets");
 /** ひな形の絵はもう WebP なので、縮める対象の PNG を一枚足す。 */
 const addPng = (assets: string) =>
-  execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x6e56cf:s=640x360", "-frames:v", "1", join(assets, "bgimage/plain.png")]);
+  execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x6e56cf:s=640x360", "-frames:v", "1", join(assets, "backgrounds/plain.png")]);
 
 describe.skipIf(!has("ffmpeg") || !has("cwebp"))("スマホ版の素材を縮める（build.mobile）", () => {
   const work = mkdtempSync(join(tmpdir(), "liminalia-compress-"));
@@ -53,17 +53,17 @@ describe.skipIf(!has("ffmpeg") || !has("cwebp"))("スマホ版の素材を縮め
     const assets = join(work, "scaled");
     cpSync(TEMPLATE, assets, { recursive: true });
     addPng(assets);
-    mkdirSync(join(assets, "image"), { recursive: true });
-    execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x123456:s=200x100", "-frames:v", "1", join(assets, "image/frame.png")]);
+    mkdirSync(join(assets, "images"), { recursive: true });
+    execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x123456:s=200x100", "-frames:v", "1", join(assets, "images/frame.png")]);
     const r = await compressAssets(assets, { images: { quality: 80, scale: 0.5 } }, join(work, "cache-scaled"));
-    expect(r.scaled["bgimage/hill_dusk.webp"]).toEqual([1280, 720, 640, 360]);
-    expect(r.scaled["fgimage/akari/normal.webp"]).toEqual([600, 900, 300, 450]);
-    expect(r.scaled["bgimage/plain.png"]).toEqual([640, 360, 320, 180]);
-    expect(r.renamed["bgimage/plain.png"]).toBe("bgimage/plain.webp");
-    expect(imageSize(readFileSync(join(assets, "fgimage/akari/normal.webp")))).toEqual({ width: 300, height: 450 });
+    expect(r.scaled["backgrounds/hill_dusk.webp"]).toEqual([1280, 720, 640, 360]);
+    expect(r.scaled["characters/akari/normal.webp"]).toEqual([600, 900, 300, 450]);
+    expect(r.scaled["backgrounds/plain.png"]).toEqual([640, 360, 320, 180]);
+    expect(r.renamed["backgrounds/plain.png"]).toBe("backgrounds/plain.webp");
+    expect(imageSize(readFileSync(join(assets, "characters/akari/normal.webp")))).toEqual({ width: 300, height: 450 });
     // 部品の画像は WebP にするが、解像度はそのまま
-    expect(r.scaled["image/frame.png"]).toBeUndefined();
-    expect(imageSize(readFileSync(join(assets, "image/frame.webp")))).toEqual({ width: 200, height: 100 });
+    expect(r.scaled["images/frame.png"]).toBeUndefined();
+    expect(imageSize(readFileSync(join(assets, "images/frame.webp")))).toEqual({ width: 200, height: 100 });
     await expect(compressAssets(assets, { images: { scale: 2 } }, join(work, "cache-scaled"))).rejects.toThrow("縮小倍率");
   }, 120_000);
 });

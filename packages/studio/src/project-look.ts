@@ -22,7 +22,7 @@ export function firstBackground(source: string): string | null {
   return /^[ \t]*@bg[ \t]+([^\s(]+)/m.exec(source)?.[1] ?? null;
 }
 
-/** assets/bgimage の中のファイル（相対パス）から表紙を選ぶ。題名の絵らしいもの（浅いフォルダを先に）、次に物語の最初の背景、無ければ並びの先頭。 */
+/** assets/backgrounds の中のファイル（相対パス）から表紙を選ぶ。題名の絵らしいもの（浅いフォルダを先に）、次に物語の最初の背景、無ければ並びの先頭。 */
 export function chooseCover(files: readonly string[], opening: string | null = null): string | null {
   const usable = files.filter((f) => /\.(png|jpe?g|webp|avif)$/i.test(f) && !NOT_COVER.test(f));
   const depth = (f: string) => f.split(/[\\/]/).length;

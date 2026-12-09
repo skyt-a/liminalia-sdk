@@ -21,18 +21,18 @@ describe("素材の先読み", () => {
       ].join("\n"),
     );
     expect(collectPrefetch(unit, 0, registry)).toEqual([
-      { kind: "asset", folder: "bgimage", path: "room.jpg" },
+      { kind: "asset", folder: "backgrounds", path: "room.jpg" },
       { kind: "sprite", who: "ユイカ", appearance: "winter", variant: "smile" },
       { kind: "asset", folder: "bgm", path: "night.ogg" },
-      { kind: "asset", folder: "sound", path: "bell.wav" },
+      { kind: "asset", folder: "se", path: "bell.wav" },
     ]);
   });
 
   it("画像の選択肢のボタンの画像も集める", () => {
     const unit = unitOf(["一", "@choice", "- 扉 -> #a image=button/door.png hover=button/door_on.png", "- 窓 -> #a", "@end", "# a"].join("\n"));
     expect(collectPrefetch(unit, 0, registry)).toEqual([
-      { kind: "asset", folder: "image", path: "button/door.png" },
-      { kind: "asset", folder: "image", path: "button/door_on.png" },
+      { kind: "asset", folder: "images", path: "button/door.png" },
+      { kind: "asset", folder: "images", path: "button/door_on.png" },
     ]);
   });
 
@@ -58,7 +58,7 @@ describe("素材の先読み", () => {
 
   it("見る範囲は limit 個の命令まで", () => {
     const unit = unitOf(["一", "@bg a.jpg", "二", "@bg b.jpg"].join("\n"));
-    expect(collectPrefetch(unit, 0, registry, 2)).toEqual([{ kind: "asset", folder: "bgimage", path: "a.jpg" }]);
+    expect(collectPrefetch(unit, 0, registry, 2)).toEqual([{ kind: "asset", folder: "backgrounds", path: "a.jpg" }]);
   });
 });
 

@@ -11,10 +11,10 @@ import { browsers, e2e, startProject, type TestProject } from "./harness.ts";
  */
 
 const SCENARIO = {
-  codex: `@bg hill_night.webp
+  archive: `@bg hill_night.webp
 はじまり。
 @set game.met = true
-@codex
+@archive
 @stop
 `,
   inv: `@bg hill_night.webp
@@ -31,7 +31,7 @@ const SCENARIO = {
 `,
 };
 
-const CODEX = {
+const ARCHIVE = {
   categories: [{ id: "people", label: "人物" }],
   entries: [{ id: "a", category: "people", title: "アカリ", titleEn: "Akari", if: "game.met", summary: "丘の上に住む。", sections: [{ text: "天文部。" }] }],
 };
@@ -43,15 +43,15 @@ const tr = (file: string, source: string, text: string) => [dataTextKey(file, so
 const KO = {
   language: "ko",
   lines: Object.fromEntries([
-    tr("codex.json", "アカリ", "아카리"),
-    tr("codex.json", "丘の上に住む。", "언덕 위에 산다."),
-    tr("codex.json", "人物", "인물"),
+    tr("archive.json", "アカリ", "아카리"),
+    tr("archive.json", "丘の上に住む。", "언덕 위에 산다."),
+    tr("archive.json", "人物", "인물"),
     tr("investigation.json", "部屋", "방"),
     tr("investigation.json", "机", "책상"),
     tr("investigation.json", "駅", "역"),
     tr("investigation.json", "人が多い。", "사람이 많다."),
   ]),
-  ui: { "codex.title": "기록", "investigate.finish": "조사 끝", "mapChoice.go": "여기로" },
+  ui: { "archive.title": "기록", "investigate.finish": "조사 끝", "mapChoice.go": "여기로" },
 };
 
 describe.skipIf(!e2e)("作品のデータの文を日本語と英語以外の言語に訳す（ブラウザ）", { timeout: 300_000 }, () => {
@@ -61,10 +61,10 @@ describe.skipIf(!e2e)("作品のデータの文を日本語と英語以外の言
     list = await browsers();
     project = await startProject({
       scenario: SCENARIO,
-      config: { entry: "codex", languages: ["ja", "en", "ko"] },
+      config: { entry: "archive", languages: ["ja", "en", "ko"] },
       before: (dir) => {
         mkdirSync(join(dir, "data"), { recursive: true });
-        writeFileSync(join(dir, "data", "codex.json"), JSON.stringify(CODEX));
+        writeFileSync(join(dir, "data", "archive.json"), JSON.stringify(ARCHIVE));
         writeFileSync(join(dir, "data", "investigation.json"), JSON.stringify(INVESTIGATION));
         mkdirSync(join(dir, "lang"), { recursive: true });
         writeFileSync(join(dir, "lang", "ko.json"), JSON.stringify(KO));
@@ -92,12 +92,12 @@ describe.skipIf(!e2e)("作品のデータの文を日本語と英語以外の言
 
   it("韓国語: 図鑑、調べる画面、地図の選択のデータの文と画面の文言を訳で出す", async () => {
     for (const { name, browser } of list) {
-      const c = await open(browser, "codex", ".lm-codex");
-      expect(await text(c, ".lm-codex .lm-screen-title"), name).toBe("기록");
-      expect(await text(c, ".lm-codex-title"), name).toBe("아카리");
-      expect(await text(c, ".lm-codex-summary"), name).toBe("언덕 위에 산다.");
+      const c = await open(browser, "archive", ".lm-archive");
+      expect(await text(c, ".lm-archive .lm-screen-title"), name).toBe("기록");
+      expect(await text(c, ".lm-archive-title"), name).toBe("아카리");
+      expect(await text(c, ".lm-archive-summary"), name).toBe("언덕 위에 산다.");
       // 訳の無い文は原文
-      expect(await text(c, ".lm-codex-text"), name).toBe("天文部。");
+      expect(await text(c, ".lm-archive-text"), name).toBe("天文部。");
       expect(await text(c, ".lm-tab"), name).toContain("인물");
       // 開いたときの知らせも訳の名前
       expect(await text(c, ".lm-notice"), name).toContain("아카리");
@@ -116,8 +116,8 @@ describe.skipIf(!e2e)("作品のデータの文を日本語と英語以外の言
       await m.close();
 
       // 英語は英語の欄（titleEn）を使う
-      const e = await open(browser, "codex", ".lm-codex", "en");
-      expect(await text(e, ".lm-codex-title"), name).toBe("Akari");
+      const e = await open(browser, "archive", ".lm-archive", "en");
+      expect(await text(e, ".lm-archive-title"), name).toBe("Akari");
       await e.close();
     }
   });

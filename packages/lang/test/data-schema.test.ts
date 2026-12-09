@@ -13,7 +13,7 @@ const decl: DataDeclaration = {
           kind: "record",
           fields: {
             file: { kind: "file", required: true },
-            background: { kind: "asset", folder: "bgimage", cg: true },
+            background: { kind: "asset", folder: "backgrounds", cg: true },
             done: { kind: "scene", base: "file" },
             spots: {
               kind: "list",
@@ -66,7 +66,7 @@ describe("データの形の宣言", () => {
         ["a", new Set(["desk", "done"])],
         ["b", new Set(["start"])],
       ]),
-      assetExists: (folder, path) => folder === "bgimage" && path === "room.png",
+      assetExists: (folder, path) => folder === "backgrounds" && path === "room.png",
       cast: new Set(["ユイ"]),
     });
     expect(d.map((x) => x.code)).toEqual(["data-unknown-scene"]);
@@ -90,7 +90,7 @@ describe("データの形の宣言", () => {
     expect((label.value as typeof value).places.room.spots[0]!.target).toBe("#table");
     const file = renameInData(decl, value, { kind: "file", from: "b", to: "c" });
     expect((file.value as typeof value).places.room.spots[1]!.target).toBe("c#nowhere");
-    const asset = renameInData(decl, value, { kind: "asset", folder: "bgimage", from: "room.png", to: "rooms/room.png" });
+    const asset = renameInData(decl, value, { kind: "asset", folder: "backgrounds", from: "room.png", to: "rooms/room.png" });
     expect((asset.value as typeof value).places.room.background).toBe("rooms/room.png");
     const v = renameInData(decl, value, { kind: "variable", from: "game.met", to: "game.known" });
     expect((v.value as typeof value).places.room.spots[0]!.if).toBe("game.known && game.trust >= 2");

@@ -57,7 +57,7 @@ describe.skipIf(!e2e)("立ち絵の色調（ブラウザ）", { timeout: 180_000
     project = await startProject({
       scenario: { a: scenario },
       config: { entry: "a", ui: { tones: { blue: { color: "#4060ff", saturation: 0 } } } },
-      files: { "assets/fgimage/yui.png": BODY },
+      files: { "assets/characters/yui.png": BODY },
       before: (dir) => writeFileSync(join(dir, "cast.json"), JSON.stringify(cast)),
     });
   });

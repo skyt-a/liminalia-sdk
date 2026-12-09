@@ -129,7 +129,7 @@ const inside = (root: string, path: string) => {
 };
 
 /** import_asset で写せる素材のフォルダ。 */
-const ASSET_KINDS = ["bgimage", "fgimage", "image", "bgm", "sound", "voice", "video", "others"] as const;
+const ASSET_KINDS = ["backgrounds", "characters", "images", "bgm", "se", "voice", "video", "others"] as const;
 /** import_asset で写せるファイルの拡張子（書き出しがゲームに入れる素材の表と同じ）。 */
 const ASSET_FILE_EXTENSIONS = new Set(Object.values(MEDIA_EXTENSIONS).flat());
 
@@ -660,7 +660,7 @@ export class McpServer {
       },
       {
         name: "import_asset",
-        description: both("このコンピューターの画像、音、動画のファイルを、プロジェクトの素材にコピーする。kind は bgimage（背景）、fgimage（立ち絵）、image（画像）、bgm、sound（効果音）、voice、video、others。立ち絵をキャラクターに紐づけるのは register_character（コピーも一緒にできる）。", "Copies an image, audio or video file on this computer into the project's assets. kind is bgimage (background), fgimage (character sprite), image, bgm, sound (sound effect), voice, video or others. To link sprites to a character, use register_character (it can copy them too)."),
+        description: both("このコンピューターの画像、音、動画のファイルを、プロジェクトの素材にコピーする。kind は backgrounds（背景）、characters（立ち絵）、image（画像）、bgm、sound（効果音）、voice、video、others。立ち絵をキャラクターに紐づけるのは register_character（コピーも一緒にできる）。", "Copies an image, audio or video file on this computer into the project's assets. kind is backgrounds (background), characters (character sprite), image, bgm, sound (sound effect), voice, video or others. To link sprites to a character, use register_character (it can copy them too)."),
         inputSchema: {
           type: "object",
           properties: {
@@ -705,7 +705,7 @@ export class McpServer {
           if (existsSync(to)) throw new ToolError(`同じ名前の素材があります: ${kind}/${name}`);
           mkdirSync(dirname(to), { recursive: true });
           copyFileSync(from, to, constants.COPYFILE_EXCL);
-          return text(`${kind}/${name} にコピーしました。シナリオからは ${kind === "bgimage" ? `@bg ${name}` : kind === "bgm" ? `@bgm ${name}` : kind === "sound" ? `@se ${name}` : name} のように指定できます。`);
+          return text(`${kind}/${name} にコピーしました。シナリオからは ${kind === "backgrounds" ? `@bg ${name}` : kind === "bgm" ? `@bgm ${name}` : kind === "se" ? `@se ${name}` : name} のように指定できます。`);
         },
       },
       {

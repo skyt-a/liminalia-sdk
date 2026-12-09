@@ -13,24 +13,24 @@ import { CORE_COMMANDS, createRegistry, type CommandSpec, type Registry } from "
 /** CG として解放する画像か（folder は素材のフォルダ、image はそこからのパス）。 */
 export type CgMatcher = (folder: string, image: string) => boolean;
 
-/** CG の画像のパスの頭（extra.cgAuto のフォルダ。bgimage の中）。無ければ null。 */
+/** CG の画像のパスの頭（extra.cgAuto のフォルダ。backgrounds の中）。無ければ null。 */
 function autoPrefix(extra: ExtraConfig | undefined): string | null {
   const folder = extra?.cgAuto?.folder;
   return typeof folder === "string" && folder !== "" ? `${folder.replace(/\/+$/, "")}/` : null;
 }
 
 /**
- * CG として解放する画像を決める関数。liminalia.json の extra.cg の images（folder ごと）と、extra.cgAuto のフォルダの下の背景（bgimage）。
+ * CG として解放する画像を決める関数。liminalia.json の extra.cg の images（folder ごと）と、extra.cgAuto のフォルダの下の背景（backgrounds）。
  * CG が一つも無ければ null（何も解放しない）。
  */
 export function cgMatcher(extra: ExtraConfig | undefined): CgMatcher | null {
   const images = new Set<string>();
   for (const c of Array.isArray(extra?.cg) ? extra.cg : []) {
-    for (const image of Array.isArray(c?.images) ? c.images : []) if (typeof image === "string") images.add(`${c.folder ?? "bgimage"}/${image}`);
+    for (const image of Array.isArray(c?.images) ? c.images : []) if (typeof image === "string") images.add(`${c.folder ?? "backgrounds"}/${image}`);
   }
   const prefix = autoPrefix(extra);
   if (images.size === 0 && prefix === null) return null;
-  return (folder, image) => images.has(`${folder}/${image}`) || (prefix !== null && folder === "bgimage" && image.startsWith(prefix));
+  return (folder, image) => images.has(`${folder}/${image}`) || (prefix !== null && folder === "backgrounds" && image.startsWith(prefix));
 }
 
 /** コマンドの、CG として解放する素材のパラメータの名前（asset 型で cg の印があるもの）。 */
@@ -76,7 +76,7 @@ export function unlockOf(args: readonly Argument[]): CgImage | "dynamic" | null 
   if (image.value.kind === "expr") return "dynamic";
   if (image.value.kind !== "string" || image.value.value === "") return null;
   const folder = args.find((a) => a.key === "folder");
-  return { folder: folder?.value.kind === "string" ? folder.value.value : "bgimage", image: image.value.value };
+  return { folder: folder?.value.kind === "string" ? folder.value.value : "backgrounds", image: image.value.value };
 }
 
 const keyOf = (c: CgImage) => `${c.folder}/${c.image}`;
@@ -225,7 +225,7 @@ export function unshownCg(extra: ExtraConfig | undefined, scripts: Iterable<read
   for (const c of list) {
     if (c?.auto || !Array.isArray(c?.images)) continue;
     for (const image of c.images) {
-      const key = `${c.folder ?? "bgimage"}/${image}`;
+      const key = `${c.folder ?? "backgrounds"}/${image}`;
       if (typeof image !== "string" || images.has(key) || dataCg?.has(key)) continue;
       out.push({
         severity: dynamic ? "info" : "warning",

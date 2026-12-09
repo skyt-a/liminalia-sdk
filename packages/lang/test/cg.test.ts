@@ -4,15 +4,15 @@ import { cgMatcher, checkExtra, CORE_COMMANDS, createRegistry, parse, redundantC
 const scripts = (files: Record<string, string>) => new Map<string, Script>(Object.entries(files).map(([name, src]) => [name, parse(src, name)]));
 
 /** 章末の扉絵を出すプラグインのコマンド（image に CG の印）と、印の無いコマンド。 */
-const ENDING: CommandSpec = { name: "ending", summary: "章末", positional: [], params: { image: { type: { kind: "asset", folder: "bgimage", cg: true }, doc: "扉絵" } }, example: "@ending image=a.png" };
+const ENDING: CommandSpec = { name: "ending", summary: "章末", positional: [], params: { image: { type: { kind: "asset", folder: "backgrounds", cg: true }, doc: "扉絵" } }, example: "@ending image=a.png" };
 const NOTE: CommandSpec = { name: "note", summary: "通知", positional: ["text"], params: { text: { type: { kind: "string" }, doc: "文" } }, example: "@note 文" };
 const registry = createRegistry(CORE_COMMANDS, [ENDING, NOTE]);
-const extra = { cg: [{ id: "a", images: ["a.png", "a2.png"] }, { id: "f", folder: "fgimage" as const, images: ["f.png"] }], cgAuto: { folder: "stills" } };
+const extra = { cg: [{ id: "a", images: ["a.png", "a2.png"] }, { id: "f", folder: "characters" as const, images: ["f.png"] }], cgAuto: { folder: "stills" } };
 
 describe("CG の解放", () => {
   it("CG の一覧（extra.cg の images と cgAuto のフォルダ）。CG が無ければ null", () => {
     const match = cgMatcher(extra)!;
-    expect([match("bgimage", "a.png"), match("bgimage", "stills/x.png"), match("fgimage", "f.png"), match("bgimage", "f.png"), match("fgimage", "stills/x.png"), match("bgimage", "b.png")]).toEqual([true, true, true, false, false, false]);
+    expect([match("backgrounds", "a.png"), match("backgrounds", "stills/x.png"), match("characters", "f.png"), match("backgrounds", "f.png"), match("characters", "stills/x.png"), match("backgrounds", "b.png")]).toEqual([true, true, true, false, false, false]);
     expect(cgMatcher(undefined)).toBeNull();
     expect(cgMatcher({ cg: [] })).toBeNull();
   });
@@ -40,7 +40,7 @@ describe("CG の解放", () => {
       "@bg b.png",
       "@cg-unlock b.png",
       "@bg a.png",
-      "@cg-unlock a.png folder=fgimage",
+      "@cg-unlock a.png folder=characters",
       "@if game.x",
       "  @cg-unlock a.png",
       "@end",
@@ -68,14 +68,14 @@ describe("CG の解放", () => {
 
   it("CG の印の付いたプラグインのコマンドで出しても要らない。印が無ければ要る", () => {
     expect(redundantCgUnlocks(scripts({ s: "@ending image=a.png\n@cg-unlock a.png" }), extra, registry).map((x) => x.line)).toEqual([2]);
-    const unmarked = createRegistry(CORE_COMMANDS, [{ ...ENDING, params: { image: { type: { kind: "asset", folder: "bgimage" }, doc: "扉絵" } } }]);
+    const unmarked = createRegistry(CORE_COMMANDS, [{ ...ENDING, params: { image: { type: { kind: "asset", folder: "backgrounds" }, doc: "扉絵" } } }]);
     expect(redundantCgUnlocks(scripts({ s: "@ending image=a.png\n@cg-unlock a.png" }), extra, unmarked)).toEqual([]);
   });
 
   it("どのシナリオも出さず解放もしない CG の画像は警告。式で出す画像があれば情報", () => {
-    const d = unshownCg(extra, scripts({ s: "@bg a.png\n@cg-unlock f.png folder=fgimage" }), registry);
+    const d = unshownCg(extra, scripts({ s: "@bg a.png\n@cg-unlock f.png folder=characters" }), registry);
     expect(d.map((x) => [x.severity, x.code, x.message])).toEqual([["warning", "unshown-cg", "CG a の画像 a2.png は、どのシナリオでも表示も解放もしないため、おまけで見られません"]]);
-    expect(unshownCg(extra, scripts({ s: "@ending image=a2.png\n@bg a.png\n{@cg-unlock f.png folder=fgimage}本文" }), registry)).toEqual([]);
+    expect(unshownCg(extra, scripts({ s: "@ending image=a2.png\n@bg a.png\n{@cg-unlock f.png folder=characters}本文" }), registry)).toEqual([]);
     expect(unshownCg(extra, scripts({ s: "@bg (game.cg)" }), registry).map((x) => x.severity)).toEqual(["info", "info", "info"]);
     // cgAuto で足したもの（auto）は見ない
     expect(unshownCg({ cg: [{ id: "auto:x", images: ["stills/x.png"], auto: true }] }, scripts({}), registry)).toEqual([]);

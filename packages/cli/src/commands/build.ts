@@ -177,7 +177,7 @@ export function updateFor(update: UpdateConfig | undefined, steam: unknown, env:
   return { url, startup: update?.checkOnStartup !== false, ...(keys.length > 0 ? { publicKey: keys } : {}) };
 }
 
-const ASSET_KINDS = ["bgimage", "fgimage", "image", "bgm", "sound", "voice", "video", "others"] as const;
+const ASSET_KINDS = ["backgrounds", "characters", "images", "bgm", "se", "voice", "video", "others"] as const;
 
 class BuildError extends Error {}
 const fail = (message: string): never => {
@@ -1704,7 +1704,7 @@ export function alignAssetNames(files: readonly AssetFile[], referenced: Iterabl
   return { files: out, renamed };
 }
 
-/** 書き出しに入れる素材の一つ。rel は素材のフォルダからのパス（"bgimage/a.png"）、file は写す元のファイル。 */
+/** 書き出しに入れる素材の一つ。rel は素材のフォルダからのパス（"backgrounds/a.png"）、file は写す元のファイル。 */
 export interface AssetFile {
   rel: string;
   file: string;
@@ -1743,7 +1743,7 @@ function folderFiles(dir: string): AssetFile[] {
 }
 
 /**
- * 素材ごとの中身の鍵（"fgimage/a.png" → sha1 の頭 10 桁）。遊ぶ側が素材の URL に付けるので、
+ * 素材ごとの中身の鍵（"characters/a.png" → sha1 の頭 10 桁）。遊ぶ側が素材の URL に付けるので、
  * 同じ名前のまま差し替えた画像や音も、公開先や遊ぶ人のブラウザに残った古いキャッシュで出ない（手で cacheKey を書かなくてよい）。
  */
 function assetHashes(files: readonly AssetFile[]): Record<string, string> {

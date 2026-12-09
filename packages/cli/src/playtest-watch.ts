@@ -224,7 +224,7 @@ interface Report {
 
 /** 背景が CG なら cg を付ける。 */
 export function withCg(stage: StageSummary | null, isCg: CgMatcher | null): StageSummary | null {
-  if (!stage || !isCg || !stage.bg || !isCg("bgimage", stage.bg)) return stage;
+  if (!stage || !isCg || !stage.bg || !isCg("backgrounds", stage.bg)) return stage;
   const { bg, ...rest } = stage;
   return { bg, cg: true, ...rest };
 }

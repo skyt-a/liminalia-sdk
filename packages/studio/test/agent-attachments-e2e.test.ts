@@ -15,7 +15,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI コンポーザーの外
     run = await startStudio({
       tag: "agent-attachments-e2e", agents: [fakeAcp("alpha", "Alpha", "fake-acp.mjs")],
       before(root) {
-        const target = join(root, "assets/bgimage/nested/current.png");
+        const target = join(root, "assets/backgrounds/nested/current.png");
         mkdirSync(dirname(target), { recursive: true });
         copyFileSync(join(import.meta.dirname, "../../web/test/e2e/fixtures/layer-top.png"), target);
         writeFileSync(join(root, "scenario/asset-scene.lim"), "@bg nested/current.png time=350ms\n# scene\n画像を表示した。\n@stop\n");
@@ -102,7 +102,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI コンポーザーの外
 
   it("添付の PNG で背景だけを差し替え、作者が確認して上書きし、元の画像にも戻せる", async () => {
     const { page, errors } = await run.open();
-    const dest = join(run.root, "assets/bgimage/nested/current.png");
+    const dest = join(run.root, "assets/backgrounds/nested/current.png");
     const before = readFileSync(dest);
     const script = join(run.root, "scenario/asset-scene.lim");
     const scenario = readFileSync(script);
@@ -110,19 +110,9 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI コンポーザーの外
     const stage = scenarioTab.page.frameLocator("iframe.stage-frame");
     const image = stage.locator('.background img[src*="nested/current.png"]').last();
     const width = () => image.evaluate(el => (el as HTMLImageElement).naturalWidth);
-    const banner = scenarioTab.page.locator('.blk-banner.has-bg', { hasText: "#scene" }).first();
-    const bannerWidth = () => banner.evaluate(async el => {
-      const url = (el as HTMLElement).style.getPropertyValue("--banner").match(/url\("([^"]+)"\)/)?.[1];
-      if (!url) return 0;
-      const image = new Image();
-      image.src = url;
-      await image.decode();
-      return image.naturalWidth;
-    });
     const originalWidth = before.readUInt32BE(16);
     try {
       await expect.poll(width, { timeout: 20_000 }).toBe(originalWidth);
-      await expect.poll(bannerWidth, { timeout: 10_000 }).toBe(originalWidth);
       const body = await stage.locator("body").elementHandle();
       const pane = await openAiTab(page);
       await page.locator(".agents-pane.list .agents-new").click();
@@ -138,7 +128,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI コンポーザーの外
       await entry.click();
       const view = page.locator('.view-surface[data-view="assets"]');
       await view.locator('.asset-tile.is-draft[data-path="nested/current.png"]').click();
-      const detail = view.locator('.assets-draft[data-asset="bgimage/nested/current.png"]');
+      const detail = view.locator('.assets-draft[data-asset="backgrounds/nested/current.png"]');
       expect(await detail.isVisible()).toBe(true);
       expect(await detail.locator('[data-conflict="overwrite"]').isChecked()).toBe(true);
       expect(await view.locator('[data-filter="draft"]').getAttribute("aria-pressed")).toBe("true");
@@ -175,11 +165,9 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI コンポーザーの外
       await view.locator(".assets-draft-head .agents-pill", { hasText: "上書き済み" }).waitFor();
       expect(await view.locator('.assets-review-bar [data-act="adopt-assets"]').count()).toBe(0);
       await expect.poll(width, { timeout: 8000 }).toBe(1);
-      await expect.poll(bannerWidth, { timeout: 8000 }).toBe(1);
       await detail.locator('[data-act="restore"]').click();
       await expect.poll(() => readFileSync(dest).equals(before)).toBe(true);
       await expect.poll(width, { timeout: 8000 }).toBe(originalWidth);
-      await expect.poll(bannerWidth, { timeout: 8000 }).toBe(originalWidth);
       expect(await body!.evaluate(el => el.isConnected)).toBe(true);
       expect(await stage.locator(".message .text").textContent()).toContain("画像を表示した。");
       expect(scenarioTab.errors).toEqual([]);

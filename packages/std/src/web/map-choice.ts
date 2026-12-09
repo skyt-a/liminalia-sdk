@@ -31,8 +31,8 @@ export function buildMapChoice(ctx: Pick<RenderContext, "asset" | "screen">, map
   const stage = el("div", "lm-map-choice-stage");
   const bg = el("img", "lm-map-choice-bg");
   bg.alt = "";
-  // bgimage から探し、無ければ image から（図鑑の地図と同じ）
-  srcWithFallback(bg, [ctx.asset("bgimage", map.background), ctx.asset("image", map.background)]);
+  // backgrounds から探し、無ければ image から（図鑑の地図と同じ）
+  srcWithFallback(bg, [ctx.asset("backgrounds", map.background), ctx.asset("images", map.background)]);
   stage.append(bg);
   const confirm = map.confirm !== false;
   const panel = el("aside", "lm-map-choice-panel");
@@ -84,7 +84,7 @@ export function buildMapChoice(ctx: Pick<RenderContext, "asset" | "screen">, map
     if (s.image) {
       const img = el("img", "lm-map-choice-image");
       img.alt = "";
-      img.src = ctx.asset("image", s.image);
+      img.src = ctx.asset("images", s.image);
       out.push(img);
     }
     for (const para of pick(s.desc, s.descEn).split(/\n+/).filter((x) => x !== "")) out.push(el("p", "lm-map-choice-desc", para));

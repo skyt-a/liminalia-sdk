@@ -71,13 +71,13 @@ describe("lim mcp", () => {
     const draft = mkdtempSync(join(root, "draft-"));
     const folder = join(draft, ".liminalia-task/attachments/turn-A12345");
     mkdirSync(folder, { recursive: true });
-    mkdirSync(join(draft, "assets/bgimage"), { recursive: true });
+    mkdirSync(join(draft, "assets/backgrounds"), { recursive: true });
     writeFileSync(join(draft, "liminalia.json"), JSON.stringify({ id: "sample", title: "見本", entry: "start" }));
     const file = join(folder, "1.png");
-    const dest = join(draft, "assets/bgimage/scene.png");
+    const dest = join(draft, "assets/backgrounds/scene.png");
     writeFileSync(file, "attached");
     writeFileSync(dest, "original");
-    const args = { project: draft, kind: "bgimage", file, name: "scene.png", replace: true };
+    const args = { project: draft, kind: "backgrounds", file, name: "scene.png", replace: true };
     vi.stubEnv("LIMINALIA_AGENT_WORKCOPY", draft);
     const managed = new McpServer([draft]);
     try {
@@ -300,11 +300,11 @@ describe("lim mcp", () => {
     const src = join(root, "..", `liminalia-mcp-src-${process.pid}.png`);
     writeFileSync(src, "png");
     try {
-      expect((await call("import_asset", { project: "hoshi", file: src, kind: "bgimage", name: "town/night.png" })).isError).toBe(false);
-      expect(existsSync(join(root, "hoshi", "assets", "bgimage", "town", "night.png"))).toBe(true);
-      expect((await call("import_asset", { project: "hoshi", file: src, kind: "bgimage", name: "../../escape.png" })).isError).toBe(true);
+      expect((await call("import_asset", { project: "hoshi", file: src, kind: "backgrounds", name: "town/night.png" })).isError).toBe(false);
+      expect(existsSync(join(root, "hoshi", "assets", "backgrounds", "town", "night.png"))).toBe(true);
+      expect((await call("import_asset", { project: "hoshi", file: src, kind: "backgrounds", name: "../../escape.png" })).isError).toBe(true);
       // kind は enum の外を断る（.. で置き場の外へ書かせない。2026-11-20 の S1）
-      for (const kind of ["../../..", "../x", "/tmp", "bgimage/../.."]) {
+      for (const kind of ["../../..", "../x", "/tmp", "backgrounds/../.."]) {
         expect((await call("import_asset", { project: "hoshi", file: src, kind, name: `escaped-${process.pid}.png` })).isError).toBe(true);
       }
       expect(existsSync(join(root, `escaped-${process.pid}.png`))).toBe(false);
@@ -347,7 +347,7 @@ describe("lim mcp", () => {
       expect(castFile().speakers).toContain("ミオ");
       expect(mio.color).toBe("#3a7bd5");
       expect(mio.appearances.default!.variants.normal!.image).toBe("ミオ/normal.png");
-      expect(existsSync(join(root, "hoshi", "assets", "fgimage", "ミオ", "smile.png"))).toBe(true);
+      expect(existsSync(join(root, "hoshi", "assets", "characters", "ミオ", "smile.png"))).toBe(true);
       // 二つ目の枠は一つ目に合わせる（人の背が高いので、枠は一つ目より少し小さい）
       const [first, second] = [mio.appearances.default!.variants.normal!.frame!, mio.appearances.default!.variants["笑う"]!.frame!];
       expect(first.height).toBeGreaterThan(0);
@@ -444,9 +444,9 @@ describe("lim mcp", () => {
     expect(placed.cast.アカリ!.side).toBe("left");
     expect(placed.autoLayout).toEqual({ enter: "start", byCount: { "3": { left: "center" } } });
 
-    writeFileSync(join(root, "hoshi", "scenario", "macros.lim"), "// 場面を変える\n@define change(place: asset(bgimage), time: duration = 1s)\n@content\n@end\n@with change place=x.png\n地の文\n@end\n");
+    writeFileSync(join(root, "hoshi", "scenario", "macros.lim"), "// 場面を変える\n@define change(place: asset(backgrounds), time: duration = 1s)\n@content\n@end\n@with change place=x.png\n地の文\n@end\n");
     const macros = JSON.parse((await call("list_macros", { project: "hoshi" })).text) as { name: string; params: string[]; summary: string; content: boolean; calls: number }[];
-    expect(macros.find((m) => m.name === "change")).toMatchObject({ params: ["place: asset(bgimage)", "time: duration = 1s"], summary: "場面を変える", content: true, calls: 1 });
+    expect(macros.find((m) => m.name === "change")).toMatchObject({ params: ["place: asset(backgrounds)", "time: duration = 1s"], summary: "場面を変える", content: true, calls: 1 });
 
     const start = readFileSync(join(root, "hoshi", "scenario", "start.lim"), "utf8").split("\n");
     const say = start.findIndex((l) => l.startsWith("アカリ「")) + 1;

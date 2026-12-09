@@ -4,13 +4,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Browser, Page } from "playwright-core";
 import { browsers, e2e, openPlayer, startProject, type TestProject } from "./harness.ts";
 
-/** 標準の調べる場所（@investigate）と図鑑（data/codex.json）を、実際のブラウザで確かめる。 */
+/** 標準の調べる場所（@investigate）と図鑑（data/archive.json）を、実際のブラウザで確かめる。 */
 
 const SCENARIO = `@bg hill_night.webp
 はじまり。
 @investigate room
 調べ終えた。
-@codex haru
+@archive haru
 おわり。
 @stop
 # window
@@ -40,7 +40,7 @@ const INVESTIGATION = {
   },
 };
 
-const CODEX = {
+const ARCHIVE = {
   title: "記録",
   categories: [{ id: "people", label: "人物" }],
   entries: [
@@ -67,7 +67,7 @@ describe.skipIf(!e2e)("調べる場所と図鑑（ブラウザ）", { timeout: 1
       before: (dir) => {
         mkdirSync(join(dir, "data"), { recursive: true });
         writeFileSync(join(dir, "data", "investigation.json"), JSON.stringify(INVESTIGATION));
-        writeFileSync(join(dir, "data", "codex.json"), JSON.stringify(CODEX));
+        writeFileSync(join(dir, "data", "archive.json"), JSON.stringify(ARCHIVE));
       },
     });
     list = await browsers();
@@ -125,17 +125,17 @@ describe.skipIf(!e2e)("調べる場所と図鑑（ブラウザ）", { timeout: 1
       await advance(p, "本棚を調べた");
       // 必須の場所を調べ終えたので、@investigate の次の行へ
       await advance(p, "調べ終えた");
-      // @codex haru: 項目を開いて出す。段の条件（本棚を見た）で二つ目の段も開いている
-      await until(p, ".lm-codex");
-      expect(await p.locator(".lm-codex-title").textContent()).toBe("ハル");
-      expect(await p.locator(".lm-codex-section").count()).toBe(2);
-      expect(await p.locator(".lm-codex-section-title").textContent()).toBe("過去");
+      // @archive haru: 項目を開いて出す。段の条件（本棚を見た）で二つ目の段も開いている
+      await until(p, ".lm-archive");
+      expect(await p.locator(".lm-archive-title").textContent()).toBe("ハル");
+      expect(await p.locator(".lm-archive-section").count()).toBe(2);
+      expect(await p.locator(".lm-archive-section-title").textContent()).toBe("過去");
       // はじめて読む段には新の印（この表示の間だけ）
-      expect(await p.locator('.lm-codex-section[data-fresh="true"]').count()).toBe(2);
-      await p.locator(".lm-codex .lm-close").click();
+      expect(await p.locator('.lm-archive-section[data-fresh="true"]').count()).toBe(2);
+      await p.locator(".lm-archive .lm-close").click();
       await advance(p, "おわり");
       // 全セーブ共通の記録に残る
-      const unlocked = await p.evaluate(() => (window as unknown as { __liminalia: { system: { systemVariables: Record<string, unknown> } } }).__liminalia.system.systemVariables.codex_unlocked);
+      const unlocked = await p.evaluate(() => (window as unknown as { __liminalia: { system: { systemVariables: Record<string, unknown> } } }).__liminalia.system.systemVariables.archive_unlocked);
       expect(unlocked).toEqual({ haru: true, "haru#0": true, "haru#past": true });
       await p.close();
     }

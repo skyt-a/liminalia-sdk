@@ -1,13 +1,13 @@
 import { DEFAULT_SCREEN, isPortrait, jsonLines, uiScale, type Argument, type ScreenSize, type Script, type Statement } from "@liminalia/lang";
 import type { PluginCheckProject, PluginDiagnostic } from "@liminalia/plugin-host";
-import { CODEX_FILE, readCodex } from "./codex.ts";
+import { ARCHIVE_FILE, readArchive } from "./archive.ts";
 import { INVESTIGATION_FILE, readInvestigation, type InvestigationRect } from "./investigate.ts";
 import { parseMask } from "./image.ts";
 import { readMap } from "./map-choice.ts";
 
 /**
- * 台本の @investigate・@investigate-reset・@codex・@codex-unlock が指す名前が、作品のデータにあるか（std の check）。
- * データの形そのものは、宣言（INVESTIGATION_DATA・CODEX_DATA）から sdk が確かめる。
+ * 台本の @investigate・@investigate-reset・@archive・@archive-unlock が指す名前が、作品のデータにあるか（std の check）。
+ * データの形そのものは、宣言（INVESTIGATION_DATA・ARCHIVE_DATA）から sdk が確かめる。
  */
 
 /** 命令の位置引数か名前付きの引数の文字（式なら null）。 */
@@ -91,7 +91,7 @@ export function checkStdData(project: PluginCheckProject): PluginDiagnostic[] {
   const out: PluginDiagnostic[] = [];
   out.push(...checkMapPanels(project, project.data(INVESTIGATION_FILE)));
   let investigation: unknown;
-  let codex: ReturnType<typeof readCodex> | undefined;
+  let archive: ReturnType<typeof readArchive> | undefined;
   const scripts: ReadonlyMap<string, Script> = project.scripts;
   for (const [file, script] of scripts) {
     for (const c of commandsIn(script.body)) {
@@ -118,18 +118,18 @@ export function checkStdData(project: PluginCheckProject): PluginDiagnostic[] {
         const place = readInvestigation(investigation, id);
         if (place && view !== null && !place.views.some((v) => v.id === view)) out.push({ severity: "error", code: "unknown-investigation", message: `調べる場所 ${id} に視点 ${view} がありません`, messageEn: `The investigation ${id} has no view ${view}`, file, line: c.line });
       }
-      if (c.name === "codex" || c.name === "codex-unlock") {
+      if (c.name === "archive" || c.name === "archive-unlock") {
         const id = argText(c.args, "id", 0);
         if (id === null) continue;
-        if (codex === undefined) codex = readCodex(project.data(CODEX_FILE));
-        const entry = codex?.entries.find((e) => e.id === id);
+        if (archive === undefined) archive = readArchive(project.data(ARCHIVE_FILE));
+        const entry = archive?.entries.find((e) => e.id === id);
         if (!entry) {
-          out.push({ severity: "error", code: "unknown-codex-entry", message: `図鑑の項目 ${id} が data/${CODEX_FILE} にありません`, messageEn: `The codex entry ${id} isn't in data/${CODEX_FILE}`, file, line: c.line });
+          out.push({ severity: "error", code: "unknown-archive-entry", message: `図鑑の項目 ${id} が data/${ARCHIVE_FILE} にありません`, messageEn: `The archive entry ${id} isn't in data/${ARCHIVE_FILE}`, file, line: c.line });
           continue;
         }
         const section = argText(c.args, "section", -1);
         if (section !== null && !(entry.sections ?? []).some((s, i) => (s.id ?? String(i)) === section))
-          out.push({ severity: "error", code: "unknown-codex-entry", message: `図鑑の項目 ${id} に段 ${section} がありません`, messageEn: `The codex entry ${id} has no section ${section}`, file, line: c.line });
+          out.push({ severity: "error", code: "unknown-archive-entry", message: `図鑑の項目 ${id} に段 ${section} がありません`, messageEn: `The archive entry ${id} has no section ${section}`, file, line: c.line });
       }
     }
   }

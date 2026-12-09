@@ -36,7 +36,7 @@ describe.skipIf(!e2e)("探索パートと持ち物（ブラウザ）", { timeout
     project = await startProject({
       scenario: { a: scenario },
       config: { entry: "a", items: { key: { name: "古い鍵", image: "icons/lens.png", description: "錆びている。" }, coin: { name: "銅貨" }, map: { name: "地図" } } },
-      files: { "assets/image/icons/lens.png": ICON },
+      files: { "assets/images/icons/lens.png": ICON },
     });
   });
   afterAll(async () => {

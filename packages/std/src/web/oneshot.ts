@@ -241,7 +241,7 @@ interface CutinFrame {
 
 /** 枠付きの画像を作る（まだ置かない）。大きさは width・height、無ければ max-width・max-height に収まる大きさ、無ければ画像の大きさ。 */
 async function buildCutin(ctx: RenderContext, a: Args): Promise<CutinFrame> {
-  const img = await ctx.image(ctx.asset("image", str(a.image)));
+  const img = await ctx.image(ctx.asset("images", str(a.image)));
   const frame = document.createElement("div");
   frame.className = "lim-cutin-frame";
   const nw = img.naturalWidth || 1;

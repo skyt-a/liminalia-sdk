@@ -100,7 +100,7 @@ function fill(ctx: RenderContext, bubble: HTMLElement, m: ChatMessage): void {
   else if (m.text) bubble.append(m.text);
   if (m.image) {
     const img = document.createElement("img");
-    img.src = ctx.asset("image", m.image);
+    img.src = ctx.asset("images", m.image);
     img.alt = "";
     bubble.append(img);
   }

@@ -55,8 +55,8 @@ describe("パーツ合成の立ち絵", () => {
     const styled: CastEntry = { appearances: {}, text: { color: "#e8b4c8", font: "serif", italic: true }, nameImage: "ui/yui_name.png", windowImage: "ui/yui_window.png" };
     expect(castProblems({ yui: styled })).toEqual([]);
     expect(castAssetReferences({ yui: styled })).toEqual([
-      { who: "yui", path: "ui/yui_name.png", folder: "image" },
-      { who: "yui", path: "ui/yui_window.png", folder: "image" },
+      { who: "yui", path: "ui/yui_name.png", folder: "images" },
+      { who: "yui", path: "ui/yui_window.png", folder: "images" },
     ]);
     const bad = { appearances: {}, text: { color: 3, italic: "yes", size: 20 }, nameImage: "" } as unknown as CastEntry;
     expect(castProblems({ yui: bad }).map((p) => p.message)).toEqual([

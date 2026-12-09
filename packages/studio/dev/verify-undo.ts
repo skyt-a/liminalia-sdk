@@ -68,7 +68,6 @@ try {
   const context = await browser.newContext({ locale: "ja-JP", viewport: { width: 1440, height: 900 } });
   await context.addInitScript(() => {
     localStorage.setItem("liminalia.studio.tourDone", "1");
-    localStorage.setItem("liminalia.studio.blocks", "0");
   });
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(e.message));

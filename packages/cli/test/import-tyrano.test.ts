@@ -35,7 +35,7 @@ describe("TyranoScript の作品から作る", { timeout: 90_000 }, () => {
     expect(existsSync(join(dir, "scenario/start.lim"))).toBe(false);
     // タイトル画面の .ks への jump は、Liminalia のタイトル画面へ戻る @title-screen になる
     expect(readFileSync(join(dir, "scenario/room.lim"), "utf8")).toContain("@title-screen");
-    for (const f of ["bgimage/room.png", "bgm/morning.ogg", "fgimage/chara/akari/normal.png"]) expect(existsSync(join(dir, "assets", f)), f).toBe(true);
+    for (const f of ["backgrounds/room.png", "bgm/morning.ogg", "characters/chara/akari/normal.png"]) expect(existsSync(join(dir, "assets", f)), f).toBe(true);
     const report = readFileSync(join(dir, "import-report.md"), "utf8");
     expect(report).toContain("## 新しいプロジェクト");
     expect(report).toContain("素材 3 件をコピーしました");
@@ -78,10 +78,10 @@ describe("TyranoScript の作品から作る", { timeout: 90_000 }, () => {
     writeFileSync(join(dir, "liminalia.json"), JSON.stringify({ ...config, import: { tyrano: { source: BUILDER } } }));
     const plain = lim(["import", dir]);
     expect(plain.out).not.toContain("素材");
-    expect(existsSync(join(dir, "assets/bgimage/room.png"))).toBe(false);
+    expect(existsSync(join(dir, "assets/backgrounds/room.png"))).toBe(false);
     const r = lim(["import", dir, "--assets"]);
     expect(r.out, r.err).toContain("素材 3 件をコピーしました");
-    expect(existsSync(join(dir, "assets/bgimage/room.png"))).toBe(true);
+    expect(existsSync(join(dir, "assets/backgrounds/room.png"))).toBe(true);
     expect(lim(["import", dir, "--assets", "--lang", "en"]).out).toContain("Copied 0 assets (0.0 MB), 3 already there");
   });
 });

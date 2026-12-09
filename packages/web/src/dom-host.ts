@@ -25,7 +25,7 @@ import { loadScreenTemplates, screenTemplates } from "./system/standard-template
 
 export type { Cast, CastEntry, CastVariant };
 
-export type AssetKind = "bgimage" | "fgimage" | "image" | "bgm" | "sound" | "voice" | "video" | "others";
+export type AssetKind = "backgrounds" | "characters" | "images" | "bgm" | "se" | "voice" | "video" | "others";
 
 /** 作品固有の演出が使える描画の部品。 */
 export interface RenderContext {
@@ -115,7 +115,7 @@ export interface RenderContext {
    * 背景を替える（@bg と同じ見せ方。fade はミリ秒で、スキップと早送りに従う）。見た目だけで状態（stage.background）は変えないので、
    * 調べる場所の一時の絵のように、ロードで元に戻ってよいものに使う。替え終わったら解決する。
    */
-  setBackground(image: string, options?: { fade?: number; method?: string; folder?: "bgimage" | "image" | "fgimage" }): Promise<void>;
+  setBackground(image: string, options?: { fade?: number; method?: string; folder?: "backgrounds" | "images" | "characters" }): Promise<void>;
   /** 画面の座標（PointerEvent の clientX・clientY）を舞台の座標（screen の px。左上が 0）にする。舞台の拡大・縮小と位置を戻す。 */
   toStage(clientX: number, clientY: number): { x: number; y: number };
   /**
@@ -348,7 +348,7 @@ export class DomHost implements Host {
   /** 素材の差し替え（"種類/パス" → 使うパス）。 */
   private assetRemap: Map<string, string> | null = null;
 
-  /** 素材の差し替えを決める（"bgimage/a.png" → "a_safe.png" のように種類のフォルダからのパスへ）。null で外す。次に出す素材から効く。 */
+  /** 素材の差し替えを決める（"backgrounds/a.png" → "a_safe.png" のように種類のフォルダからのパスへ）。null で外す。次に出す素材から効く。 */
   setAssetRemap(map: Readonly<Record<string, string>> | null): void {
     this.assetRemap = map && Object.keys(map).length > 0 ? new Map(Object.entries(map)) : null;
   }
@@ -1015,7 +1015,7 @@ export class DomHost implements Host {
   /** 名前を付けた NVL の見た目（ui.nvlStyles）を枠に置く（style が無いか、その名前の見た目が無ければ ui.nvl の見た目）。 */
   private applyNvlLook(style: string | undefined): void {
     const look = style ? this.ui?.nvlStyles?.[style] : undefined;
-    applyNvlStyle(this.message, look, (path) => this.options.asset("image", path));
+    applyNvlStyle(this.message, look, (path) => this.options.asset("images", path));
     if (look && style) this.message.dataset.nvlStyle = style;
     else delete this.message.dataset.nvlStyle;
   }
@@ -1038,7 +1038,7 @@ export class DomHost implements Host {
       return;
     }
     const filter = soundFilter(o.filter);
-    void this.audio.playVoice(folder === "sound" ? "sound" : "voice", file, volume, o.who ?? this.speaker, { ...(o.channel !== undefined ? { channel: o.channel } : {}), ...(filter ? { filter } : {}) });
+    void this.audio.playVoice(folder === "se" ? "se" : "voice", file, volume, o.who ?? this.speaker, { ...(o.channel !== undefined ? { channel: o.channel } : {}), ...(filter ? { filter } : {}) });
     if (caption) this.caption("voice", file, caption);
   }
 
@@ -1046,7 +1046,7 @@ export class DomHost implements Host {
   playVoiceCue(cue: VoiceCue, speaker: string | null): void {
     const play = (c: VoiceCue, who: string | null) => {
       const filter = soundFilter(c.filter);
-      void this.audio.playVoice(c.folder === "sound" ? "sound" : "voice", c.file, c.volume, c.who ?? who, { ...(c.channel !== undefined ? { channel: c.channel } : {}), ...(filter ? { filter } : {}) });
+      void this.audio.playVoice(c.folder === "se" ? "se" : "voice", c.file, c.volume, c.who ?? who, { ...(c.channel !== undefined ? { channel: c.channel } : {}), ...(filter ? { filter } : {}) });
     };
     this.audio.stopVoice(0);
     play(cue, speaker);
@@ -1248,13 +1248,16 @@ export class DomHost implements Host {
     this.waiting = true;
     // 実行器の signal は一回の遊びのあいだ同じなので、進んだら受け口を外す（残すとページの数だけたまる）
     let onAbort = (): void => undefined;
+    let currentResolve: (() => void) | null = null;
     await new Promise<void>((resolve) => {
+      currentResolve = resolve;
       onAbort = () => resolve();
       this.clickResolver = resolve;
       signal.addEventListener("abort", onAbort, { once: true });
       if (this.skipping) resolve();
       if (this.auto) setTimeout(() => this.clickResolver === resolve && this.input(), this.autoWait);
     });
+    if (this.clickResolver === currentResolve) this.clickResolver = null;
     signal.removeEventListener("abort", onAbort);
     this.waiting = false;
     if (signal.aborted && this.options.studio && this.instantPage) this.previewGlyph = glyph;
@@ -1603,7 +1606,7 @@ export class DomHost implements Host {
       get systemLayer() {
         return host.systemLayer ?? host.overlay;
       },
-      setBackground: (image, o = {}) => this.changeBackground(image, this.effectTime(o.fade ?? 0), true, o.method ?? "crossfade", false, false, null, o.folder ?? "bgimage"),
+      setBackground: (image, o = {}) => this.changeBackground(image, this.effectTime(o.fade ?? 0), true, o.method ?? "crossfade", false, false, null, o.folder ?? "backgrounds"),
       toStage: (x, y) => this.toStage(x, y),
       scope: (options) => this.createScope(options),
       on: (type, listener) => this.events.on(type, listener),
@@ -1624,6 +1627,7 @@ export class DomHost implements Host {
     if (event.type !== "command" || event.name !== "restore") {
       await this.queuedReconcile;
       this.reconciledStage = null;
+      this.reconciledBase = null;
     }
     return this.applyPresentation(event);
   }
@@ -1796,7 +1800,7 @@ export class DomHost implements Host {
     const source = variant ? variantFace(set, variant) : null;
     if (!variant || !source) return null;
     if ("image" in source) {
-      const url = withCacheKey(this.options.asset("fgimage", source.image), variant.cacheKey);
+      const url = withCacheKey(this.options.asset("characters", source.image), variant.cacheKey);
       await this.image(url);
       return url;
     }
@@ -1837,7 +1841,7 @@ export class DomHost implements Host {
       unit.className = `ch lm-inline-image-unit${shown}`;
       const img = document.createElement("img");
       img.className = "lm-inline-image";
-      img.src = this.options.asset("image", style.image);
+      img.src = this.options.asset("images", style.image);
       img.alt = "";
       if (style.imageHeight) img.style.height = `${style.imageHeight}px`;
       unit.append(img);
@@ -2261,7 +2265,7 @@ export class DomHost implements Host {
 
   private async reconcileBackground(stage: StageState, time: number, wait: boolean, method = "crossfade", cross = false, hideWindow = false, rule?: ReturnType<typeof ruleOf>, mark = true): Promise<void> {
     const background = stage.background ?? (stage.backgroundColor ? { color: stage.backgroundColor } : null);
-    if (background !== null) await this.changeBackground(background, time, wait, method, cross, hideWindow, rule, "bgimage", stage.backgroundGrade, mark);
+    if (background !== null) await this.changeBackground(background, time, wait, method, cross, hideWindow, rule, "backgrounds", stage.backgroundGrade, mark);
   }
 
   private reconcileBgm(stage: StageState, fadeMs: number, crossfadeMs = 0, filterFadeMs = 0): void {
@@ -2299,7 +2303,7 @@ export class DomHost implements Host {
    * 背景を替える。hideWindow なら、時間をかけて替えるあいだメッセージ枠を隠し、次の本文を出すとき（か @window show・ロード）に出し直す
    * （見せ方だけで、@window の状態は変えない）。
    */
-  private async changeBackground(image: string | { color: string }, fade: number, wait: boolean, method = "crossfade", cross = false, hideWindow = false, rule: RuleArgs | null = null, folder: AssetKind = "bgimage", grade?: string, mark = true): Promise<void> {
+  private async changeBackground(image: string | { color: string }, fade: number, wait: boolean, method = "crossfade", cross = false, hideWindow = false, rule: RuleArgs | null = null, folder: AssetKind = "backgrounds", grade?: string, mark = true): Promise<void> {
     const token = ++this.bgToken;
     // 隠すのは時間をかけて替えるときだけ（スキップ中は一瞬なので隠さない）。前の本文は、隠さなくても次に枠を出すとき見せない（実行器も捨てている）
     if (hideWindow) {
@@ -2381,8 +2385,8 @@ export class DomHost implements Host {
   /** 差分の絵の URL。パーツ合成なら層を下から重ねた一枚を作る（同じ組み合わせは作り直さない）。 */
   private spriteUrl(appearance: CastAppearance | undefined, variant: CastVariant): Promise<string> {
     const layers = variantLayers(appearance, variant);
-    if (!layers) return Promise.resolve(withCacheKey(this.options.asset("fgimage", variant.image), variant.cacheKey));
-    const urls = layers.map((p) => withCacheKey(this.options.asset("fgimage", p), variant.cacheKey));
+    if (!layers) return Promise.resolve(withCacheKey(this.options.asset("characters", variant.image), variant.cacheKey));
+    const urls = layers.map((p) => withCacheKey(this.options.asset("characters", p), variant.cacheKey));
     return this.cached(urls.join("\n"), () => this.compose(urls));
   }
 
@@ -2941,7 +2945,7 @@ export class DomHost implements Host {
     }
     for (const [name, w] of Object.entries(want)) {
       if (this.planeEls.has(name)) continue;
-      const el = await this.image(this.options.asset("bgimage", w.image));
+      const el = await this.image(this.options.asset("backgrounds", w.image));
       if (epoch !== this.stageEpoch) return;
       el.className = "plane";
       el.dataset.plane = name;
@@ -3246,7 +3250,7 @@ export class DomHost implements Host {
   private applySpeakerLook(speaker: string | null): void {
     const entry = this.speakerEntry(speaker);
     applySpeakerText(this.textTarget, entry?.text);
-    if (entry?.nameImage) this.nameEl.style.setProperty("--name-image", cssUrl(this.options.asset("image", entry.nameImage)));
+    if (entry?.nameImage) this.nameEl.style.setProperty("--name-image", cssUrl(this.options.asset("images", entry.nameImage)));
     else this.nameEl.style.removeProperty("--name-image");
     this.speakerWindowImage = entry?.windowImage ?? null;
     if (this.stageNow) this.applyWindowImage(this.stageNow);
@@ -3332,7 +3336,7 @@ export class DomHost implements Host {
 
   /** ルールの濃さ（ルール画像か組み込みの型）。 */
   private async ruleLevels(el: HTMLElement, rule: RuleArgs): Promise<RuleLevels> {
-    if (rule.image) return ruleFromImage(el, await this.image(this.options.asset("image", rule.image)));
+    if (rule.image) return ruleFromImage(el, await this.image(this.options.asset("images", rule.image)));
     return ruleFromPattern(el, rule.pattern ?? "wipe-right");
   }
 
@@ -3405,7 +3409,7 @@ export class DomHost implements Host {
   private applyWindowImage(stage: StageState): void {
     // @window-image → 話者の枠の画像（cast.json の windowImage）→ ui.message.image の順
     const image = stage.windowImage ?? this.speakerWindowImage;
-    if (image) this.message.style.setProperty("--message-image", cssUrl(this.options.asset("image", image)));
+    if (image) this.message.style.setProperty("--message-image", cssUrl(this.options.asset("images", image)));
     else this.message.style.removeProperty("--message-image");
     this.message.classList.toggle("has-frame-image", !!(image || this.ui?.message?.image));
   }
@@ -3467,15 +3471,27 @@ export class DomHost implements Host {
   /** 状態から画面を組み立て直す（ロード時）。演出はせず、そのままの姿にする。 */
   private queuedReconcile: Promise<void> = Promise.resolve();
   private reconciledStage: string | null = null;
+  /** 直前の reconcile の舞台のうち、本文とメッセージ枠の開閉（noclickPage、nvlPages、window）を除いた鍵。 */
+  private reconciledBase: string | null = null;
 
   /** スナップショットから舞台を構成する。同じ状態を続けて適用しても音や演出を再始動しない。 */
   reconcile(snapshot: Pick<RuntimeSnapshot, "stage"> & Partial<Pick<RuntimeSnapshot, "dialogue">>, signal?: AbortSignal): Promise<void> {
     const stage = structuredClone(snapshot.stage);
     const dialogue = snapshot.dialogue ? structuredClone(snapshot.dialogue) : null;
     const key = JSON.stringify([stage, dialogue]);
+    const { noclickPage: _nc, nvlPages: _np, window: _w, ...base } = stage;
+    const baseKey = dialogue ? null : JSON.stringify(base);
     const pending = this.queuedReconcile.then(async () => {
       if (signal?.aborted) return;
       if (this.reconciledStage === key) {
+        this.events.emit({ type: "restore", stage });
+        return;
+      }
+      // 背景・立ち絵・BGM などの舞台が同じで、本文とメッセージ枠の開閉だけが変わったときは、舞台を壊さず本文だけを入れ替える
+      if (baseKey !== null && this.reconciledBase === baseKey && this.reconciledStage !== null && !this.dialogue) {
+        await this.restorePageOnly(stage);
+        if (signal?.aborted) return;
+        this.reconciledStage = key;
         this.events.emit({ type: "restore", stage });
         return;
       }
@@ -3490,13 +3506,33 @@ export class DomHost implements Host {
       }
       if (signal?.aborted) return;
       this.reconciledStage = key;
+      this.reconciledBase = baseKey;
       this.events.emit({ type: "restore", stage });
     });
     this.queuedReconcile = pending.catch(() => {
       // 呼び出し元には pending から失敗を返し、次のスナップショットは適用できるようにする。
       this.reconciledStage = null;
+      this.reconciledBase = null;
     });
     return pending;
+  }
+
+  /** 同じ舞台（背景・立ち絵・BGM 等が一致）のまま、本文とメッセージ枠の開閉だけを入れ替える高速パス。 */
+  private async restorePageOnly(stage: StageState): Promise<void> {
+    this.previewStageKey = this.options.studio ? JSON.stringify(stage) : null;
+    this.stageNow = stage;
+    this.textEl.replaceChildren();
+    this.setName("", null);
+    this.lastSpeaker = undefined;
+    this.speakerWindowImage = null;
+    this.nameEl.style.removeProperty("--name-image");
+    this.applyWindowImage(stage);
+    await this.restoreNvlPages(stage);
+    this.restoreNoclickPage(stage);
+    this.setMessageVisible(stage.window);
+    this.applyFocus(false);
+    this.placeBalloon();
+    void this.updateFace();
   }
 
   private async restore(stage: StageState): Promise<void> {
@@ -3611,11 +3647,11 @@ export class DomHost implements Host {
           void this.spriteUrl(entry.appearances[resolved.appearance], variant);
           continue;
         }
-        if (variant) url = withCacheKey(this.options.asset("fgimage", variant.image), variant.cacheKey);
-      } else if (item.folder === "bgm" || item.folder === "sound" || item.folder === "voice") {
+        if (variant) url = withCacheKey(this.options.asset("characters", variant.image), variant.cacheKey);
+      } else if (item.folder === "bgm" || item.folder === "se" || item.folder === "voice") {
         this.audio.preload(item.folder, item.path);
         continue;
-      } else if (item.folder === "bgimage" || item.folder === "fgimage" || item.folder === "image") {
+      } else if (item.folder === "backgrounds" || item.folder === "characters" || item.folder === "images") {
         url = this.options.asset(item.folder, item.path);
       }
       if (url === null || this.warm.has(url)) continue;

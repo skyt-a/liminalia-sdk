@@ -203,7 +203,15 @@ function followTheme(): void {
     root.classList.toggle("dark-theme", dark);
     root.classList.toggle("light-theme", !dark);
   };
-  const parentRoot = embedded && window.parent !== window ? window.parent.document.documentElement : null;
+  let parentRoot: HTMLElement | null = null;
+  if (embedded && window.parent !== window) {
+    try {
+      parentRoot = window.parent.document.documentElement;
+    } catch {
+      // 別オリジンの親フレームは読めないので OS の配色にフォールバックする
+      parentRoot = null;
+    }
+  }
   if (parentRoot) {
     const sync = () => apply(parentRoot.classList.contains("dark-theme"));
     sync();
@@ -247,6 +255,9 @@ function splitters(): void {
       const up = () => {
         bar.classList.remove("dragging");
         bar.removeEventListener("pointermove", move);
+        bar.removeEventListener("pointerup", up);
+        bar.removeEventListener("pointercancel", up);
+        bar.removeEventListener("lostpointercapture", up);
         try {
           localStorage.setItem(key, String(parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--${side}`))));
         } catch {
@@ -254,7 +265,9 @@ function splitters(): void {
         }
       };
       bar.addEventListener("pointermove", move);
-      bar.addEventListener("pointerup", up, { once: true });
+      bar.addEventListener("pointerup", up);
+      bar.addEventListener("pointercancel", up);
+      bar.addEventListener("lostpointercapture", up);
     });
     bar.addEventListener("dblclick", () => {
       document.documentElement.style.removeProperty(`--${side}`);
@@ -280,6 +293,7 @@ function recall(name: string): string | null {
   try {
     return localStorage.getItem(storageKey(name));
   } catch {
+    // ストレージ無効環境では保存値なしとして扱う
     return null;
   }
 }
@@ -293,7 +307,7 @@ const idOf = (who: string, appearance: string, variant: string) => JSON.stringif
 
 /** 差分の画像の URL（cacheKey 付き）。 */
 function imageUrl(variant: CastVariant): string {
-  const url = `/assets/fgimage/${variant.image.split("/").map(encodeURIComponent).join("/")}`;
+  const url = `/assets/characters/${variant.image.split("/").map(encodeURIComponent).join("/")}`;
   return variant.cacheKey ? `${url}?cache=${encodeURIComponent(variant.cacheKey)}` : url;
 }
 
@@ -426,7 +440,10 @@ async function loadNatural(): Promise<void> {
   for (const v of wanted) {
     const url = imageUrl(v);
     if (naturals.has(url)) continue;
-    const img = await loadImage(url).catch(() => null);
+    const img = await loadImage(url).catch(() => {
+      // 読み込み失敗は直後の !img で状態欄へ通知する
+      return null;
+    });
     if (!img) setStatus(tr(`画像を読み込めません: ${v.image}`, `Can't load the image: ${v.image}`), true);
     naturals.set(url, { width: img?.naturalWidth || 1, height: img?.naturalHeight || 1 });
     loaded = true;
@@ -448,7 +465,10 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 
 /** 画像の大きさと、透明でない部分の外接矩形。 */
 async function imageInfo(url: string): Promise<ImageInfo | null> {
-  const img = await loadImage(url).catch(() => null);
+  const img = await loadImage(url).catch(() => {
+    // 読み込み失敗時は寸法取得を諦めて null を返す
+    return null;
+  });
   if (!img || !img.naturalWidth || !img.naturalHeight) return null;
   const canvas = document.createElement("canvas");
   canvas.width = img.naturalWidth;
@@ -866,7 +886,7 @@ ui.clipGame.addEventListener("change", () => {
 
 function showBackground(file: string): void {
   ui.bg.hidden = file === "";
-  if (file) ui.bg.src = `/assets/bgimage/${file.split("/").map(encodeURIComponent).join("/")}`;
+  if (file) ui.bg.src = `/assets/backgrounds/${file.split("/").map(encodeURIComponent).join("/")}`;
   else ui.bg.removeAttribute("src");
 }
 
@@ -1081,11 +1101,11 @@ async function addVariant(): Promise<void> {
   const path = folder ? `${folder}/${name}` : name;
 
   ui.addOk.disabled = true;
-  ui.addStatus.textContent = tr(`画像を保存しています: assets/fgimage/${path}`, `Saving the image: assets/fgimage/${path}`);
+  ui.addStatus.textContent = tr(`画像を保存しています: assets/characters/${path}`, `Saving the image: assets/characters/${path}`);
   try {
     let r = await upload(path, file, false);
     if (r.status === 409) {
-      if (!confirm(tr(`「assets/fgimage/${path}」はすでにあります。上書きしますか？`, `assets/fgimage/${path} already exists. Overwrite it?`))) {
+      if (!confirm(tr(`「assets/characters/${path}」はすでにあります。上書きしますか？`, `assets/characters/${path} already exists. Overwrite it?`))) {
         ui.addStatus.textContent = tr("ファイル名を変更してください", "Change the file name");
         return;
       }
@@ -1131,7 +1151,7 @@ async function addVariant(): Promise<void> {
 }
 
 function upload(path: string, file: File, overwrite: boolean): Promise<Response> {
-  return fetch(`/__liminalia/api/fgimage?path=${encodeURIComponent(path)}&overwrite=${overwrite ? 1 : 0}`, {
+  return fetch(`/__liminalia/api/characters?path=${encodeURIComponent(path)}&overwrite=${overwrite ? 1 : 0}`, {
     method: "POST",
     headers: { "Content-Type": "application/octet-stream", "X-Liminalia": "1" },
     body: file,

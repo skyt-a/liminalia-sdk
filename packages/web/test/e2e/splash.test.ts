@@ -17,7 +17,7 @@ describe.skipIf(!e2e)("起動の演出 ui.splash（ブラウザ）", { timeout: 
     list = await browsers();
     project = await startProject({
       scenario: { a: "@window show\nはじまり。\n" },
-      files: { "assets/image/brand/logo.png": `${FIXTURES}/stripes.png` },
+      files: { "assets/images/brand/logo.png": `${FIXTURES}/stripes.png` },
       config: {
         entry: "a",
         ui: {

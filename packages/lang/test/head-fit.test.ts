@@ -43,6 +43,28 @@ describe("estimateHead", () => {
   it("透明な画像は null", () => {
     expect(estimateHead(new Uint8ClampedArray(40 * 40 * 4), 40, 40)).toBeNull();
   });
+  it("頭頂のアホ毛の隙間や、首より下の肌色に近い服に引きずられない", () => {
+    const w = 256;
+    const h = 384;
+    const px = new Uint8ClampedArray(w * h * 4);
+    const put = (x: number, y: number, c: [number, number, number]) => px.set([c[0], c[1], c[2], 255], (y * w + x) * 4);
+    // 頭頂のアホ毛（y=2..6 で一度広がってから細くなる）
+    for (let x = 124; x < 140; x++) put(x, 2, [40, 40, 55]);
+    for (let x = 132; x < 140; x++) for (let y = 3; y <= 6; y++) put(x, y, [40, 40, 55]);
+    // 頭本体（y=7..86, 幅 70）と首（y=87..98, 幅 22）
+    for (let y = 7; y <= 86; y++) for (let x = 93; x < 163; x++) put(x, y, [40, 40, 55]);
+    for (let y = 48; y <= 76; y++) for (let x = 108; x < 148; x++) put(x, y, [250, 232, 218]);
+    for (let y = 87; y <= 98; y++) for (let x = 117; x < 139; x++) put(x, y, [250, 232, 218]);
+    // 肩・胸の淡色のカーディガン（y=99..380、左肩 x=70..112 に広いクリーム色）
+    for (let y = 99; y < 380; y++) {
+      for (let x = 70; x < 186; x++) put(x, y, [245, 245, 248]);
+      for (let x = 70; x < 118; x++) put(x, y, [252, 238, 224]);
+    }
+    const m = estimateHead(px, w, h)!;
+    expect(m.width).toBeGreaterThanOrEqual(68);
+    expect(Math.abs(m.chinX - 127.5)).toBeLessThanOrEqual(3);
+    expect(m.chinY).toBeLessThan(95);
+  });
 });
 
 const mark = (o: Partial<HeadMark>): HeadMark => ({ chinX: 100, chinY: 120, top: 20, width: 80, imageWidth: 200, imageHeight: 400, ...o });

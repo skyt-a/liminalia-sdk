@@ -9,8 +9,8 @@ import { openGameSection } from "./game-section.ts";
 
 /**
  * 制作画面の使い勝手（三回目の洗い出しの残り）を、lim studio を立てて Chromium で確かめる。
- * - 初めて開いたとき: 「はじめから」の最初のページにカーソルを置き、頭のコメントの行は一つにまとめる（S-U5）
- * - ⌘K とファイルのメニューから、ブロック表示のファイルの中の検索と置換を開く（S-U3）。見つからないときは全体の検索へ渡す（S-U9）
+ * - 初めて開いたとき: 「はじめから」の最初のページにカーソルを置く（S-U5）
+ * - ⌘K とファイルのメニューから、コード表示のファイルの中の検索と置換を開く（S-U3）。見つからないときは全体の検索へ渡す（S-U9）
  * - F6 で欄を移り、シーン一覧は一つの Tab で入って矢印で動く（S-U4）
  * - シーンの印などの共有するデータを Git に入る置き場に書き、前の .gitignore なら直すかを尋ねる（S-U1）
  * - 衝突の合わせ直しで、手で書いた中身にできる（S-U8）
@@ -62,8 +62,8 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の使い勝手
     // 警告の出る行（「この種類を出さない」の確かめ）と、頭の同じファイルの並び（ファイル名の切り方の確かめ）
     writeFileSync(join(dir, "scenario/warn.lim"), "# warn\nナゾ「こんにちは」\n@stop\n");
     for (const name of ["episode1_1", "episode1_2", "episode10_1", "episode2_2"]) writeFileSync(join(dir, `scenario/${name}.lim`), `# ${name}\n　${name} の本文。\n@stop\n`);
-    const background = readFileSync(join(dir, "assets/bgimage/hill_morning.webp"));
-    for (let i = 0; i < 81; i++) writeFileSync(join(dir, `assets/bgimage/filter-probe-${i}.webp`), background);
+    const background = readFileSync(join(dir, "assets/backgrounds/hill_morning.webp"));
+    for (let i = 0; i < 81; i++) writeFileSync(join(dir, `assets/backgrounds/filter-probe-${i}.webp`), background);
     // 訳す言語（翻訳のタブ。韓国語はシステム画面の文言も並ぶ）
     const cfg = readJson("liminalia.json");
     cfg.languages = ["ja", "ko"];
@@ -71,7 +71,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の使い勝手
     writeFileSync(join(dir, "liminalia.json"), `${JSON.stringify(cfg, null, 2)}\n`);
     // 訳す欄のある作品のデータ（図鑑。翻訳のタブにデータの文も並ぶ）
     mkdirSync(join(dir, "data"), { recursive: true });
-    writeFileSync(join(dir, "data", "codex.json"), JSON.stringify({ categories: [{ id: "people", label: "人物" }], entries: [{ id: "a", category: "people", title: "アカリ", summary: "丘の上に住む。" }] }));
+    writeFileSync(join(dir, "data", "archive.json"), JSON.stringify({ categories: [{ id: "people", label: "人物" }], entries: [{ id: "a", category: "people", title: "アカリ", summary: "丘の上に住む。" }] }));
     server = spawn(process.execPath, [LIM, "studio", dir, "--port", "0"], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LIMINALIA_EXIT_WITH_PARENT: "1" } });
     const url = await new Promise<string>((resolve, reject) => {
       let out = "";
@@ -84,7 +84,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の使い勝手
     });
     browser = await chromium.launch({ executablePath: findChromium(), args: ["--mute-audio"] });
     const context = await browser.newContext({ locale: "ja-JP", viewport: { width: 1440, height: 900 } });
-    await context.addInitScript('localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "1")');
+    await context.addInitScript('localStorage.setItem("liminalia.studio.tourDone", "1")');
     page = await context.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(url);
@@ -137,16 +137,9 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の使い勝手
     }
   });
 
-  it("初めて開いたとき、カーソルは「はじめから」の最初のページにあり、プレビューに絵が出て、頭のコメントの行は一つにまとまる", async () => {
+  it("初めて開いたとき、カーソルは「はじめから」の最初のページにあり、プレビューに絵が出る", async () => {
     await expect.poll(() => app<number>("return ed.cursorLine()"), { timeout: 10_000 }).toBe(firstPage());
     await expect.poll(() => page.locator(".stage-empty").isHidden(), { timeout: 30_000 }).toBe(true);
-    // 頭のコメント（ひな形は 13 行）は一つの札。押すと広がる
-    const head = page.locator('.blk-line-row.blk-comment[data-from="1"]');
-    await head.waitFor();
-    expect(await head.getAttribute("data-to")).toBe("13");
-    expect(await page.locator('.blk-line-row.blk-comment[data-from="2"]').count()).toBe(0);
-    await head.locator(".blk-comment-more").click();
-    await expect.poll(() => head.textContent()).toContain("コマンドリファレンス");
   });
 
   it("別の画面からはじめての案内を開くと、シナリオの画面に戻って各欄を照らす", async () => {
@@ -157,13 +150,13 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の使い勝手
     try {
       await page.locator(".topbar-more").click();
       await page.getByRole("menuitem", { name: "はじめての案内", exact: true }).click();
-      // 案内は、シナリオの画面の欄を照らす段から始まる（一段目は「ブロックとコード」）
-      await tour.getByRole("heading", { name: "ブロックとコード", exact: true }).waitFor();
+      // 案内は、シナリオの画面の欄を照らす段から始まる（一段目は「やりたいことで検索」）
+      await tour.getByRole("heading", { name: "やりたいことで検索", exact: true }).waitFor();
       expect(await desk.isVisible()).toBe(true);
       await expect.poll(() => tour.evaluate((el) => el.classList.contains("no-target"))).toBe(false);
 
       const clipPath = () => tour.locator(".tour-shade").evaluate((el) => el.style.clipPath);
-      for (const title of ["やりたいことで検索", "シナリオ", "プレビュー"]) {
+      for (const title of ["シナリオ", "プレビュー"]) {
         const previous = await clipPath();
         await tour.getByRole("button", { name: "次へ" }).click();
         await tour.getByRole("heading", { name: title, exact: true }).waitFor();
@@ -322,7 +315,6 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の使い勝手
         return scene.scrollWidth <= scene.clientWidth && file.getBoundingClientRect().width <= where.clientWidth;
       });
       await expect.poll(fits).toBe(true);
-      expect(await page.locator(".script-tools .seg").first().evaluate((button) => parseFloat(getComputedStyle(button).paddingInlineStart))).toBeGreaterThanOrEqual(8);
       expect(await page.locator(".ed-status").evaluate((status) => {
         const problems = status.querySelector(".ed-problems")!.getBoundingClientRect();
         const save = status.querySelector(".save-status")!.getBoundingClientRect();
@@ -344,21 +336,23 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の使い勝手
     }
   });
 
-  it("⌘K とファイルのメニューから、ブロック表示のファイルの中の検索と置換を開ける", async () => {
+  it("⌘K とファイルのメニューから、コード表示のファイルの中の検索と置換を開ける", async () => {
     await showView("desk");
+    const search = page.locator(".script .cm-panel.cm-search");
     await openQuick("このファイル");
     await quickItem("このファイルの中を検索").click();
-    await page.locator(".blk-find:not([hidden])").waitFor();
+    await search.waitFor();
     await page.keyboard.press("Escape");
-    await expect.poll(() => page.locator(".blk-find").isHidden()).toBe(true);
+    await search.waitFor({ state: "detached" });
     await openQuick("このファイル");
     await quickItem("このファイルの中を置換").click();
-    await page.locator(".blk-find:not([hidden]) .blk-find-row:not([hidden]) .blk-find-action").first().waitFor();
+    await search.locator('input[name="replace"]').waitFor();
     await page.keyboard.press("Escape");
+    await search.waitFor({ state: "detached" });
     // シナリオの見出しのメニュー（指で使う端末でも届く）
     await page.locator(".ed-title").click();
     await page.locator(".ctx-menu .ctx-item", { hasText: "このファイルの中を検索" }).click();
-    await page.locator(".blk-find:not([hidden])").waitFor();
+    await search.waitFor();
     await page.keyboard.press("Escape");
   });
 
@@ -378,7 +372,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の使い勝手
   it("F6 で欄を移り、シーン一覧は一つの Tab で入って矢印で動く", async () => {
     await showView("desk");
     await app(`await s.open("start", ${firstPage()})`);
-    await page.locator(".blk-list").click({ position: { x: 5, y: 5 } });
+    await page.locator(".script .cm-content").click({ position: { x: 5, y: 5 } });
     expect(await focusedPane()).toBe("script");
     await page.keyboard.press("F6");
     await expect.poll(focusedPane).toBe("right");
@@ -472,13 +466,13 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の使い勝手
     await search.dispatchEvent("input");
     const row = project.locator(".proj-line", { hasText: "丘の上に住む。" });
     await row.waitFor({ timeout: 20_000 });
-    expect(await row.locator(".proj-line-head").textContent()).toBe("data/codex.json/entries/0/summary");
+    expect(await row.locator(".proj-line-head").textContent()).toBe("data/archive.json/entries/0/summary");
     await row.locator("textarea.proj-translation").fill("언덕 위에 산다.");
     const ko = () => {
       const path = join(dir, "lang", "ko.json");
       if (!existsSync(path)) return undefined;
       const lines = (JSON.parse(readFileSync(path, "utf8")) as { lines?: Record<string, { source: string; text: string }> }).lines ?? {};
-      return Object.entries(lines).find(([k]) => k.startsWith("data/codex.json:") && lines[k]!.source === "丘の上に住む。")?.[1].text;
+      return Object.entries(lines).find(([k]) => k.startsWith("data/archive.json:") && lines[k]!.source === "丘の上に住む。")?.[1].text;
     };
     await expect.poll(ko, { timeout: 20_000 }).toBe("언덕 위에 산다.");
   });

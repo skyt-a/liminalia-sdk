@@ -9,6 +9,8 @@ import { createTranslator, type CatalogEntry } from "@liminalia/lang/message-cat
  */
 
 const CATALOG: readonly CatalogEntry[] = [
+  ["設定抽出の回答を読み取れませんでした", "Couldn't read the story fact extraction response"],
+  ["出典が変更されています。設定を抽出し直してください", "The source changed. Extract the story facts again"],
   // ---- 作業の経過と失敗の理由（packages/agents/src/tasks.ts） ----
   ["制作画面を閉じたので止まりました", "Stopped because Studio was closed"],
   ["作業コピーを作っています", "Making the working copy"],
@@ -30,11 +32,13 @@ const CATALOG: readonly CatalogEntry[] = [
   ["Claude Code が終わりました（{0}）", "Claude Code exited ({0})"],
   ["Claude Code が終わりました（{0}）: {1}", "Claude Code exited ({0}): {1}"],
   ["Claude Code が終わりました", "Claude Code exited"],
+  ["Claude Code が終わっていました", "Claude Code had already exited"],
   ["Codex が終わりました（{0}）", "Codex exited ({0})"],
   ["Codex が終わりました（{0}）: {1}", "Codex exited ({0}): {1}"],
   ["Codex が終わりました", "Codex exited"],
   ["{0} にログインしていません。ターミナルで {1} を一度起動してログインしてください（{2}）", "Not logged in to {0}. Start {1} once in a terminal to log in ({2})"],
   ["Claude Code にログインしていません。ターミナルで claude を一度起動してログインしてください（{0}）", "Not logged in to Claude Code. Start claude once in a terminal to log in ({0})"],
+  ["Claude Code でサブスクリプションを利用できません。契約を確認するか、別のエージェントを選んでください", "Claude Code can't use this subscription. Check the subscription or choose another agent."],
   ["Codex にログインしていません。ターミナルで codex login を実行してください（{0}）", "Not logged in to Codex. Run codex login in a terminal ({0})"],
   ["{0}が {1} 秒たっても返りません", "{0} didn't respond within {1} seconds"],
   ["エージェントの起動（initialize）", "Starting the agent (initialize)"],
@@ -73,6 +77,10 @@ const CATALOG: readonly CatalogEntry[] = [
   ["AI の相談が失敗しました", "The AI consultation failed"],
   ["AI が答えるのを断りました", "The AI declined to answer"],
   ["AI が答えられる長さか回数の上限に届きました", "The AI reached its limit on length or number of replies"],
+  // キャラクターに聞く（consult/service.ts、consult-request.ts）
+  ["この行に届くルートが見つかりません", "No route reaches this line"],
+  ["この行までの話を集めるのに時間がかかりすぎたので中止しました", "Canceled because gathering the story up to this line took too long"],
+  ["回答に台詞がありませんでした", "The answer had no lines of dialogue"],
   ["整合性チェックの結果を読み取れませんでした（答えをそのまま出しています）", "Couldn't read the consistency check result (the answer is shown as it is)"],
   ["膨らませた案が、もとのコマンド・話者・ラベルを保てませんでした（{0}）。もう一度お試しください。", "The expanded proposal didn't keep the original commands, speakers and labels ({0}). Please try again."],
   ["校閲した全文を受け取れませんでした。 校閲していない案は出していません。もう一度お試しください。", "Couldn't receive the full reviewed text. No unreviewed proposal is shown. Please try again."],

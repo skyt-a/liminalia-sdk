@@ -56,12 +56,12 @@ describe("一回きりの演出", () => {
 
   it("コマの並び: {n} の桁、durations（足りないコマは最後の値）、time、データ", () => {
     const a = O.flipbookFrames({ image: "fx/s_{nn}.png", frames: 4, durations: "30, 40" }, null);
-    expect(a).toEqual({ folder: "image", frames: [{ path: "fx/s_01.png", ms: 30 }, { path: "fx/s_02.png", ms: 40 }, { path: "fx/s_03.png", ms: 40 }, { path: "fx/s_04.png", ms: 40 }] });
+    expect(a).toEqual({ folder: "images", frames: [{ path: "fx/s_01.png", ms: 30 }, { path: "fx/s_02.png", ms: 40 }, { path: "fx/s_03.png", ms: 40 }, { path: "fx/s_04.png", ms: 40 }] });
     const b = O.flipbookFrames({ image: "fx/{n}.png", frames: 2, time: 50 }, null);
     expect("frames" in b && b.frames).toEqual([{ path: "fx/1.png", ms: 50 }, { path: "fx/2.png", ms: 50 }]);
     // データ: frames を省くと durations の数
-    const c = O.flipbookFrames({ data: "flipbooks#slash" }, { image: "slash/{nnn}.png", durations: [10, 20, 30], folder: "fgimage" });
-    expect(c).toEqual({ folder: "fgimage", frames: [{ path: "slash/001.png", ms: 10 }, { path: "slash/002.png", ms: 20 }, { path: "slash/003.png", ms: 30 }] });
+    const c = O.flipbookFrames({ data: "flipbooks#slash" }, { image: "slash/{nnn}.png", durations: [10, 20, 30], folder: "characters" });
+    expect(c).toEqual({ folder: "characters", frames: [{ path: "slash/001.png", ms: 10 }, { path: "slash/002.png", ms: 20 }, { path: "slash/003.png", ms: 30 }] });
     expect("error" in O.flipbookFrames({}, null)).toBe(true);
     expect("error" in O.flipbookFrames({ image: "fx/{n}.png" }, null)).toBe(true);
     expect(O.splitDataRef("flipbooks#slash")).toEqual({ name: "flipbooks", key: "slash" });
@@ -90,7 +90,7 @@ describe("一回きりの演出", () => {
       speakers: ["ユイ"],
       registry,
       data: (name) => (name === "flipbooks.json" ? { slash: { image: "slash/{n}.png", durations: [20, 20] } } : undefined),
-      assetExists: (folder, path) => folder === "image" && assets.has(path),
+      assetExists: (folder, path) => folder === "images" && assets.has(path),
     });
     expect(diagnostics.map((d) => [d.line, d.code, d.severity])).toEqual([
       [1, "flipbook-frames", "error"],
@@ -113,7 +113,7 @@ describe("一回きりの演出", () => {
     expect(await loops("@flipbook a_{n}.png frames=2 loop=0 name=rain\n@flipbook b_{n}.png frames=2 loop=0\n@flipbook-off time=300ms")).toEqual([]);
     // 残すのは流し直すのに要る引数だけ
     const { stage } = await run("@flipbook a_{n}.png frames=2 loop=0 name=rain blend=screen speed=2 wait=false\n本文");
-    expect(O.readFlipbookLoops(stage.extra)[0]!.args).toEqual({ loop: 0, image: "a_{n}.png", frames: 2, folder: "image", time: 80, speed: 2, layer: "fx", x: 0, y: 0, opacity: 1, blend: "screen", reflect: false, name: "rain" });
+    expect(O.readFlipbookLoops(stage.extra)[0]!.args).toEqual({ loop: 0, image: "a_{n}.png", frames: 2, folder: "images", time: 80, speed: 2, layer: "fx", x: 0, y: 0, opacity: 1, blend: "screen", reflect: false, name: "rain" });
     expect(errors("@flipbook a_{n}.png frames=2 loop=0 name=rain\n@flipbook-off rain time=300ms\n@flipbook-off")).toEqual([]);
   });
 

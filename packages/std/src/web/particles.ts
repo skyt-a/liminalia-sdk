@@ -112,7 +112,7 @@ function start(ctx: RenderContext, name: string, cfg: Particles, fadeMs: number)
   const e: Emitter = { name, config: cfg, look, canvas, g: canvas.getContext("2d")!, grains: Array.from({ length: count }, () => grain(look, cfg, true)), image: null, dying: null, scale: 1, recheck: 0 };
   if (cfg.image) {
     const img = new Image();
-    img.src = ctx.asset("image", cfg.image);
+    img.src = ctx.asset("images", cfg.image);
     img.onload = () => (e.image = img);
   }
   emitters.set(name, e);

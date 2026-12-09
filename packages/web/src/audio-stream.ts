@@ -42,7 +42,7 @@ export class StreamSource extends EventTarget {
     el.addEventListener("ended", () => {
       if (this.released) return;
       // 区間の終わりが曲の終わり（LOOPSTART だけ）なら、ここで頭の位置へ戻す
-      if (this.loop) void this.play(this.loopStart);
+      if (this.loop) void this.play(this.loopStart).catch(() => undefined);
       else this.finish();
     });
   }
@@ -80,6 +80,10 @@ export class StreamSource extends EventTarget {
     el.loop = this.loop && this.loopStart <= 0 && this.loopEnd <= 0;
     el.currentTime = Math.max(0, Math.min(at, this.duration || at));
     await el.play();
+    if (this.released) {
+      el.pause();
+      return;
+    }
     this.watch();
   }
 

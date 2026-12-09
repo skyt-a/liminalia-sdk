@@ -193,7 +193,7 @@ function silentWav(): string {
 
 /**
  * プラグインが差し替えた画面（画面の id → プラグインの名前）。screen-catalog の差し替えの口（screens.ending、title、
- * extensions.renderers.codex など）をプラグインが持てば差し替えたものとし、後のプラグインが勝つ。標準の命令（std）の描画は標準のもの。
+ * extensions.renderers.archive など）をプラグインが持てば差し替えたものとし、後のプラグインが勝つ。標準の命令（std）の描画は標準のもの。
  * システム画面を丸ごと差し替えたプラグイン（system）は、システム画面が作る画面をすべて作る。
  */
 export function replacedScreens(plugins: readonly WebPlugin[]): Record<string, string> {
@@ -363,7 +363,7 @@ export async function prepareScreenPreview(params: URLSearchParams, project: Pla
       for (;;) {
         try {
           if (plugin) await plugin(e.host.context);
-          else await playSplash(layer, config, { asset: (path) => e.host.context.asset("image", path) });
+          else await playSplash(layer, config, { asset: (path) => e.host.context.asset("images", path) });
         } catch (err) {
           report("failed", String((err as Error).message ?? err));
           return;
@@ -483,8 +483,8 @@ export async function prepareScreenPreview(params: URLSearchParams, project: Pla
     script: () => sampleScript(id, c),
     data: (file) => content.data[file.endsWith(".json") ? file : `${file}.json`],
     asset: (kind, path) => {
-      if (path.startsWith(SAMPLE_ASSET)) return kind === "bgm" || kind === "sound" || kind === "voice" ? sound : sampleImage(path.slice(SAMPLE_ASSET.length));
-      return (kind === "image" && themeAssets.get(path)) || null;
+      if (path.startsWith(SAMPLE_ASSET)) return kind === "bgm" || kind === "se" || kind === "voice" ? sound : sampleImage(path.slice(SAMPLE_ASSET.length));
+      return (kind === "images" && themeAssets.get(path)) || null;
     },
     flow: () => (id === "flowchart" ? sampleFlow(c) : null),
     async run(next) {

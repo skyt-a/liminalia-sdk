@@ -49,7 +49,7 @@ export const COMMANDS: CommandDefinition[] = [
     params: {
       preset: t.required(t.enum([...PARTICLE_PRESETS], "種類（rain 雨 / snow 雪 / sakura 桜 / sparkle 光の粒 / dust ちり）")),
       name: t.string("名前（@particles-off で個別に止めるのに使う。同じ名前は置き換える）。省略時は種類の名前"),
-      image: t.asset("image", "降らせる画像（省略時は種類ごとの形）"),
+      image: t.asset("images", "降らせる画像（省略時は種類ごとの形）"),
       count: t.int("数（省略時は種類ごとの既定）"),
       speed: t.number("速さの倍率", "1"),
       wind: t.number("横風（px/秒。正で右へ流れる。省略時は種類ごとの既定）"),

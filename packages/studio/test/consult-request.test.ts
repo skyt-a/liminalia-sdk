@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentOption } from "@liminalia/agents";
-import { CONSULT_TEXT_MAX, parseConsultRequest, selectionError } from "../src/server/consult-request.ts";
+import { CONSULT_TEXT_MAX, REHEARSAL_REQUEST, parseConsultRequest, selectionError } from "../src/server/consult-request.ts";
 import { pickOptions } from "../src/server/agents.ts";
 import { englishServerText } from "../src/server/errors-en.ts";
 import { lineKind } from "../src/model/lim-lines.ts";
@@ -15,6 +15,14 @@ const bad = (over: Record<string, unknown>, message: string) => {
 };
 
 describe("頼みの読み取り", () => {
+  it("読み合わせは行の範囲と一つのエージェント、異なる参加者を受け取る", () => {
+    const rehearsal = { mode: "chat", message: "待ち合わせ", from: 3, to: 3, rehearsal: ["a", "b"] };
+    expect(parseConsultRequest({ ...base, ...rehearsal }).rehearsal).toEqual(["a", "b"]);
+    expect(parseConsultRequest({ ...base, ...rehearsal, to: 4 }).to).toBe(4);
+    bad({ ...rehearsal, rehearsal: ["a", "a"] }, REHEARSAL_REQUEST);
+    bad({ ...rehearsal, from: 4, to: 3 }, REHEARSAL_REQUEST);
+    bad({ ...rehearsal, agents: ["codex", "claude"] }, REHEARSAL_REQUEST);
+  });
   it("操作と自由な相談を読み、使わない項目は持たない", () => {
     expect(parseConsultRequest(base)).toEqual({ mode: "action", action: "continue", file: "start", from: 3, to: 4, blind: false, agents: ["codex"] });
     expect(parseConsultRequest({ ...base, instruction: "  短く  ", message: "使わない" })).toMatchObject({ instruction: "短く", message: "使わない" });

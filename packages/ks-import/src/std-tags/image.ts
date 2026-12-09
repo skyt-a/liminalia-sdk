@@ -50,6 +50,19 @@ function filterConvert(pm: Params, ctx: TagMappingContext): TagConversion {
   return conv;
 }
 
+/** TyranoScript の folder 属性を Liminalia の素材フォルダ名へ写す。 */
+const TYRANO_FOLDER_MAP: Readonly<Record<string, string>> = {
+  bgimage: "backgrounds",
+  fgimage: "characters",
+  image: "images",
+  sound: "se",
+};
+
+function mapFolder(pm: Params): Params {
+  if (!pm.folder || !(pm.folder in TYRANO_FOLDER_MAP)) return pm;
+  return { ...pm, folder: TYRANO_FOLDER_MAP[pm.folder]! };
+}
+
 export const MAPPINGS: TagMapping[] = [
   {
     command: "image",
@@ -60,10 +73,10 @@ export const MAPPINGS: TagMapping[] = [
       // layer を省略した [image] は背景の層（base）に置く。.lim では背景なので @bg にする。
       if (tag === "image" && (pm.layer === undefined || pm.layer === "" || pm.layer === "base")) {
         const conv: TagConversion = { name: "bg", positional: [ksValue({ kind: "string" }, pm.storage ?? "")], named: [] };
-        if (pm.folder && pm.folder !== "bgimage") addNote(conv, `folder=${pm.folder} は変換していません（背景は bgimage から読みます）`);
+        if (pm.folder && pm.folder !== "bgimage") addNote(conv, `folder=${pm.folder} は変換していません（背景は backgrounds から読みます）`);
         return conv;
       }
-      const merged = { ...pm };
+      const merged = mapFolder(pm);
       // left / top と x / y は同じ意味（TyranoScriptは x / y が優先）。
       if (!merged.x) merged.x = merged.left ?? "";
       if (!merged.y) merged.y = merged.top ?? "";
@@ -110,7 +123,7 @@ export const MAPPINGS: TagMapping[] = [
       return withLayer(ctx, pm, layer);
     },
   },
-  { command: "blend", tags: ["layermode"], params: { time: "time" } },
+  { command: "blend", tags: ["layermode"], params: { time: "time" }, convert: (pm, _tag, ctx) => ctx.mechanical(mapFolder(pm)) },
   { command: "blend-off", tags: ["free_layermode"], params: { time: "time" } },
   {
     command: "filter",

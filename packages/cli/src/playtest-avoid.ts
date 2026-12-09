@@ -9,12 +9,8 @@ import { combinePlugins } from "@liminalia/plugin-host";
  * 条件分岐の先はどちらも通れるものとして数えるので、避けるのは「どう進んでも避けるエンディングになる」選択肢だけ。
  */
 
-/**
- * --avoid-ending を値なしで書いたときに避けるもの。種類 bad と、名前（title=。前の書き方なら ending= の文言）に DEAD END、GAME OVER を
- * 含むエンディング。DEAD END や GAME OVER は種類の文言ではないので、lim migrate で移すと種類 other とその名前になり、種類 bad だけでは避けない。
- * 作品が足した種類（liminalia.json の endingKinds）は、その文言が DEAD END や GAME OVER なら種類で当たる。
- */
-export const DEFAULT_AVOID_ENDINGS: readonly string[] = ["bad", "DEAD END", "GAME OVER", "デッドエンド", "ゲームオーバー"];
+/** --avoid-ending を値なしで書いたときに避けるもの（@liminalia/lang の DEFAULT_AVOID_ENDINGS。AI でテストプレイも同じものを使う）。 */
+export { DEFAULT_AVOID_ENDINGS } from "@liminalia/lang";
 
 /** 知らせに並べるエンディングの数（ほかは数だけ）。 */
 const NOTE_LIMIT = 6;

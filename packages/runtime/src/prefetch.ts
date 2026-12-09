@@ -7,9 +7,9 @@ export type PrefetchItem =
   | { kind: "sprite"; who: string; appearance: string; variant: string };
 
 /** 画像のフォルダ。命令が folder 引数を持つときは、それで探し先が替わる。 */
-const IMAGE_FOLDERS = new Set(["bgimage", "fgimage", "image"]);
+const IMAGE_FOLDERS = new Set(["backgrounds", "characters", "images"]);
 /** ボイスを探せるフォルダ（@voice の folder=）。 */
-const VOICE_FOLDERS = new Set(["voice", "sound"]);
+const VOICE_FOLDERS = new Set(["voice", "se"]);
 
 /**
  * index から先の limit 個の命令（本文中の命令と、選択肢の画像も含む）が使う素材を集める。

@@ -103,7 +103,7 @@ export function parseArgs(text: string, column: number): { args: Argument[]; err
       if (quoted && text[i] === "\\") i++;
       else if (text[i] === '"') quoted = !quoted;
       else if (!quoted && text[i] === "(") depth++;
-      else if (!quoted && text[i] === ")") depth--;
+      else if (!quoted && text[i] === ")") depth = Math.max(0, depth - 1);
       i++;
     }
     const token = text.slice(start, i);
@@ -146,8 +146,25 @@ export function parseArgs(text: string, column: number): { args: Argument[]; err
 
 /** 命令の値の字面から型を決める。 */
 export function parseLiteral(text: string): Literal {
-  if (text.startsWith('"') && text.endsWith('"') && text.length >= 2) {
-    return { kind: "string", value: text.slice(1, -1).replace(/\\(.)/g, (_, c: string) => (c === "n" ? "\n" : c)), quoted: true };
+  if (text.startsWith('"') && text.length >= 2) {
+    let value = "";
+    let closedAt = -1;
+    for (let i = 1; i < text.length; i++) {
+      const c = text[i]!;
+      if (c === "\\") {
+        if (i + 1 >= text.length) break;
+        const next = text[++i]!;
+        value += next === "n" ? "\n" : next === "t" ? "\t" : next === "r" ? "\r" : next;
+      } else if (c === '"') {
+        closedAt = i;
+        break;
+      } else {
+        value += c;
+      }
+    }
+    if (closedAt === text.length - 1) {
+      return { kind: "string", value, quoted: true };
+    }
   }
   const d = /^(-?\d+(?:\.\d+)?)(ms|s)$/.exec(text);
   if (d) return { kind: "duration", ms: Number(d[1]) * (d[2] === "s" ? 1000 : 1), source: text };
@@ -206,7 +223,7 @@ export function replaceArgumentValue(line: string, column: number, value: string
     if (quoted && line[i] === "\\") i++;
     else if (line[i] === '"') quoted = !quoted;
     else if (!quoted && line[i] === "(") depth++;
-    else if (!quoted && line[i] === ")") depth--;
+    else if (!quoted && line[i] === ")") depth = Math.max(0, depth - 1);
     i++;
   }
   const token = line.slice(start, i);

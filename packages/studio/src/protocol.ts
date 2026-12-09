@@ -1,5 +1,6 @@
 /** 移した先（@liminalia/editor/protocol）を読み直す。VS Code の拡張機能と共有するため、公開する部品（packages/editor）に移した。 */
 export * from "@liminalia/editor/protocol";
+export { PLAYTEST_KNOWLEDGE_MAX } from "@liminalia/editor/playtest-types";
 export * from "./model-thumbnail.ts";
 // つないだスマホの AI の口の許可表と、承認、反映、差分の決まり（開発サーバーの関門、口、スマホの画面が同じものを読む）
 export * from "./phone-agents.ts";

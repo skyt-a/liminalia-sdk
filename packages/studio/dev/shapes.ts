@@ -11,11 +11,11 @@ import { join, resolve } from "node:path";
 export const SHAPES = ["long", "many", "branchy"] as const;
 export type Shape = (typeof SHAPES)[number];
 
-/** その形で測る代表のファイルと行（ブロック表示で直す行・届かない行）。 */
+/** その形で測る代表のファイルと行（一字足す行と、届かない行）。 */
 export interface ShapeInfo {
   /** 開いて測るファイル。 */
   file: string;
-  /** ブロック表示で一字足す本文の行。 */
+  /** 一字足して書き換えの重さを測る本文の行。 */
   editLine: number;
   /** 今のルートで届かない行（無ければ null）。 */
   unreachable: number | null;
@@ -61,7 +61,7 @@ export function makeShape(shape: Shape, dir: string): ShapeInfo {
     // はじめからの最後に、たくさんのファイルの頭へ
     const start = join(scenario, "epilogue.lim");
     writeFileSync(start, readFileSync(start, "utf8").replace(/@stop\s*$/, "") + `\n@jump ${files[0]}\n`);
-    const bg = join(dir, "assets/bgimage");
+    const bg = join(dir, "assets/backgrounds");
     for (let i = 0; i < 2000; i++) linkSync(join(bg, "hill_night.webp"), join(bg, `many_${String(i).padStart(4, "0")}.webp`));
     return { file: files[0]!, editLine: 4, unreachable: null };
   }

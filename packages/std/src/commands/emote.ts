@@ -63,7 +63,7 @@ const emoteCommand: CommandDefinition = {
     y: t.number("置き場所からの縦のずれ（px）", "0"),
     size: t.number("大きさ（px。省くと頭の大きさから決める）"),
     color: t.color("色（省くと種類ごとの色）"),
-    image: t.asset("image", "作品の画像（type=image のとき）"),
+    image: t.asset("images", "作品の画像（type=image のとき）"),
     time: t.duration("この時間だけ出して消す（一回きりの演出。状態に残さない）。省くと @emote-off か立ち絵を消すまで"),
     wait: t.bool("time= のとき、消えるまで次に進まない", false),
     skip: t.skip(),

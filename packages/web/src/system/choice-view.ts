@@ -1,6 +1,6 @@
 import type { ChoiceLook } from "@liminalia/runtime";
 import type { AssetKind } from "../dom-host.ts";
-import type { ScreenTemplates, TemplateItem } from "./template.ts";
+import { outerAttributes, type ScreenTemplates, type TemplateItem } from "./template.ts";
 
 export interface ChoiceViewOptions {
   options: readonly string[];
@@ -34,7 +34,7 @@ export function showChoices(templates: ScreenTemplates, layer: HTMLElement, o: C
     const look = o.looks?.[i] ?? null;
     return {
       part: partOf(look),
-      fields: { text, image: look?.image ? o.asset("image", look.image) : "", index: i + 1 },
+      fields: { text, image: look?.image ? o.asset("images", look.image) : "", index: i + 1 },
       roles: { choose: () => o.choose(i) },
       disabled: { choose: o.locked(i) },
       state: { read: !!o.read[i] },
@@ -43,14 +43,17 @@ export function showChoices(templates: ScreenTemplates, layer: HTMLElement, o: C
   // 作品の画面の JS（ui/screens/choice/choice.js）には層を渡す（作った要素の中身は層へ移すので）。api.result(番号) はその番目を選ぶ（0 から）
   const view = templates.screen("choice", { fields: { timer: o.time > 0 ? o.time : "" }, lists: { options: items }, result: (v) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v < o.options.length && !o.locked(v) && o.choose(v) }, layer);
   const root = view.el;
-  // いちばん外の要素のクラスと属性を層に付ける（元から付いているものは、そのままにする）
-  const added: string[] = [...root.classList].filter((c) => !layer.classList.contains(c));
+  // いちばん外の要素のクラスと属性を層に付ける（元から付いているものは、そのままにする）。
+  // root.attributes と root.classList は直に読まない（いちばん外が <form> だと欄の id や name で上書きされる。template.ts の outerAttributes）
+  const outer = outerAttributes(root);
+  const classes = outer.find(([name]) => name === "class")?.[1] ?? "";
+  const added: string[] = [...new Set(classes.split(/\s+/))].filter((c) => c !== "" && !layer.classList.contains(c));
   layer.classList.add(...added);
   const attrs: [string, string | null][] = [];
-  for (const a of root.attributes) {
-    if (a.name === "class" || a.name === "id") continue;
-    attrs.push([a.name, layer.getAttribute(a.name)]);
-    layer.setAttribute(a.name, a.value);
+  for (const [name, value] of outer) {
+    if (name === "class" || name === "id") continue;
+    attrs.push([name, layer.getAttribute(name)]);
+    layer.setAttribute(name, value);
   }
   if (o.time > 0) layer.style.setProperty("--choice-time", `${o.time}ms`);
   layer.append(...root.childNodes);
@@ -81,8 +84,8 @@ function look(b: HTMLElement, l: ChoiceLook | null, asset: (kind: AssetKind, pat
   if (!l) return;
   const img = b.querySelector("img");
   if (l.image && l.hover && img) {
-    const hover = asset("image", l.hover);
-    const normal = asset("image", l.image);
+    const hover = asset("images", l.hover);
+    const normal = asset("images", l.image);
     b.addEventListener("mouseenter", () => (img.src = hover));
     b.addEventListener("mouseleave", () => (img.src = normal));
   }
@@ -90,7 +93,7 @@ function look(b: HTMLElement, l: ChoiceLook | null, asset: (kind: AssetKind, pat
   if (l.width !== undefined) b.style.width = `${l.width}px`;
   if (l.height !== undefined) b.style.height = `${l.height}px`;
   // 調べる場所: 乗せたときのカーソルの画像（押す点は真ん中）と短い説明
-  if (l.cursor) b.style.cursor = `url("${asset("image", l.cursor)}") 16 16, pointer`;
+  if (l.cursor) b.style.cursor = `url("${asset("images", l.cursor)}") 16 16, pointer`;
   if (l.tip) {
     b.dataset.tip = l.tip;
     b.classList.add("has-tip");

@@ -25,10 +25,10 @@ const SCENARIO = {
 あきらめた。
 @stop
 `,
-  codex: `@bg hill_night.webp
+  archive: `@bg hill_night.webp
 はじまり。
 @set game.met = true
-@codex
+@archive
 おわり。
 @stop
 `,
@@ -76,7 +76,7 @@ const INVESTIGATION = {
   },
 };
 
-const CODEX = {
+const ARCHIVE = {
   categories: [
     { id: "people", label: "人物" },
     { id: "years", label: "年表", type: "timeline" },
@@ -93,7 +93,7 @@ const CODEX = {
 const before = (dir: string) => {
   mkdirSync(join(dir, "data"), { recursive: true });
   writeFileSync(join(dir, "data", "investigation.json"), JSON.stringify(INVESTIGATION));
-  writeFileSync(join(dir, "data", "codex.json"), JSON.stringify(CODEX));
+  writeFileSync(join(dir, "data", "archive.json"), JSON.stringify(ARCHIVE));
 };
 
 /** 画面の中の文字の大きさ（画面の px）と、押すボタンの高さ（画面の px）を測り、小さすぎるものを返す。 */
@@ -177,17 +177,17 @@ describe.skipIf(!e2e)("標準の命令の画面を指の端末と縦長の作品
       const project = kind === "landscape" ? landscape : portrait;
       for (const { name, browser } of list) {
         const at = `${name} ${kind}`;
-        const codex = await open(browser, project, "codex", ".lm-codex", { touch: true, ...size });
-        expect(await tooSmall(codex, ".lm-codex", SPOTS), `${at} 図鑑`).toEqual({ text: [], buttons: [] });
+        const archive = await open(browser, project, "archive", ".lm-archive", { touch: true, ...size });
+        expect(await tooSmall(archive, ".lm-archive", SPOTS), `${at} 図鑑`).toEqual({ text: [], buttons: [] });
         // 開いたときの知らせ（積み上げる通知）も 12px 以上
-        await codex.waitForSelector(".lm-notice", { timeout: 5000 });
-        expect(await tooSmall(codex, ".lm-notices", SPOTS), `${at} 図鑑の知らせ`).toEqual({ text: [], buttons: [] });
+        await archive.waitForSelector(".lm-notice", { timeout: 5000 });
+        expect(await tooSmall(archive, ".lm-notices", SPOTS), `${at} 図鑑の知らせ`).toEqual({ text: [], buttons: [] });
         for (const category of ["years", "town"]) {
-          await codex.locator(`.lm-tab[data-category="${category}"]`).click();
-          expect(await tooSmall(codex, ".lm-codex", SPOTS), `${at} 図鑑 ${category}`).toEqual({ text: [], buttons: [] });
+          await archive.locator(`.lm-tab[data-category="${category}"]`).click();
+          expect(await tooSmall(archive, ".lm-archive", SPOTS), `${at} 図鑑 ${category}`).toEqual({ text: [], buttons: [] });
         }
-        await codex.screenshot({ path: `${process.env.LIMINALIA_E2E_SHOTS ?? "/tmp"}/std-touch-codex-${kind}-${name}.png` }).catch(() => undefined);
-        await codex.context().close();
+        await archive.screenshot({ path: `${process.env.LIMINALIA_E2E_SHOTS ?? "/tmp"}/std-touch-archive-${kind}-${name}.png` }).catch(() => undefined);
+        await archive.context().close();
 
         const inv = await open(browser, project, "inv", ".lm-investigate-spot", { touch: true, ...size });
         expect(await tooSmall(inv, ".lm-investigate", SPOTS), `${at} 調べる画面`).toEqual({ text: [], buttons: [] });
@@ -252,9 +252,9 @@ describe.skipIf(!e2e)("標準の命令の画面を指の端末と縦長の作品
 
   it("マウスの端末では、今までの大きさのまま", async () => {
     for (const { name, browser } of list) {
-      const p = await open(browser, landscape, "codex", ".lm-codex", { touch: false, width: 1280, height: 720 });
+      const p = await open(browser, landscape, "archive", ".lm-archive", { touch: false, width: 1280, height: 720 });
       const size = (s: string) => p.evaluate((sel) => parseFloat(getComputedStyle(document.querySelector(sel)!).fontSize), s);
-      expect([await size(".lm-codex-item"), await size(".lm-codex .lm-tab"), await size(".lm-codex-title"), await size(".lm-codex .lm-screen-title")], name).toEqual([16, 16, 24, 30]);
+      expect([await size(".lm-archive-item"), await size(".lm-archive .lm-tab"), await size(".lm-archive-title"), await size(".lm-archive .lm-screen-title")], name).toEqual([16, 16, 24, 30]);
       await p.context().close();
     }
   });

@@ -247,7 +247,7 @@ describe("ページで動く手順", () => {
   });
 
   it("背景が CG なら cg を付け、スクリーンショットの名前は通し番号と位置", () => {
-    const isCg = (folder: string, image: string) => folder === "bgimage" && image.startsWith("cg/");
+    const isCg = (folder: string, image: string) => folder === "backgrounds" && image.startsWith("cg/");
     expect(withCg({ bg: "cg/a.png", bgm: "x.ogg" }, isCg)).toEqual({ bg: "cg/a.png", cg: true, bgm: "x.ogg" });
     expect(withCg({ bg: "room.png" }, isCg)).toEqual({ bg: "room.png" });
     expect(withCg(null, isCg)).toBeNull();

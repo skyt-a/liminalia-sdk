@@ -62,7 +62,7 @@ export const RUNTIME_REPORTED: ReadonlySet<string> = new Set([
   "template-unknown-value", "template-unsafe", "theme-engine-version", "too-many-positional", "trailing-comment", "translation-lost-command",
   "tyrano-tag", "ui-css-asset", "ui-css-missing", "ui-css-outside", "ui-css-syntax", "unclosed-block", "unclosed-inline", "unclosed-paren",
   "unclosed-string", "undeclared-variable", "unexpected-argument", "uninitialized-variable", "unknown-appearance", "unknown-cast",
-  "unknown-codex-entry", "unknown-command", "unknown-config-key", "unknown-data-key", "unknown-ending-kind", "unknown-file", "unknown-function",
+  "unknown-archive-entry", "unknown-command", "unknown-config-key", "unknown-data-key", "unknown-ending-kind", "unknown-file", "unknown-function",
   "unknown-inline", "unknown-investigation", "unknown-item", "unknown-label", "unknown-map", "unknown-nvl-style", "unknown-option", "unknown-param",
   "unknown-position", "unknown-screen", "unknown-speaker", "unknown-targets", "unknown-tone", "unknown-type", "unknown-variable", "unknown-variant",
   "unset-variable", "unshown-cg", "unsupported-command", "voice-lock-duplicate", "voice-lock-outdated", "voice-unlocked", "with-without-content",

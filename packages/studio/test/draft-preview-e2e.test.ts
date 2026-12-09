@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { browsers, e2e, startProject } from "../../web/test/e2e/harness.ts";
 
-it.skipIf(!e2e)("コード・ブロックの入力中に同じプレビューへ反映し、キャンセルで元に戻る", async () => {
+it.skipIf(!e2e)("コードの入力中に同じプレビューへ反映し、分割の欄や外の編集でも同じページのまま追う", async () => {
   const original = "@chara アカリ normal time=0ms\n@bg hill_morning.webp time=0ms\n編集前の本文。\n次の本文。\n@stop";
   const project = await startProject({ scenario: { start: original, side: "# side\n分割の本文。\n@stop" }, config: { entry: "start" } });
   const opened = await browsers();
@@ -11,7 +11,6 @@ it.skipIf(!e2e)("コード・ブロックの入力中に同じプレビューへ
     const page = await opened[0]!.browser.newPage({ viewport: { width: 1280, height: 900 } });
     await page.addInitScript(() => {
       localStorage.setItem("liminalia.studio.tourDone", "1");
-      localStorage.setItem("liminalia.studio.blocks", "0");
     });
     await page.goto(project.studioUrl + "__liminalia/studio");
     await page.waitForFunction(() => !!(window as any).__liminaliaStudioApp?.debug.editor);
@@ -28,7 +27,6 @@ it.skipIf(!e2e)("コード・ブロックの入力中に同じプレビューへ
       if (route.request().method() === "PUT") await save;
       await route.continue();
     });
-    let nightBackground;
     try {
       await page.evaluate(() => {
         const ed = (window as any).__liminaliaStudioApp.debug.editor;
@@ -68,22 +66,9 @@ it.skipIf(!e2e)("コード・ブロックの入力中に同じプレビューへ
       });
       await expect.poll(() => body.textContent()).toContain("追加ページ。");
       await expect.poll(() => stage.locator('img[src*="hill_night.webp"]').count()).toBeGreaterThan(0);
-      nightBackground = await stage.locator('img[src*="hill_night.webp"]').first().elementHandle();
       expect(disk()).toBe(original);
     } finally { release(); }
     await expect.poll(disk, { timeout: 10_000 }).toContain("追加ページ。");
-    await page.evaluate(() => (window as any).__liminaliaStudioApp.debug.setBlockMode(true));
-    const row = page.locator('.blk-text[data-edit-line="3"]');
-    await row.click();
-    if (!await page.locator('.blk-list[contenteditable]').count()) await row.click();
-    await page.keyboard.press("End");
-    await page.keyboard.insertText("未確定の変更");
-    await expect.poll(() => body.textContent()).toContain("未確定の変更");
-    expect(disk()).not.toContain("未確定の変更");
-    await page.keyboard.press("Escape");
-    await expect.poll(() => body.textContent()).not.toContain("未確定の変更");
-    await expect.poll(() => body.textContent()).toContain("追加ページ。");
-    expect(await nightBackground!.evaluate(el => el.isConnected)).toBe(true);
     await page.evaluate(() => (window as any).__liminaliaStudioApp.dispatch({ type: "split/open", file: "side", line: 2 }));
     const split = page.locator(".split-pane .cm-content");
     await split.focus();

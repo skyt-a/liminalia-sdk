@@ -39,7 +39,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("プレビューで復元し
   }
   /** シナリオの行へ飛び、プレビューがその行を、状態から組み立て直して出すまで待つ。 */
   async function jump(page: Page, frame: Frame, line: number, text: string): Promise<void> {
-    await page.locator(`.blk-line-row[data-from="${line}"]`).first().click({ position: { x: 300, y: 12 } });
+    await page.evaluate((l) => (window as any).__liminaliaStudioApp.debug.editor.gotoLine(l), line);
     await frame.waitForFunction((t) => document.querySelector(".message .text")?.textContent?.includes(t), text, { timeout: 30_000 });
     // 立ち絵が出そろうまで（組み立て直した立ち絵には、出した行の印が無い）
     await frame.waitForFunction(() => {

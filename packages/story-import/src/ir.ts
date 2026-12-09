@@ -363,6 +363,11 @@ function render(stmts: readonly Stmt[], indent: string, lines: string[], endLine
         break;
       }
       case "choice": {
+        if (s.options.length === 0) {
+          if (s.fallback) lines.push(`${indent}@jump ${refText(s.fallback)}`);
+          else lines.push(indent + endLine);
+          break;
+        }
         if (s.fallback) {
           // 出せる選択肢が一つも無いときだけ進む先（Ink の、文の無い選択肢）
           const avail = s.options.map((o) => o.cond);
@@ -371,11 +376,6 @@ function render(stmts: readonly Stmt[], indent: string, lines: string[], endLine
             lines.push(`${indent}  @jump ${refText(s.fallback)}`);
             lines.push(`${indent}@end`);
           }
-        }
-        if (s.options.length === 0) {
-          if (s.fallback) lines.push(`${indent}@jump ${refText(s.fallback)}`);
-          else lines.push(indent + endLine);
-          break;
         }
         lines.push(`${indent}@choice`);
         for (const o of s.options) lines.push(`${indent}  - ${o.text} -> ${refText(o.target)}${o.cond ? ` if=(${o.cond})` : ""}`);

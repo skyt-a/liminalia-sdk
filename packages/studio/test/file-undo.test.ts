@@ -9,6 +9,7 @@ import { applyThemeUndoable, setUiCssRules, writeUiCss, renameAsset, replaceAsse
 import { addScreenScript, copyScreenUndoable, resetScreenUndoable, writeScreenFile } from "../src/server/screen-files.ts";
 import { setScreenTemplateRules } from "../src/server/screens.ts";
 import { WRITE_ROUTES } from "../src/server/undo-routes.ts";
+import { applyLore, extractLore } from "../src/server/lore-harvest.ts";
 import { screenTemplateRules } from "@liminalia/screens/rules";
 import { StudioWorkspace } from "../src/server/workspace.ts";
 
@@ -91,18 +92,29 @@ const png = (n: number) => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a
 
 /** 戻せる口ごとの確かめ（undo-routes.ts の journal の口と同じ並び）。 */
 const ROUND_TRIPS: Record<string, () => Promise<void>> = {
+  "POST /agents/lore-harvest/apply": async () => {
+    writeFileSync(join(dir, "scenario", "facts.lim"), "星の見える宿がある。\n");
+    const drafts = await extractLore(ws, { kind: "file", file: "facts" }, "test", async () => ({
+      ask: async () => ({ reason: "done", text: JSON.stringify({ candidates: [
+        { kind: "world", file: "facts", line: 1, quote: "星の見える宿", text: "宿から星が見える。", target: { kind: "reference", path: "lore-notes.md" } },
+      ] }) }),
+      close: async () => undefined,
+    }), new AbortController().signal);
+    const candidate = drafts.candidates[0]!;
+    await roundTrip(() => applyLore(ws, [{ id: candidate.id, text: candidate.text }]).undo ?? undefined);
+  },
   "POST /ui/theme": async () => {
     // 洋館 → 近未来を当て、近未来を戻すと、洋館の素材がごみ箱から戻って欠けが出ない（S2）
     const mansion = applyThemeUndoable(ws, "mansion").undo!;
-    expect(existsSync(join(dir, "assets/image/themes/mansion"))).toBe(true);
+    expect(existsSync(join(dir, "assets/images/themes/mansion"))).toBe(true);
     const missing = missingAssets();
     const { before } = await roundTrip(() => applyThemeUndoable(ws, "future").undo);
-    expect(before["assets/image/themes/mansion/"]).toBe("dir");
+    expect(before["assets/images/themes/mansion/"]).toBe("dir");
     expect(JSON.parse(readFileSync(join(dir, "liminalia.json"), "utf8")).ui.system.preset).toBe("mansion");
     expect(missingAssets()).toBe(missing);
     // 洋館を当てる前まで戻すと、写した素材のフォルダも残らない
     expect(ws.journals.apply(mansion, "undone")).toEqual({ ok: true });
-    expect(existsSync(join(dir, "assets/image/themes"))).toBe(false);
+    expect(existsSync(join(dir, "assets/images/themes"))).toBe(false);
   },
   "POST /ui/css-rule": async () => {
     // ui.css が無ければ ui/screens.css を作って ui.css に足す。戻すとファイルもフォルダも ui.css も前のまま
@@ -172,30 +184,30 @@ const ROUND_TRIPS: Record<string, () => Promise<void>> = {
   },
   "POST /assets/rename": async () => {
     // 立ち絵のフォルダの名前を変えると、cast.json と台本の参照も書き換わる。戻すと両方とも前のまま
-    await roundTrip(() => renameAsset(ws, "fgimage", "akari", "heroine/akari").undo);
-    await roundTrip(() => renameAsset(ws, "bgimage", "hill_dusk.webp", "dusk/hill.webp").undo);
+    await roundTrip(() => renameAsset(ws, "characters", "akari", "heroine/akari").undo);
+    await roundTrip(() => renameAsset(ws, "backgrounds", "hill_dusk.webp", "dusk/hill.webp").undo);
   },
   "POST /assets/replace": async () => {
     // 同名差し替えと、拡張子変更を伴う差し替え（参照も書き換える）。戻すとファイルも参照も前のまま
-    await roundTrip(() => replaceAsset(ws, "bgimage", "hill_dusk.webp", "hill_dusk.webp", png(3)).undo);
-    await roundTrip(() => replaceAsset(ws, "bgimage", "hill_dusk.webp", "hill_dusk.png", png(4)).undo);
+    await roundTrip(() => replaceAsset(ws, "backgrounds", "hill_dusk.webp", "hill_dusk.webp", png(3)).undo);
+    await roundTrip(() => replaceAsset(ws, "backgrounds", "hill_dusk.webp", "hill_dusk.png", png(4)).undo);
   },
   "POST /assets/trash": async () => {
-    await roundTrip(() => trashAsset(ws, "bgimage", "hill_night.webp").undo);
-    await roundTrip(() => trashAsset(ws, "fgimage", "sou").undo);
+    await roundTrip(() => trashAsset(ws, "backgrounds", "hill_night.webp").undo);
+    await roundTrip(() => trashAsset(ws, "characters", "sou").undo);
   },
   "POST /assets/trash-many": async () => {
-    await roundTrip(() => trashAssets(ws, [{ kind: "sound", path: "chime.wav" }, { kind: "fgimage", path: "akari/normal.webp" }]).undo);
+    await roundTrip(() => trashAssets(ws, [{ kind: "se", path: "chime.wav" }, { kind: "characters", path: "akari/normal.webp" }]).undo);
   },
   "POST /asset": async () => {
     // 新しい素材（新しいフォルダの中）と、同じ名前の上書き
     const journals = { journals: ws.journals, after: () => ws.forgetAssets() };
     await roundTrip(() => {
-      const r = data().upload("fgimage", "mio/smile.png", png(1), false, journals);
+      const r = data().upload("characters", "mio/smile.png", png(1), false, journals);
       return r.ok ? r.undo : undefined;
     });
     await roundTrip(() => {
-      const r = data().upload("bgimage", "hill_dusk.webp", png(2), true, journals);
+      const r = data().upload("backgrounds", "hill_dusk.webp", png(2), true, journals);
       return r.ok ? r.undo : undefined;
     });
   },
@@ -224,18 +236,18 @@ describe("ファイルを動かす操作を元に戻す", () => {
   }
 
   it("操作のあとでほかに変わったものは戻さない（changed）。開発サーバーが覚えていないものは gone", () => {
-    const id = trashAsset(ws, "bgimage", "hill_night.webp").undo!;
+    const id = trashAsset(ws, "backgrounds", "hill_night.webp").undo!;
     // ごみ箱に入れたものと同じ名前のファイルを置いた
-    writeFileSync(join(dir, "assets/bgimage/hill_night.webp"), "x");
+    writeFileSync(join(dir, "assets/backgrounds/hill_night.webp"), "x");
     expect(ws.journals.state(id)).toBe("changed");
     expect(ws.journals.apply(id, "undone")).toEqual({ ok: false, state: "changed" });
-    expect(readFileSync(join(dir, "assets/bgimage/hill_night.webp"), "utf8")).toBe("x");
+    expect(readFileSync(join(dir, "assets/backgrounds/hill_night.webp"), "utf8")).toBe("x");
     expect(ws.journals.state("u999")).toBe("gone");
   });
 
   it("ごみ箱から手で戻したあとの ⌘Z は、もう戻したものとして扱う", () => {
     const original = snapshot();
-    const r = trashAsset(ws, "bgimage", "hill_night.webp");
+    const r = trashAsset(ws, "backgrounds", "hill_night.webp");
     // 素材の画面の「元に戻す」（ごみ箱から戻す。restoreTrash と同じ）
     restoreTrash(ws, r.id);
     expect(snapshot()).toEqual(original);
@@ -244,7 +256,7 @@ describe("ファイルを動かす操作を元に戻す", () => {
     expect(snapshot()).toEqual(original);
     // やり直すとまたごみ箱へ
     expect(ws.journals.apply(r.undo!, "applied")).toEqual({ ok: true });
-    expect(existsSync(join(dir, "assets/bgimage/hill_night.webp"))).toBe(false);
+    expect(existsSync(join(dir, "assets/backgrounds/hill_night.webp"))).toBe(false);
   });
 });
 

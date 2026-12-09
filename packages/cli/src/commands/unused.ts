@@ -23,7 +23,7 @@ export interface UnusedAsset {
   bytes: number;
 }
 
-const ASSET_FOLDERS = ["bgimage", "fgimage", "image", "bgm", "sound", "voice", "video", "others"];
+const ASSET_FOLDERS = ["backgrounds", "characters", "images", "bgm", "se", "voice", "video", "others"];
 
 function walk(dir: string, out: string[] = []): string[] {
   if (!existsSync(dir)) return out;
@@ -99,7 +99,7 @@ export async function findUnusedAssets(dir: string, o: { all?: boolean } = {}): 
 /**
  * 書き出しの「使っている素材だけ」（lim build --only-used・build.onlyUsed）で外す素材。lim unused の候補から、
  * 式で名前を組み立てて使うフォルダの素材を除いたもの（声 voice/ とテーマの素材はもともと候補に入らない）。
- * drop は素材のフォルダからのパス（"bgimage/a.png"）、kept は式で使うので外さなかったフォルダとその命令。
+ * drop は素材のフォルダからのパス（"backgrounds/a.png"）、kept は式で使うので外さなかったフォルダとその命令。
  */
 export async function assetsToDropForBuild(dir: string): Promise<{ drop: UnusedAsset[]; kept: { folder: string; uses: DynamicAssetUse[]; files: number }[]; guessed: GuessedAssetUse[] }> {
   const r = await findUnusedAssets(dir);

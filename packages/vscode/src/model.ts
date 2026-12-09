@@ -35,7 +35,7 @@ export interface ProjectInput {
   config?: { extra?: unknown; afterLoad?: unknown; ui?: unknown; items?: unknown; variables?: unknown; allowScript?: unknown; punctuation?: unknown; severity?: unknown; indent?: unknown; formatExpressions?: unknown; sourceLanguage?: string | undefined; commandDefaults?: unknown; chapters?: unknown; baseRegistry?: Registry; languages?: unknown; entry?: unknown; sound?: unknown };
   /** 原文以外の言語の訳のファイルの中身（無ければ null）。 */
   translations?: readonly { language: string; text: string | null }[];
-  /** 素材のフォルダ（bgimage など）の中のファイルの一覧（フォルダからのパス）。 */
+  /** 素材のフォルダ（backgrounds など）の中のファイルの一覧（フォルダからのパス）。 */
   assets?: (folder: string) => readonly string[];
   /** 素材のフォルダの中にそのパスがあるか（素材の実在の確認。無ければ確かめない）。 */
   assetExists?: (folder: string, path: string) => boolean;

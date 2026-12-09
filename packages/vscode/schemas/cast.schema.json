@@ -75,7 +75,7 @@
                         "type": "string"
                       },
                       "options": {
-                        "description": "選べる絵の名前 → fgimage からのパス。",
+                        "description": "選べる絵の名前 → characters からのパス。",
                         "type": "object",
                         "additionalProperties": {
                           "type": "string"
@@ -128,7 +128,7 @@
                     "type": "object",
                     "properties": {
                       "image": {
-                        "description": "画像（fgimage からのパス）。パーツ合成の差分（parts）では、一覧や大きさの目安に使う絵（空でもよい。空なら一番下の層）。",
+                        "description": "画像（characters からのパス）。パーツ合成の差分（parts）では、一覧や大きさの目安に使う絵（空でもよい。空なら一番下の層）。",
                         "type": "string"
                       },
                       "parts": {
@@ -180,7 +180,7 @@
                         "additionalProperties": false
                       },
                       "lip": {
-                        "description": "口パクの重ね画像（fgimage からのパス。image と同じ大きさで、口の部分だけを描いたもの）。\n少し開いた口 → 大きく開いた口 の順。話しているあいだ image の上に重ねて切り替える。",
+                        "description": "口パクの重ね画像（characters からのパス。image と同じ大きさで、口の部分だけを描いたもの）。\n少し開いた口 → 大きく開いた口 の順。話しているあいだ image の上に重ねて切り替える。",
                         "type": "array",
                         "items": {
                           "type": "string"
@@ -194,7 +194,7 @@
                         }
                       },
                       "face": {
-                        "description": "顔ウィンドウの絵（fgimage からのパス）。省くと、立ち絵セットの face の範囲を立ち絵から切り出す。",
+                        "description": "顔ウィンドウの絵（characters からのパス）。省くと、立ち絵セットの face の範囲を立ち絵から切り出す。",
                         "type": "string"
                       },
                       "model": {

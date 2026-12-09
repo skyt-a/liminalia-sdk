@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkExpansion, checkProofread, extractLim, flowMarks, isText, lineKind, lintProposal, safeJson, speakerOf, withoutFence } from "../src/model/lim-lines.ts";
+import { checkExpansion, checkProofread, escapeText, extractLim, flowMarks, isText, lineKind, lintProposal, safeJson, speakerOf, withoutFence, withSaid } from "../src/model/lim-lines.ts";
 
 /**
  * 相談の案を確かめる部品（行の見分け、校正と膨らませた案の確認、案のチェック）。
@@ -109,7 +109,7 @@ describe("膨らませた案の確認", () => {
 
 describe("案のチェック（反映する前に見せる注意）", () => {
   const commands = new Set(["bg", "chara", "se"]);
-  const assets = new Set(["bgimage/hill_dusk.webp", "se/chime.wav"]);
+  const assets = new Set(["backgrounds/hill_dusk.webp", "se/chime.wav"]);
 
   it("登録していない名前の台詞の形、プロジェクトにないコマンド、素材にないファイルを知らせる", () => {
     const lim = ["ミナ「あれ、誰もいない」", "@chara アカリ smile", "@flash color=white", "@bg hill_dusk.webp", "@se missing.wav", "{@bg night.webp}と書いた地の文。", "アカリ「通常の台詞」"].join("\n");
@@ -127,5 +127,34 @@ describe("案のチェック（反映する前に見せる注意）", () => {
 
   it("地の文の中のファイル名らしい言葉は、素材として調べない", () => {
     expect(lintProposal("古い写真 old.png を見つけた。", SPEAKERS, commands, assets)).toEqual([]);
+  });
+});
+
+describe("キャラクターの回答から作る台詞の行", () => {
+  it("括弧の中だけを替える（字下げ、話者名、表示名、括弧の種類はそのまま）", () => {
+    expect(withSaid("ソウ「待つのは得意なんだ」", SPEAKERS, "星はまだ早い", true)).toBe("ソウ「星はまだ早い」");
+    expect(withSaid("  ソウ{name ソウさん}『ふうん』", SPEAKERS, "そうか", true)).toBe("  ソウ{name ソウさん}『そうか』");
+    expect(withSaid("アカリ（小さく笑う）", SPEAKERS, "ふふ", true)).toBe("アカリ（ふふ）");
+    expect(withSaid('Yui "Morning."', SPEAKERS, "Good night.", true)).toBe('Yui "Good night."');
+    expect(withSaid("Yui“Hi”", SPEAKERS, "Bye", true)).toBe("Yui“Bye”");
+  });
+
+  it("行 ID は置き換えなら残し、後ろに足す行には写さない", () => {
+    expect(withSaid("ソウ「遠い」 #line:a1b2", SPEAKERS, "近い", true)).toBe("ソウ「近い」 #line:a1b2");
+    expect(withSaid("ソウ「遠い」\t#line:a1b2", SPEAKERS, "近い", true)).toBe("ソウ「近い」\t#line:a1b2");
+    expect(withSaid("ソウ「遠い」 #line:a1b2", SPEAKERS, "近い", false)).toBe("ソウ「近い」");
+  });
+
+  it("回答の { と } と \\ は字のまま出る形にする（書式として読まない）", () => {
+    expect(escapeText("a{click}b\\c}")).toBe("a\\{click\\}b\\\\c\\}");
+    expect(withSaid("ソウ「遠い」", SPEAKERS, "近く見える{click}だけさ", false)).toBe("ソウ「近く見える\\{click\\}だけさ」");
+  });
+
+  it("台詞の行でないとき、括弧で閉じていない行、回答が空のときは作らない", () => {
+    expect(withSaid("窓の外は雨だった。", SPEAKERS, "晴れ", true)).toBeNull();
+    expect(withSaid("@chara ソウ normal", SPEAKERS, "晴れ", true)).toBeNull();
+    expect(withSaid("ソウ「遠い」{noclick}", SPEAKERS, "近い", true)).toBeNull();
+    expect(withSaid("ソウ（小声で）「遠い」", SPEAKERS, "近い", true)).toBeNull();
+    expect(withSaid("ソウ「遠い」", SPEAKERS, "  ", true)).toBeNull();
   });
 });

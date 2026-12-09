@@ -2,7 +2,7 @@ import { defineCommandPlugin, withEnglish } from "@liminalia/plugin-host";
 import { COMMANDS as anim } from "./anim.ts";
 import { COMMANDS as chapter } from "./chapter.ts";
 import { COMMANDS as chat } from "./chat.ts";
-import { CODEX_DATA, COMMANDS as codex } from "./codex.ts";
+import { ARCHIVE_DATA, COMMANDS as archive } from "./archive.ts";
 import { checkStdData } from "./data-check.ts";
 import { COMMANDS as effect } from "./effect.ts";
 import { COMMANDS as emote } from "./emote.ts";
@@ -31,10 +31,10 @@ import { COMMANDS as text } from "./text.ts";
 export default defineCommandPlugin({
   name: "std",
   // 英語（summaryEn、docEn、keywordsEn、exampleEn）は en.ts の表から重ねる
-  commands: withEnglish([...image, ...movie, ...anim, ...screen, ...text, ...html, ...particles, ...effect, ...lighting, ...chat, ...staffRoll, ...notify, ...oneshot, ...investigate, ...mapChoice, ...codex, ...hud, ...chapter, ...emote, ...manga], STD_COMMANDS_EN),
+  commands: withEnglish([...image, ...movie, ...anim, ...screen, ...text, ...html, ...particles, ...effect, ...lighting, ...chat, ...staffRoll, ...notify, ...oneshot, ...investigate, ...mapChoice, ...archive, ...hud, ...chapter, ...emote, ...manga], STD_COMMANDS_EN),
   // 標準の命令が読む作品のデータの形（検査・制作画面のフォーム・名前を変えたときの書き換え）
-  data: [INVESTIGATION_DATA, CODEX_DATA],
-  // 一回きりの演出（@flipbook のコマの並び）と、台本の @investigate・@codex-unlock などが指す名前を、作品全体で確かめる
+  data: [INVESTIGATION_DATA, ARCHIVE_DATA],
+  // 一回きりの演出（@flipbook のコマの並び）と、台本の @investigate・@archive-unlock などが指す名前を、作品全体で確かめる
   check: (project) => [...checkOneShots(project), ...checkStdData(project)],
 });
 
@@ -50,7 +50,7 @@ export * as htmlState from "./html.ts";
 export * as oneshotState from "./oneshot.ts";
 export * as investigation from "./investigate.ts";
 export * as mapChoice from "./map-choice.ts";
-export * as codex from "./codex.ts";
+export * as archive from "./archive.ts";
 export * as hudState from "./hud.ts";
 export * as emoteState from "./emote.ts";
 export { leaveParam, presentLeaving } from "./chapter.ts";

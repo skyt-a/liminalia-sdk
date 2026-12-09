@@ -109,7 +109,7 @@ describe("素材の名前を変えると、設定と頭の印も移す", () => {
       raw.extra = { cg: [{ id: "a", images: ["hill_dusk.webp"] }] };
     });
     writeStudioState(ws.project, { heads: { "akari/normal.webp": { chinX: 1, chinY: 2, top: 3, width: 4, imageWidth: 5, imageHeight: 6 } } });
-    const r = renameAsset(ws, "bgimage", "hill_dusk.webp", "dusk.webp");
+    const r = renameAsset(ws, "backgrounds", "hill_dusk.webp", "dusk.webp");
     const c = config() as { ui: { title: { background: string; logo: string }; message: { background: string } }; extra: { cg: { images: string[] }[] } };
     // 背景の参照だけを書き換える（logo は image の素材、message.background は色の文字列なので替えない）
     expect(c.ui.title.background).toBe("dusk.webp");
@@ -119,7 +119,7 @@ describe("素材の名前を変えると、設定と頭の印も移す", () => {
     expect(r.config?.sort()).toEqual(["extra.cg a", "ui.title.background"]);
     expect(r.left).toEqual([]);
 
-    renameAsset(ws, "fgimage", "akari", "akari2");
+    renameAsset(ws, "characters", "akari", "akari2");
     expect(Object.keys(readStudioState(ws.project).heads ?? {})).toEqual(["akari2/normal.webp"]);
   });
 
@@ -129,10 +129,10 @@ describe("素材の名前を変えると、設定と頭の印も移す", () => {
     });
     const start = read("scenario/start.lim");
     chmodSync(dir, 0o555);
-    expect(() => renameAsset(ws, "bgimage", "hill_dusk.webp", "dusk/hill.webp")).toThrow(/元に戻しました/);
+    expect(() => renameAsset(ws, "backgrounds", "hill_dusk.webp", "dusk/hill.webp")).toThrow(/元に戻しました/);
     chmodSync(dir, 0o755);
-    expect(existsSync(join(dir, "assets/bgimage/hill_dusk.webp"))).toBe(true);
-    expect(existsSync(join(dir, "assets/bgimage/dusk"))).toBe(false);
+    expect(existsSync(join(dir, "assets/backgrounds/hill_dusk.webp"))).toBe(true);
+    expect(existsSync(join(dir, "assets/backgrounds/dusk"))).toBe(false);
     expect(read("scenario/start.lim")).toBe(start);
   });
 });

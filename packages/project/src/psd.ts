@@ -11,7 +11,7 @@ import { initializeCanvas, readPsd, type Layer, type PixelData } from "ag-psd";
 import type { CastLayer } from "@liminalia/lang";
 
 export interface PsdImage {
-  /** fgimage からのパス。 */
+  /** characters からのパス。 */
   path: string;
   png: Uint8Array;
 }
@@ -102,7 +102,7 @@ function drawTree(dst: Pixels, width: number, height: number, layers: readonly L
   }
 }
 
-/** PSD / PSB を読んで、層と絵（PNG）を作る。folder は絵を置く fgimage の中のフォルダ。 */
+/** PSD / PSB を読んで、層と絵（PNG）を作る。folder は絵を置く characters の中のフォルダ。 */
 export async function importPsd(data: ArrayBuffer | Uint8Array, folder: string): Promise<PsdImport> {
   const buffer = data instanceof Uint8Array ? data : new Uint8Array(data);
   // 画素は配列で受け取る（Node には canvas が無い。ブラウザでも canvas の乗算済みアルファで色が崩れない）

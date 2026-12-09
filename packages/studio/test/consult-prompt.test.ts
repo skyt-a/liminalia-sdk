@@ -111,10 +111,10 @@ describe("文脈", () => {
     expect(c.text).toMatch(/アカリ.*normal/);
     expect(c.text).toContain("## プロジェクトで使っているコマンド\n");
     expect(c.text).toContain("@bgm");
-    expect(c.text).toContain("bgimage/hill_dusk.webp");
+    expect(c.text).toContain("backgrounds/hill_dusk.webp");
     expect(c.text).not.toContain("必要なら読めるファイル");
     expect(c.commands.has("chara")).toBe(true);
-    expect(c.assets.has("bgimage/hill_dusk.webp")).toBe(true);
+    expect(c.assets.has("backgrounds/hill_dusk.webp")).toBe(true);
   });
 
   it("選んだ行は、行の外へ出ても本文の中に収める", () => {

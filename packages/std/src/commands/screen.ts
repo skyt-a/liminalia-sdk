@@ -76,7 +76,7 @@ const bgPlaceCommand: CommandDefinition = {
   summary: "背景を、位置と大きさを決めて切り替える（画面より大きい背景をあとで @anim で動かすときなど）",
   positional: ["image"],
   params: {
-    image: t.required(t.asset("bgimage", "背景画像", { cg: true })),
+    image: t.required(t.asset("backgrounds", "背景画像", { cg: true })),
     left: t.number("左端（px）", "0"),
     top: t.number("上端（px）", "0"),
     width: t.number("幅（px）。省略時は画面の幅"),

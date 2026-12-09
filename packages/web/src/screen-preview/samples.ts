@@ -17,7 +17,7 @@ import type { SlotRecord } from "../system/storage.ts";
  *     &orientation=portrait|landscape  画面の向き（省くと作品のまま。portrait なら縦長の並べ方 system/portrait.css）
  *     &lang=<言語>              遊ぶ言語（en なら標準の画面の文言を英語に。作品の languages に無くても見本の中だけ足す）
  *     &theme=<テーマの id>      当てるテーマ（ui.system.preset の名前。省くと作品のまま。作品の liminalia.json は書き換えない）
- *     &bg=<bgimage のパス>      見本の背景（省くと作り物の絵）
+ *     &bg=<backgrounds のパス>      見本の背景（省くと作り物の絵）
  *     &sample-lang=en           作り物の中身の言語（省くと遊ぶ言語。標準の画面の文言と同じ言語になる）
  *     &still=1                  開く演出を待たずに終わりの姿で出す（撮影の道具向け）
  * 開き終えたら html の data-lm-screen-preview が "ready"（開けなければ "failed"）になり、window.__liminaliaScreenPreview に様子が入り、
@@ -32,7 +32,7 @@ export type SampleLanguage = "ja" | "en";
 export interface SampleContext {
   lang: SampleLanguage;
   state: SampleState;
-  /** 見本の背景（bgimage からのパス）。 */
+  /** 見本の背景（backgrounds からのパス）。 */
   bg: string;
 }
 
@@ -96,7 +96,7 @@ export const SCREEN_SAMPLES: Readonly<Record<string, ScreenSample>> = {
   captions: { how: "script", states: ["long"] },
   rotate: { why: { ja: "スマホを縦に持ったときだけ出る案内です", en: "Only shown when a phone is held upright" } },
   feedback: { why: { ja: "lim build --feedback で書き出したテスト版だけに出ます", en: "Only in playtest builds made with lim build --feedback" } },
-  codex: { how: "script", states: ["empty", "long"] },
+  archive: { how: "script", states: ["empty", "long"] },
   investigate: { how: "script", states: ["long"] },
   "map-choice": { how: "script", states: ["long"] },
   chapter: { how: "script", states: ["long"] },
@@ -212,15 +212,15 @@ function screenLines(id: string, c: SampleContext): string[] {
     case "notice":
       return [
         `@notify ${q(T(c, "港の市場が開きました", "The harbor market is open"))} title=${q(T(c, "お知らせ", "Notice"))} time=3600s max=4`,
-        `@notify ${q(long(c) ? T(c, "灯台の記録に新しいページが加わりました。図鑑から読み返せます", "A new page was added to the lighthouse log. You can read it again in the codex") : T(c, "記録が増えました", "A new entry was added"))} kind=success time=3600s max=4`,
+        `@notify ${q(long(c) ? T(c, "灯台の記録に新しいページが加わりました。図鑑から読み返せます", "A new page was added to the lighthouse log. You can read it again in the archive") : T(c, "記録が増えました", "A new entry was added"))} kind=success time=3600s max=4`,
         `@notify ${q(T(c, "道が分かれています", "The road splits here"))} kind=warning time=3600s max=4`,
         page(c),
       ];
     case "captions":
       // 字幕は少しのあいだで消えるので、出し続ける（効果音の素材は無くてよい。字幕だけを出す）
       return ["# captions", `@se ${q(img("se"))} caption=${q(long(c) ? T(c, "［遠くで汽笛が長く鳴り、波の音が重なる］", "[A ship's horn sounds long in the distance over the waves]") : T(c, "［汽笛が鳴る］", "[A ship's horn sounds]"))}`, "@wait 2000ms", "@jump #captions"];
-    case "codex":
-      return [...(c.state === "empty" ? [] : sampleCodex(c).entries.map((e) => `@codex-unlock ${e.id} notify=false`)), "@codex"];
+    case "archive":
+      return [...(c.state === "empty" ? [] : sampleArchive(c).entries.map((e) => `@archive-unlock ${e.id} notify=false`)), "@archive"];
     case "investigate":
       return ["@investigate sample opening=false"];
     case "map-choice":
@@ -362,11 +362,11 @@ function sampleItemLines(c: SampleContext): string[] {
   return c.state === "empty" ? [] : ["@item-add lamp notify=false", "@item-add map count=2 notify=false"];
 }
 
-/** 作り物の図鑑（data/codex.json。一覧、年表、相関図）。 */
-export function sampleCodex(c: SampleContext): { title: string; notify: boolean; categories: Record<string, unknown>[]; entries: ({ id: string } & Record<string, unknown>)[] } {
+/** 作り物の図鑑（data/archive.json。一覧、年表、相関図）。 */
+export function sampleArchive(c: SampleContext): { title: string; notify: boolean; categories: Record<string, unknown>[]; entries: ({ id: string } & Record<string, unknown>)[] } {
   const longText = T(c, "灯台の明かりを守る人。夜ごとに火を確かめ、霧の日には鐘を鳴らして船に岬の場所を知らせる。町の人からは、昔の話をよく知る人として頼られている。", "The person who tends the lighthouse light. They check the flame every night and ring the bell on foggy days to tell ships where the cape is.");
   return {
-    title: T(c, "図鑑", "Codex"),
+    title: T(c, "図鑑", "Archive"),
     notify: false,
     categories: [
       { id: "people", label: T(c, "人物", "People"), type: "relations" },
@@ -374,10 +374,10 @@ export function sampleCodex(c: SampleContext): { title: string; notify: boolean;
       { id: "events", label: T(c, "出来事", "Events"), type: "timeline" },
     ],
     entries: [
-      { id: "guide", category: "people", title: long(c) ? T(c, "とても長い肩書きを持っている案内人", "The guide with a remarkably long title") : T(c, "案内人", "Guide"), summary: T(c, "灯台への道を案内する人。", "The one who shows the way to the lighthouse."), image: img("codex-guide-square"), x: 30, y: 40, links: [{ to: "traveler", label: T(c, "案内する", "Guides"), tone: "positive" }], sections: [{ title: T(c, "人柄", "Character"), text: long(c) ? longText : T(c, "口数は少ないが、道にはくわしい。", "Quiet, but knows every road.") }] },
-      { id: "traveler", category: "people", title: T(c, "旅人", "Traveler"), summary: T(c, "遠い町から来た人。", "Someone from a faraway town."), image: img("codex-traveler-square"), x: 70, y: 55, sections: [{ text: T(c, "古い地図を持って港に着いた。", "Arrived at the harbor with an old map.") }] },
-      { id: "lighthouse", category: "places", title: T(c, "灯台", "Lighthouse"), summary: T(c, "岬の先に立つ白い灯台。", "A white lighthouse at the tip of the cape."), image: img("codex-lighthouse"), sections: [{ text: T(c, "夜になると明かりが海を照らす。", "At night its light sweeps the sea.") }] },
-      { id: "market", category: "places", title: T(c, "港の市場", "Harbor market"), summary: T(c, "朝から開く市場。", "A market that opens in the morning."), image: img("codex-market"), sections: [{ text: T(c, "魚と果物の店が多い。", "Mostly fish and fruit stalls.") }] },
+      { id: "guide", category: "people", title: long(c) ? T(c, "とても長い肩書きを持っている案内人", "The guide with a remarkably long title") : T(c, "案内人", "Guide"), summary: T(c, "灯台への道を案内する人。", "The one who shows the way to the lighthouse."), image: img("archive-guide-square"), x: 30, y: 40, links: [{ to: "traveler", label: T(c, "案内する", "Guides"), tone: "positive" }], sections: [{ title: T(c, "人柄", "Character"), text: long(c) ? longText : T(c, "口数は少ないが、道にはくわしい。", "Quiet, but knows every road.") }] },
+      { id: "traveler", category: "people", title: T(c, "旅人", "Traveler"), summary: T(c, "遠い町から来た人。", "Someone from a faraway town."), image: img("archive-traveler-square"), x: 70, y: 55, sections: [{ text: T(c, "古い地図を持って港に着いた。", "Arrived at the harbor with an old map.") }] },
+      { id: "lighthouse", category: "places", title: T(c, "灯台", "Lighthouse"), summary: T(c, "岬の先に立つ白い灯台。", "A white lighthouse at the tip of the cape."), image: img("archive-lighthouse"), sections: [{ text: T(c, "夜になると明かりが海を照らす。", "At night its light sweeps the sea.") }] },
+      { id: "market", category: "places", title: T(c, "港の市場", "Harbor market"), summary: T(c, "朝から開く市場。", "A market that opens in the morning."), image: img("archive-market"), sections: [{ text: T(c, "魚と果物の店が多い。", "Mostly fish and fruit stalls.") }] },
       { id: "arrival", category: "events", title: T(c, "港に着く", "Arrival at the harbor"), date: T(c, "一日目", "Day 1"), sections: [{ text: T(c, "船で港に着いた。", "Arrived at the harbor by boat.") }] },
       { id: "climb", category: "events", title: T(c, "灯台に上る", "Climbing the lighthouse"), date: T(c, "三日目", "Day 3"), sections: [{ text: T(c, "階段を上って海を見渡した。", "Climbed the stairs and looked out to sea.") }] },
     ],
@@ -516,7 +516,7 @@ export function sampleContent(id: string, c: SampleContext): SampleContent {
     for (const s of sampleReached(c)) out.store[`scene:${s}`] = true;
   }
   if (id === "items") out.project.items = sampleItems(c);
-  if (id === "codex") out.data["codex.json"] = sampleCodex(c);
+  if (id === "archive") out.data["archive.json"] = sampleArchive(c);
   if (id === "investigate" || id === "map-choice") out.data["investigation.json"] = sampleInvestigation(c);
   // 字幕を出す設定
   if (id === "captions") out.store.config = { captions: true };

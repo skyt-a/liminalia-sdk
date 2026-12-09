@@ -143,7 +143,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の開発サー
         background: document.querySelector(".background img")?.getAttribute("src") ?? "",
         choices: document.querySelectorAll(".choices > *").length,
       }));
-    expect(await look()).toEqual({ text: "", name: "", sprites: 2, background: "assets/bgimage/hill_dusk.webp", choices: 0 });
+    expect(await look()).toEqual({ text: "", name: "", sprites: 2, background: "assets/backgrounds/hill_dusk.webp", choices: 0 });
     // 舞台を押しても先へ進まない
     // （置いた iframe は制作画面の外にあって見えないので、押したことにする）
     await frame.evaluate(() => document.querySelector(".stage")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));

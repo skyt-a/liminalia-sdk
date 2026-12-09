@@ -19,7 +19,7 @@ describe.skipIf(!e2e)("注意書きと表現の切り替え（ブラウザ）", 
   beforeAll(async () => {
     project = await startProject({
       scenario: { a: SCENARIO },
-      config: { entry: "a", ui: { contentWarning: { text: "この作品には暗い場面があります。" }, contentFilter: { assets: { "bgimage/hill_night.webp": "hill_morning.webp" } } } },
+      config: { entry: "a", ui: { contentWarning: { text: "この作品には暗い場面があります。" }, contentFilter: { assets: { "backgrounds/hill_night.webp": "hill_morning.webp" } } } },
     });
     list = await browsers();
   });

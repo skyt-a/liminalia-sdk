@@ -1,11 +1,11 @@
-/* 図鑑（@codex・メニュー・おまけ）。枠と部品は標準のシステム画面（lm-screen・lm-tab・lm-button）なので、テーマの色と形が効く */
+/* 図鑑（@archive・メニュー・おまけ）。枠と部品は標準のシステム画面（lm-screen・lm-tab・lm-button）なので、テーマの色と形が効く */
 @layer liminalia {
   /* 作品の画面として開くので、標準の画面の文字の色を受け継がない。テーマの文字の色をここで当てる */
-  .lm-codex {
+  .lm-archive {
     color: var(--lm-fg);
   }
 
-  .lm-codex-body {
+  .lm-archive-body {
     flex: 1;
     min-height: 0;
     display: grid;
@@ -13,15 +13,15 @@
     gap: 24px;
   }
 
-  .lm-codex-list,
-  .lm-codex-detail {
+  .lm-archive-list,
+  .lm-archive-detail {
     min-height: 0;
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: var(--lm-border) transparent;
   }
 
-  .lm-codex-list {
+  .lm-archive-list {
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -29,7 +29,7 @@
     border-right: 0.5px solid var(--lm-border);
   }
 
-  .lm-codex-item {
+  .lm-archive-item {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -43,23 +43,23 @@
     cursor: pointer;
   }
 
-  .lm-codex-item:hover,
-  .lm-codex-item:focus-visible {
+  .lm-archive-item:hover,
+  .lm-archive-item:focus-visible {
     background: var(--lm-control-hover);
     outline: none;
   }
 
-  .lm-codex-item[aria-pressed="true"] {
+  .lm-archive-item[aria-pressed="true"] {
     background: var(--lm-control-active);
     border-color: var(--lm-accent);
   }
 
-  .lm-codex-item-title {
+  .lm-archive-item-title {
     flex: 1;
   }
 
   /* 新しく開いたもの（読むまで） */
-  .lm-codex-fresh {
+  .lm-archive-fresh {
     padding: 0 6px;
     font-size: calc(12px * var(--lm-text-scale, 1) * var(--lm-touch, 1));
     color: var(--lm-accent);
@@ -67,16 +67,16 @@
     border-radius: var(--lm-radius);
   }
 
-  .lm-codex-section[data-fresh="true"] {
+  .lm-archive-section[data-fresh="true"] {
     padding-left: 12px;
     border-left: 2px solid var(--lm-accent);
   }
 
-  .lm-codex-detail {
+  .lm-archive-detail {
     padding-right: 8px;
   }
 
-  .lm-codex-image {
+  .lm-archive-image {
     float: right;
     max-width: 36%;
     max-height: 360px;
@@ -84,37 +84,37 @@
     object-fit: contain;
   }
 
-  .lm-codex-title {
+  .lm-archive-title {
     margin: 0 0 4px;
     font: 400 calc(24px * var(--lm-text-scale, 1) * var(--lm-touch, 1)) var(--lm-text-font);
     letter-spacing: 0.06em;
   }
 
-  .lm-codex-reading,
-  .lm-codex-related-label {
+  .lm-archive-reading,
+  .lm-archive-related-label {
     margin: 0 0 12px;
     font-size: calc(13px * var(--lm-text-scale, 1) * var(--lm-touch, 1));
     color: var(--lm-fg-muted);
   }
 
-  .lm-codex-summary,
-  .lm-codex-text {
+  .lm-archive-summary,
+  .lm-archive-text {
     margin: 0 0 10px;
     font-size: calc(16px * var(--lm-text-scale, 1) * var(--lm-touch, 1));
     line-height: 1.8;
   }
 
-  .lm-codex-section {
+  .lm-archive-section {
     margin-bottom: 14px;
   }
 
-  .lm-codex-section-title {
+  .lm-archive-section-title {
     margin: 0 0 6px;
     font-size: calc(15px * var(--lm-text-scale, 1) * var(--lm-touch, 1));
     color: var(--lm-fg-muted);
   }
 
-  .lm-codex-related {
+  .lm-archive-related {
     clear: both;
     display: flex;
     flex-wrap: wrap;
@@ -124,26 +124,26 @@
     border-top: 0.5px solid var(--lm-border-faint, var(--lm-border));
   }
 
-  .lm-codex-related-label {
+  .lm-archive-related-label {
     margin: 0;
   }
 
-  .lm-codex-link {
+  .lm-archive-link {
     padding: 4px 12px;
     font-size: calc(14px * var(--lm-text-scale, 1) * var(--lm-touch, 1));
   }
 
-  .lm-codex-empty {
+  .lm-archive-empty {
     color: var(--lm-fg-muted);
     font-size: calc(15px * var(--lm-text-scale, 1) * var(--lm-touch, 1));
   }
 
   /* 年表: 日付と題を縦の線に並べる */
-  .lm-codex-body[data-type="timeline"] .lm-codex-list {
+  .lm-archive-body[data-type="timeline"] .lm-archive-list {
     gap: 0;
   }
 
-  .lm-codex-event {
+  .lm-archive-event {
     position: relative;
     flex-direction: column;
     align-items: flex-start;
@@ -154,7 +154,7 @@
     border-radius: 0 var(--lm-radius) var(--lm-radius) 0;
   }
 
-  .lm-codex-event::before {
+  .lm-archive-event::before {
     content: "";
     position: absolute;
     left: -5px;
@@ -165,28 +165,28 @@
     background: var(--lm-accent);
   }
 
-  .lm-codex-event-date {
+  .lm-archive-event-date {
     font-size: calc(13px * var(--lm-text-scale, 1) * var(--lm-touch, 1));
     color: var(--lm-fg-muted);
   }
 
-  .lm-codex-event .lm-codex-item-title {
+  .lm-archive-event .lm-archive-item-title {
     flex: none;
   }
 
   /* 相関図と地図: 左の欄を広げ、図の上に項目を置く */
-  .lm-codex-body[data-type="relations"],
-  .lm-codex-body[data-type="map"] {
+  .lm-archive-body[data-type="relations"],
+  .lm-archive-body[data-type="map"] {
     grid-template-columns: minmax(0, 62%) 1fr;
   }
 
-  .lm-codex-body[data-type="relations"] .lm-codex-list,
-  .lm-codex-body[data-type="map"] .lm-codex-list {
+  .lm-archive-body[data-type="relations"] .lm-archive-list,
+  .lm-archive-body[data-type="map"] .lm-archive-list {
     overflow: hidden;
     padding-right: 0;
   }
 
-  .lm-codex-board {
+  .lm-archive-board {
     position: relative;
     flex: 1;
     min-height: 0;
@@ -196,27 +196,27 @@
     container-type: size;
   }
 
-  .lm-codex-board-inner {
+  .lm-archive-board-inner {
     position: relative;
     width: 100%;
     height: 100%;
   }
 
   /* 絵のある図は、絵の縦横の比の枠にする（項目の位置は絵の割合） */
-  .lm-codex-board-inner[data-image="true"] {
-    width: min(100cqw, calc(100cqh * var(--lm-codex-ratio, 1.7778)));
+  .lm-archive-board-inner[data-image="true"] {
+    width: min(100cqw, calc(100cqh * var(--lm-archive-ratio, 1.7778)));
     height: auto;
-    aspect-ratio: var(--lm-codex-ratio, 1.7778);
+    aspect-ratio: var(--lm-archive-ratio, 1.7778);
   }
 
-  .lm-codex-board-image {
+  .lm-archive-board-image {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
   }
 
-  .lm-codex-lines {
+  .lm-archive-lines {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -224,22 +224,22 @@
     overflow: visible;
   }
 
-  .lm-codex-line {
+  .lm-archive-line {
     stroke: var(--lm-fg-muted);
     stroke-width: 1.5;
   }
 
-  .lm-codex-line--positive {
+  .lm-archive-line--positive {
     stroke: var(--lm-accent);
   }
 
   /* 対立は破線（色だけに頼らない） */
-  .lm-codex-line--negative {
+  .lm-archive-line--negative {
     stroke: var(--lm-fg);
     stroke-dasharray: 4 3;
   }
 
-  .lm-codex-line-label {
+  .lm-archive-line-label {
     position: absolute;
     transform: translate(-50%, -50%);
     padding: 1px 6px;
@@ -251,7 +251,7 @@
     pointer-events: none;
   }
 
-  .lm-codex-node {
+  .lm-archive-node {
     position: absolute;
     transform: translate(-50%, -50%);
     display: flex;
@@ -266,15 +266,15 @@
     cursor: pointer;
   }
 
-  .lm-codex-node:hover,
-  .lm-codex-node:focus-visible,
-  .lm-codex-node[aria-pressed="true"] {
+  .lm-archive-node:hover,
+  .lm-archive-node:focus-visible,
+  .lm-archive-node[aria-pressed="true"] {
     border-color: var(--lm-accent);
     background: var(--lm-control-hover);
     outline: none;
   }
 
-  .lm-codex-node-image {
+  .lm-archive-node-image {
     width: 56px;
     height: 56px;
     object-fit: cover;
@@ -283,7 +283,7 @@
     background: var(--lm-screen-bg);
   }
 
-  .lm-codex-node-title {
+  .lm-archive-node-title {
     padding: 0 6px;
     font-size: calc(14px * var(--lm-text-scale, 1) * var(--lm-touch, 1));
     white-space: nowrap;
@@ -292,7 +292,7 @@
   }
 
   /* 「新」の印は名前の外（右上の外側）に置き、名前の字を隠さない */
-  .lm-codex-node .lm-codex-fresh {
+  .lm-archive-node .lm-archive-fresh {
     position: absolute;
     bottom: 100%;
     left: 100%;
@@ -300,11 +300,11 @@
     background: var(--lm-screen-bg);
   }
 
-  .lm-codex-marker {
+  .lm-archive-marker {
     flex-direction: row;
   }
 
-  .lm-codex-marker-dot {
+  .lm-archive-marker-dot {
     width: 12px;
     height: 12px;
     border-radius: 50%;
@@ -312,13 +312,13 @@
     border: 0.5px solid var(--lm-screen-bg);
   }
 
-  .stage.lm-portrait .lm-codex-body,
-  .stage.lm-portrait .lm-codex-body[data-type] {
+  .stage.lm-portrait .lm-archive-body,
+  .stage.lm-portrait .lm-archive-body[data-type] {
     grid-template-columns: 1fr;
     grid-template-rows: minmax(120px, 35%) 1fr;
   }
 
-  .stage.lm-portrait .lm-codex-list {
+  .stage.lm-portrait .lm-archive-list {
     border-right: none;
     border-bottom: 0.5px solid var(--lm-border);
   }
@@ -327,32 +327,32 @@
    * 指で触る端末と縦長の作品（舞台の lm-touch。web の style.css の --lm-touch、--lm-touch-target）: 見出し、札、ボタンも大きくし、
    * 押す所を指の大きさにする。指でない横長の作品では、標準の部品の大きさのまま
    */
-  .lm-touch .lm-codex .lm-screen-title {
+  .lm-touch .lm-archive .lm-screen-title {
     font-size: calc(30px * var(--lm-text-scale, 1) * var(--lm-touch));
   }
 
-  .lm-touch .lm-codex .lm-tab {
+  .lm-touch .lm-archive .lm-tab {
     font-size: calc(16px * var(--lm-text-scale, 1) * var(--lm-touch));
   }
 
-  .lm-touch .lm-codex .lm-button {
+  .lm-touch .lm-archive .lm-button {
     font-size: calc(17px * var(--lm-text-scale, 1) * var(--lm-touch));
   }
 
-  .lm-touch .lm-codex :is(.lm-tab, .lm-button, .lm-codex-item, .lm-codex-node) {
+  .lm-touch .lm-archive :is(.lm-tab, .lm-button, .lm-archive-item, .lm-archive-node) {
     min-height: var(--lm-touch-target);
   }
 
-  .lm-touch .lm-codex .lm-tabs {
+  .lm-touch .lm-archive .lm-tabs {
     flex-wrap: wrap;
   }
 
-  .lm-touch .lm-codex-node-image {
+  .lm-touch .lm-archive-node-image {
     width: calc(56px * var(--lm-touch));
     height: calc(56px * var(--lm-touch));
   }
 
-  .lm-touch .lm-codex-marker-dot {
+  .lm-touch .lm-archive-marker-dot {
     width: calc(12px * var(--lm-touch));
     height: calc(12px * var(--lm-touch));
   }

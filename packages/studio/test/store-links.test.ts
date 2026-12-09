@@ -70,9 +70,9 @@ describe("元に戻すの控えの置き場（.liminalia/undo）", () => {
 
   it("置き場がリンクなら、素材を書く操作は何も書かずに断る（リンク先へ控えを動かさない）", () => {
     link(UNDO_DIR);
-    const target = join(dir, "assets", "bgimage", "hill_dusk.webp");
+    const target = join(dir, "assets", "backgrounds", "hill_dusk.webp");
     const before = readFileSync(target);
-    expect(() => putFile(ws.journals, "bgimage/hill_dusk.webp", target, "新しい中身", null)).toThrow(/リンク/);
+    expect(() => putFile(ws.journals, "backgrounds/hill_dusk.webp", target, "新しい中身", null)).toThrow(/リンク/);
     expect(readFileSync(target)).toEqual(before);
     expectOutsideIntact();
   });
@@ -101,16 +101,16 @@ describe("ごみ箱（.liminalia/trash）", () => {
   const ID = "20200101-000000-000";
 
   it("ごみ箱が外へのリンクなら、素材を入れず、一覧に出さず、戻さない", () => {
-    mkdirSync(join(outside, ID, "bgimage"), { recursive: true });
-    writeFileSync(join(outside, ID, "bgimage", "secret.webp"), "外の画像");
+    mkdirSync(join(outside, ID, "backgrounds"), { recursive: true });
+    writeFileSync(join(outside, ID, "backgrounds", "secret.webp"), "外の画像");
     link(join(".liminalia", "trash"));
-    expect(() => trashAsset(ws, "bgimage", "hill_dusk.webp")).toThrow(/リンク/);
-    expect(existsSync(join(dir, "assets", "bgimage", "hill_dusk.webp"))).toBe(true);
+    expect(() => trashAsset(ws, "backgrounds", "hill_dusk.webp")).toThrow(/リンク/);
+    expect(existsSync(join(dir, "assets", "backgrounds", "hill_dusk.webp"))).toBe(true);
     expect(listTrash(ws)).toEqual([]);
     expect(() => restoreTrash(ws, ID)).toThrow(/リンク/);
-    expect(existsSync(join(dir, "assets", "bgimage", "secret.webp"))).toBe(false);
+    expect(existsSync(join(dir, "assets", "backgrounds", "secret.webp"))).toBe(false);
     expectOutsideIntact([ID]);
-    expect(readFileSync(join(outside, ID, "bgimage", "secret.webp"), "utf8")).toBe("外の画像");
+    expect(readFileSync(join(outside, ID, "backgrounds", "secret.webp"), "utf8")).toBe("外の画像");
   });
 
   it("古いものを減らすとき、ごみ箱の中のリンクはリンクそのものだけを外す", () => {
@@ -121,26 +121,26 @@ describe("ごみ箱（.liminalia/trash）", () => {
     for (let i = 1; i < 100; i++) mkdirSync(join(trash, `20100101-000000-${String(i).padStart(3, "0")}`));
     // ごみ箱の id の形でない名前は数えず、消さない
     link(join(".liminalia", "trash", "not-an-id"));
-    trashAsset(ws, "bgimage", "hill_dusk.webp");
+    trashAsset(ws, "backgrounds", "hill_dusk.webp");
     expect(lstatSync(join(trash, "20000101-000000-000"), { throwIfNoEntry: false })).toBeUndefined();
     expect(lstatSync(join(trash, "not-an-id")).isSymbolicLink()).toBe(true);
     expectOutsideIntact();
   });
 
   it("ごみ箱の中のリンクの項目は戻さない", () => {
-    const item = join(dir, ".liminalia", "trash", ID, "bgimage");
+    const item = join(dir, ".liminalia", "trash", ID, "backgrounds");
     mkdirSync(item, { recursive: true });
     symlinkSync(join(outside, "keep.txt"), join(item, "secret.webp"));
     writeFileSync(join(item, "real.webp"), "本物");
-    expect(restoreTrash(ws, ID).restored).toEqual(["bgimage/real.webp"]);
-    expect(lstatSync(join(dir, "assets", "bgimage", "secret.webp"), { throwIfNoEntry: false })).toBeUndefined();
-    expect(readFileSync(join(dir, "assets", "bgimage", "real.webp"), "utf8")).toBe("本物");
+    expect(restoreTrash(ws, ID).restored).toEqual(["backgrounds/real.webp"]);
+    expect(lstatSync(join(dir, "assets", "backgrounds", "secret.webp"), { throwIfNoEntry: false })).toBeUndefined();
+    expect(readFileSync(join(dir, "assets", "backgrounds", "real.webp"), "utf8")).toBe("本物");
     expectOutsideIntact();
   });
 
   it("戻す先がフォルダの外へのリンクを通るなら、何も戻さない", () => {
-    link(join("assets", "bgimage", "sub"));
-    const item = join(dir, ".liminalia", "trash", ID, "bgimage", "sub");
+    link(join("assets", "backgrounds", "sub"));
+    const item = join(dir, ".liminalia", "trash", ID, "backgrounds", "sub");
     mkdirSync(item, { recursive: true });
     writeFileSync(join(item, "x.webp"), "戻すもの");
     expect(() => restoreTrash(ws, ID)).toThrow(/外を指すリンク/);
@@ -255,7 +255,7 @@ describe("テーマの素材の写し", () => {
     link(join("themes", "mine", "assets", "linked"));
     ws = await StudioWorkspace.open(loadProject(dir));
     applyThemeUndoable(ws, "mine");
-    const to = join(dir, "assets", "image", "themes", "mine");
+    const to = join(dir, "assets", "images", "themes", "mine");
     expect(readFileSync(join(to, "frame.png"), "utf8")).toBe("本物");
     expect(existsSync(join(to, "secret.png"))).toBe(false);
     expect(existsSync(join(to, "linked"))).toBe(false);
@@ -266,8 +266,8 @@ describe("テーマの素材の写し", () => {
     const assets = join(dir, "themes", "mine", "assets");
     mkdirSync(assets, { recursive: true });
     writeFileSync(join(assets, "frame.png"), "本物");
-    rmSync(join(dir, "assets", "image"), { recursive: true, force: true });
-    link(join("assets", "image"));
+    rmSync(join(dir, "assets", "images"), { recursive: true, force: true });
+    link(join("assets", "images"));
     ws = await StudioWorkspace.open(loadProject(dir));
     expect(() => applyThemeUndoable(ws, "mine")).toThrow(/外を指すリンク/);
     expectOutsideIntact();
@@ -278,7 +278,7 @@ describe("テーマの素材の写し", () => {
     const assets = join(dir, "themes", "mine", "assets");
     mkdirSync(assets, { recursive: true });
     writeFileSync(join(assets, "frame.png"), "本物");
-    link(join("assets", "image", "themes"));
+    link(join("assets", "images", "themes"));
     ws = await StudioWorkspace.open(loadProject(dir));
     expect(() => applyThemeUndoable(ws, "mine")).toThrow(/外を指すリンク/);
     expectOutsideIntact();

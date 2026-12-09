@@ -25,6 +25,7 @@ export const WRITE_ROUTES: Readonly<Record<string, UndoKind>> = {
   "POST /screens/script": "journal",
   "PUT /screens/file": "journal",
   "POST /screens/reset": "journal",
+  "POST /agents/lore-harvest/apply": "journal",
   "POST /undo/apply": "output",
 
   // ---- 画面が設定のファイルの前後を覚える ----
@@ -59,8 +60,11 @@ export const WRITE_ROUTES: Readonly<Record<string, UndoKind>> = {
   "POST /voice-script": "output",
   "POST /script-export": "output",
   "POST /plugins/reveal": "output",
+  "POST /plugins/guide/reveal": "output",
   "POST /reload": "output",
   "POST /regress": "output",
+  "POST /agents/lore-harvest/run": "output",
+  "POST /agents/lore-harvest/ignore": "output",
 
   // ---- ⌘Z では戻さない ----
   "POST /voice-lock": "none", // ボイスの番号の固定は、収録の台帳として残すもの（外すのは voice-lock.json を直す）
@@ -82,6 +86,7 @@ export const WRITE_ROUTES: Readonly<Record<string, UndoKind>> = {
   "POST /plugins/create": "none", // 作ったプラグインのフォルダは、ファイルの画面で消す
   "POST /plugins/update": "none", // プラグインの名前と説明は、同じ欄で書き直せる
   "POST /plugins/install": "none", // 入れた公式のプラグインは、プラグインの画面で外す
+  "POST /plugins/guide/step": "none", // はじめにの完了の印は、同じ段の「完了にする」で外せる（手元だけの記録）
   "POST /ui/theme/save": "none", // 保存したテーマは、テーマの一覧でごみ箱へ入れられる
   "POST /ui/theme/trash": "none", // ごみ箱から戻す
   "POST /macros/rename": "none", // マクロの名前は、同じ操作で戻せる（参照も書き換える）
@@ -101,6 +106,16 @@ export const WRITE_ROUTES: Readonly<Record<string, UndoKind>> = {
   "POST /agents/local/remove": "none", // 外したエージェントは作品の外の設定
   "POST /agents/routines/run": "output", // 定期実行は読み取りだけ（作品は書かない。結果は .liminalia の記録）
   "POST /agents/routines/ignore": "output", // 無視した指摘は .liminalia の記録
+  "POST /agents/playtests/start": "output", // AI でテストプレイは読み取りだけ（作品は書かない。結果は .liminalia の記録）
+  "POST /agents/character-knowledge": "output", // 読み取りだけ。結果は制作画面のキャッシュ
+  "POST /agents/playtests/resume": "output", // 失敗か中止のテストプレイを記録の続きから再開する（読み取りだけ。作品は書かない。結果は .liminalia の記録）
+  "POST /agents/playtests/cancel": "output", // 動いているテストプレイを止めるだけ（作品は書かない）
+  "POST /agents/playtests/ignore": "output", // 無視した反応は .liminalia の記録
+  "POST /agents/playtests/remove": "output", // テストプレイの記録を消す（.liminalia の記録。作品は書かない）
+  "POST /agents/playtests/evaluate": "output", // テストプレイの多観点シナリオ評価（.liminalia の記録。作品は書かない）
+  "POST /agents/playtests/chat": "output", // テストプレイ後の AI 読者とのチャット（.liminalia の記録。作品は書かない）
+  "POST /agents/playtests/chat/reset": "output", // チャット履歴のリセット（.liminalia の記録。作品は書かない）
+  "POST /agents/character/reach": "output", // キャラクターに聞くの話の範囲の行に、はじめから届くかを確かめるだけ（作品は書かない）
   "POST /agents/assets/adopt": "none", // 案の素材を作者の素材へ書く。上書きの元の素材はごみ箱に入れ、案の画面の「元に戻す」で戻す。反映のお知らせの「元に戻す」は、POST /agents/adopt/undo（足した素材はごみ箱へ、上書きした素材は元へ）
   "POST /agents/assets/restore": "none", // 上書きした素材を元に戻す操作そのもの（新しい素材も、ごみ箱から戻せる）
   "POST /agents/reveal": "output", // 作業コピーのフォルダを開くだけ（作品は書かない）

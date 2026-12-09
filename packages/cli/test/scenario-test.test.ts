@@ -316,3 +316,81 @@ describe("lim new --ci", () => {
     expect(JSON.parse(stopped.out).files[0].tests[0].failures[0].message).toBe("台本の終わりまで流れませんでした（stopped）");
   }, 60_000);
 });
+
+describe("lim test のセーブ互換フィクスチャ一括生成と回帰検査", () => {
+  it("--record-saves で主要地点のセーブを一括生成し、シナリオ改稿・シーン分割後も --check-saves と通常の lim test で自動検証できる", async () => {
+    // 1. v1.0.0 として主要地点セーブを一括生成（tests/saves/1.0.0/*.json）
+    const cfgPath = join(dir, "liminalia.json");
+    const cfg1 = JSON.parse(readFileSync(cfgPath, "utf8")) as Record<string, unknown>;
+    cfg1.version = "1.0.0";
+    writeFileSync(cfgPath, JSON.stringify(cfg1, null, 2));
+
+    const rec = await quiet(() => runTest(dir, { recordSaves: true, json: true }));
+    expect(rec.value).toBe(true);
+    const recJson = JSON.parse(rec.out) as { ok: boolean; dir: string; count: number; fixtures: { id: string; file: string }[] };
+    expect(recJson.ok).toBe(true);
+    expect(recJson.dir).toBe("tests/saves/1.0.0");
+    expect(recJson.count).toBeGreaterThanOrEqual(6);
+    expect(recJson.fixtures.some((f) => f.id.includes("start#menu@choice-"))).toBe(true);
+    expect(recJson.fixtures.some((f) => f.id === "start#radio@call")).toBe(true);
+
+    // 2. v1.1.0 で start.lim の前に行を追加し、epilogue.lim を sunrise.lim#morning へ改名して saves.migrations.scenes を書く
+    const startPath = join(dir, "scenario", "start.lim");
+    const startEdited = readFileSync(startPath, "utf8")
+      .replace("# night\n", "# night\n　夕暮れの余韻がまだ丘に残っていた。\n")
+      .replace("@jump epilogue", "@jump sunrise#morning");
+    writeFileSync(startPath, startEdited);
+
+    const epiloguePath = join(dir, "scenario", "epilogue.lim");
+    const sunriseText = readFileSync(epiloguePath, "utf8").replace("# dawn", "# morning");
+    writeFileSync(join(dir, "scenario", "sunrise.lim"), sunriseText);
+    rmSync(epiloguePath);
+
+    // 既存の .limtest の期待値も新しいラベル名に合わせる
+    const limtestPath = join(dir, "tests", "start.limtest");
+    writeFileSync(limtestPath, readFileSync(limtestPath, "utf8").replaceAll("epilogue#dawn", "sunrise#morning"));
+
+    const cfg2 = {
+      ...cfg1,
+      version: "1.1.0",
+      saves: {
+        migrations: [
+          {
+            from: "1.0.0",
+            to: "1.1.0",
+            scenes: { epilogue: "sunrise", "sunrise#dawn": "sunrise#morning" },
+          },
+        ],
+      },
+    };
+    writeFileSync(cfgPath, JSON.stringify(cfg2, null, 2));
+
+    // 3. --check-saves 単体実行（英語・JSON も確認）
+    const checked = await quiet(() => runTest(dir, { checkSaves: true, json: true, language: "en" }));
+    expect(checked.value).toBe(true);
+    const checkedJson = JSON.parse(checked.out) as { ok: boolean; tests: number; failed: number; relocated: number };
+    expect(checkedJson.ok).toBe(true);
+    expect(checkedJson.tests).toBe(recJson.count);
+    expect(checkedJson.failed).toBe(0);
+    expect(checkedJson.relocated).toBeGreaterThan(0);
+
+    // 4. 通常の `lim test`（引数なし）でも tests/*.limtest と tests/saves/**/*.json の両方が自動で流れる
+    const allRun = await quiet(() => runTest(dir, { json: true }));
+    expect(allRun.value).toBe(true);
+    const allJson = JSON.parse(allRun.out) as { ok: boolean; tests: number; saves: unknown[] };
+    expect(allJson.ok).toBe(true);
+    expect(allJson.tests).toBe(3 + recJson.count);
+    expect(allJson.saves.length).toBe(recJson.count);
+
+    // 5. 壊れた未来バージョンのセーブが混ざると失敗になり、GitHub 注釈も出る
+    const brokenFile = join(dir, "tests", "saves", "1.0.0", "99-future.json");
+    const sampleFixture = JSON.parse(readFileSync(join(dir, recJson.fixtures[0]!.file), "utf8")) as { save: { version: number } };
+    sampleFixture.save.version = 999;
+    writeFileSync(brokenFile, JSON.stringify(sampleFixture));
+
+    const brokenRun = await quiet(() => runTest(dir, { checkSaves: true, github: true, language: "en" }));
+    expect(brokenRun.value).toBe(false);
+    expect(brokenRun.out).toContain("::error file=");
+    expect(brokenRun.out).toContain("FAIL");
+  }, 90_000);
+});

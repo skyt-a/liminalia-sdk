@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import { checkData, CORE_COMMANDS, createRegistry, parse, parseExpr } from "@liminalia/lang";
 import { evaluate, HeadlessHost, Runtime, type Value } from "@liminalia/runtime";
 import { combinePlugins, runPluginChecks } from "@liminalia/plugin-host";
-import std, { codex as C, investigation as I } from "../src/commands/index.ts";
+import std, { archive as C, investigation as I } from "../src/commands/index.ts";
 
 const { implementations, specs } = combinePlugins([std]);
 const registry = createRegistry(CORE_COMMANDS, specs);
 
-const DATA: C.CodexData = {
+const DATA: C.ArchiveData = {
   categories: [
     { id: "people", label: "人物" },
     { id: "terms", label: "用語", sort: "reading" },
@@ -23,46 +23,46 @@ const DATA: C.CodexData = {
 const scope = (game: Record<string, Value>) => (e: ReturnType<typeof parseExpr>) => evaluate(e, { lookup: (name: string) => (name === "game" ? game : undefined) } as never);
 
 describe("図鑑", () => {
-  it("条件の式・@codex-unlock・持ち物で開き、段ごとに少しずつ開く", () => {
+  it("条件の式・@archive-unlock・持ち物で開き、段ごとに少しずつ開く", () => {
     const game: Record<string, Value> = { n_haru: "true" };
-    let shown = C.codexShown(DATA, { evaluate: scope(game), unlocked: {}, items: {} });
+    let shown = C.archiveShown(DATA, { evaluate: scope(game), unlocked: {}, items: {} });
     expect(shown.map((s) => [s.entry.id, s.sections.map((x) => x.key)])).toEqual([["haru", ["haru#0"]]]);
     game.past = true;
-    shown = C.codexShown(DATA, { evaluate: scope(game), unlocked: { noise: true, "haru#secret": true }, items: { old_key: 1 } });
+    shown = C.archiveShown(DATA, { evaluate: scope(game), unlocked: { noise: true, "haru#secret": true }, items: { old_key: 1 } });
     expect(shown.map((s) => [s.entry.id, s.sections.map((x) => x.key)])).toEqual([
       ["haru", ["haru#0", "haru#past", "haru#secret"]],
       ["noise", ["noise#0"]],
       ["key", []],
     ]);
     // 遊んでいない（おまけ）なら、記録に残っているものだけ
-    expect(C.shownKeys(C.codexShown(DATA, { evaluate: null, unlocked: { haru: true, "haru#0": true } }))).toEqual(["haru", "haru#0"]);
+    expect(C.shownKeys(C.archiveShown(DATA, { evaluate: null, unlocked: { haru: true, "haru#0": true } }))).toEqual(["haru", "haru#0"]);
   });
 
-  it("@codex-unlock はこのプレイと全セーブ共通の記録に入れ、描画側に新しいかを渡す", async () => {
+  it("@archive-unlock はこのプレイと全セーブ共通の記録に入れ、描画側に新しいかを渡す", async () => {
     const shown: Record<string, Value>[] = [];
     class H extends HeadlessHost {
       override async present(event: Parameters<HeadlessHost["present"]>[0]) {
-        if (event.type === "command" && event.name === "codex-unlock") shown.push(event.args);
+        if (event.type === "command" && event.name === "archive-unlock") shown.push(event.args);
         return super.present(event);
       }
     }
-    const host = new H({ loadSource: async () => "@codex-unlock noise\n@codex-unlock noise\n@codex-unlock haru section=secret", loadData: async () => DATA });
+    const host = new H({ loadSource: async () => "@archive-unlock noise\n@archive-unlock noise\n@archive-unlock haru section=secret", loadData: async () => DATA });
     const runtime = new Runtime(host, { commands: implementations });
     await runtime.start("a");
     expect(shown.map((a) => a.fresh)).toEqual(["entry", "", "entry"]);
-    expect(runtime.system.codex_unlocked).toEqual({ noise: true, haru: true, "haru#secret": true });
-    expect((runtime.state.game["@codex"] as Record<string, Value>).unlocked).toEqual({ noise: true, haru: true, "haru#secret": true });
+    expect(runtime.system.archive_unlocked).toEqual({ noise: true, haru: true, "haru#secret": true });
+    expect((runtime.state.game["@archive"] as Record<string, Value>).unlocked).toEqual({ noise: true, haru: true, "haru#secret": true });
     // 一緒に開いた段（条件も伏せも無いもの）も知らせたことにする（見回りが「記録が増えた」と知らせ直さない）。条件の偽の段は入れない
-    expect(Object.keys((runtime.state.game["@codex"] as Record<string, Record<string, Value>>).known!).sort()).toEqual(["haru", "haru#0", "haru#secret", "noise", "noise#0"]);
+    expect(Object.keys((runtime.state.game["@archive"] as Record<string, Record<string, Value>>).known!).sort()).toEqual(["haru", "haru#0", "haru#secret", "noise", "noise#0"]);
   });
 
   it("台本が指す項目と段が無ければ知らせる", () => {
-    const src = "@codex-unlock haru section=nothing\n@codex nobody\n@codex-unlock noise\n@investigate room";
+    const src = "@archive-unlock haru section=nothing\n@archive nobody\n@archive-unlock noise\n@investigate room";
     const scripts = new Map([["a", parse(src, "a")]]);
-    const d = runPluginChecks([std], { root: "/", config: {}, scripts, text: () => src, cast: {}, speakers: [], registry, data: (name) => (name === "codex.json" ? DATA : undefined), assetExists: () => true });
-    expect(d.filter((x) => x.code.startsWith("unknown-")).map((x) => `${x.code}:${x.line}`)).toEqual(["unknown-data-key:4", "unknown-codex-entry:1", "unknown-codex-entry:2"]);
+    const d = runPluginChecks([std], { root: "/", config: {}, scripts, text: () => src, cast: {}, speakers: [], registry, data: (name) => (name === "archive.json" ? DATA : undefined), assetExists: () => true });
+    expect(d.filter((x) => x.code.startsWith("unknown-")).map((x) => `${x.code}:${x.line}`)).toEqual(["unknown-data-key:4", "unknown-archive-entry:1", "unknown-archive-entry:2"]);
     // データの条件が読むのに、どの台本も立てないフラグ
-    expect(d.filter((x) => x.code === "data-flag-unset").map((x) => x.message)).toEqual(["data/codex.json が読むフラグ game.n_haru を、どのシナリオの @set もデータも立てません", "data/codex.json が読むフラグ game.past を、どのシナリオの @set もデータも立てません"]);
+    expect(d.filter((x) => x.code === "data-flag-unset").map((x) => x.message)).toEqual(["data/archive.json が読むフラグ game.n_haru を、どのシナリオの @set もデータも立てません", "data/archive.json が読むフラグ game.past を、どのシナリオの @set もデータも立てません"]);
   });
 });
 
@@ -76,7 +76,7 @@ describe("図鑑の条件が読む変数", () => {
     expect(reads('item("鍵") > 0 && visits("a#x") > 0 && chosen("右")')).toEqual(["chosen", "game.@items", "visits"]);
     expect(reads('read("a#x") || lang() == "en"')).toEqual(["page"]);
     expect(reads("x > 1")).toEqual(["*"]);
-    expect([...C.codexReads(DATA)].sort()).toEqual(["game.@items", "game.n_haru", "game.past"]);
+    expect([...C.archiveReads(DATA)].sort()).toEqual(["game.@items", "game.n_haru", "game.past"]);
   });
 
   it("変わった変数が、読むものに関わるかを見る", () => {
@@ -109,7 +109,7 @@ describe("図鑑の条件が読む変数", () => {
 });
 
 describe("図鑑の年表・相関図・地図", () => {
-  const TYPED: C.CodexData = {
+  const TYPED: C.ArchiveData = {
     categories: [
       { id: "years", label: "年表", type: "timeline" },
       { id: "people", label: "相関図", type: "relations" },
@@ -128,41 +128,41 @@ describe("図鑑の年表・相関図・地図", () => {
   it("年表は order の順、相関図の線は両端が開いていて条件が真のものだけ。線の鍵も記録に入る", () => {
     const game: Record<string, Value> = {};
     const unlocked = { early: true, late: true, haru: true, yuika: true, station: true };
-    let shown = C.codexShown(TYPED, { evaluate: scope(game), unlocked });
+    let shown = C.archiveShown(TYPED, { evaluate: scope(game), unlocked });
     expect(C.timelineOrder(shown.filter((s) => s.entry.category === "years"), TYPED.entries).map((s) => s.entry.id)).toEqual(["early", "late"]);
     expect(shown.find((s) => s.entry.id === "haru")!.links.map((l) => l.key)).toEqual(["haru>yuika"]);
     game.met_rival = true;
-    shown = C.codexShown(TYPED, { evaluate: scope(game), unlocked });
+    shown = C.archiveShown(TYPED, { evaluate: scope(game), unlocked });
     expect(shown.find((s) => s.entry.id === "haru")!.links.map((l) => l.key)).toEqual(["haru>yuika", "haru>rival"]);
     expect(C.shownKeys(shown)).toContain("haru>rival");
     // おまけ（遊んでいない）では、条件のある線は記録に残っているときだけ
-    const extra = C.codexShown(TYPED, { evaluate: null, unlocked: { haru: true, yuika: true, rival: true, "haru>yuika": true } });
+    const extra = C.archiveShown(TYPED, { evaluate: null, unlocked: { haru: true, yuika: true, rival: true, "haru>yuika": true } });
     expect(extra.find((s) => s.entry.id === "haru")!.links.map((l) => l.key)).toEqual(["haru>yuika"]);
     // 線の条件が読む変数も見回しの対象
-    expect([...C.codexReads(TYPED)]).toContain("game.met_rival");
+    expect([...C.archiveReads(TYPED)]).toContain("game.met_rival");
   });
 
   it("形の宣言は見せ方・地図の絵・日付・位置・線を確かめる", () => {
     const bad = structuredClone(TYPED) as unknown as { categories: { type: string }[]; entries: { links?: { to: string }[] }[] };
     bad.categories[0]!.type = "tree";
     bad.entries[2]!.links![0]!.to = "nobody";
-    const d = checkData(C.CODEX_DATA, bad, { fileName: "data/codex.json", labels: new Map(), assetExists: () => true });
+    const d = checkData(C.ARCHIVE_DATA, bad, { fileName: "data/archive.json", labels: new Map(), assetExists: () => true });
     expect(d.map((x) => x.code).sort()).toEqual(["data-type", "data-unknown-ref"]);
   });
 
-  it("地図の絵は、地図の選択（data/investigation.json の maps）と同じく bgimage から探し、前の置き場所（image）も読む", () => {
+  it("地図の絵は、地図の選択（data/investigation.json の maps）と同じく backgrounds から探し、前の置き場所（image）も読む", () => {
     const data = { categories: [{ id: "town", label: "地図", type: "map", map: "maps/town.png" }], entries: [] };
     const missing = (exists: (folder: string, path: string) => boolean) =>
-      checkData(C.CODEX_DATA, data, { fileName: "data/codex.json", labels: new Map(), assetExists: exists })
+      checkData(C.ARCHIVE_DATA, data, { fileName: "data/archive.json", labels: new Map(), assetExists: exists })
         .filter((x) => x.code === "data-missing-asset")
         .map((x) => x.message);
-    expect(missing((folder) => folder === "bgimage")).toEqual([]);
-    expect(missing((folder) => folder === "image")).toEqual([]);
-    expect(missing(() => false)).toEqual([expect.stringContaining("bgimage/maps/town.png")]);
+    expect(missing((folder) => folder === "backgrounds")).toEqual([]);
+    expect(missing((folder) => folder === "images")).toEqual([]);
+    expect(missing(() => false)).toEqual([expect.stringContaining("backgrounds/maps/town.png")]);
     // 地図の選択の地図も、前に image へ置いたものを読む
     const maps = { maps: { town: { background: "maps/town.png", spots: [] } } };
     const mapMissing = (exists: (folder: string, path: string) => boolean) =>
       checkData(I.INVESTIGATION_DATA, maps, { fileName: "data/investigation.json", labels: new Map(), assetExists: exists }).filter((x) => x.code === "data-missing-asset").length;
-    expect([mapMissing((folder) => folder === "bgimage"), mapMissing((folder) => folder === "image"), mapMissing(() => false)]).toEqual([0, 0, 1]);
+    expect([mapMissing((folder) => folder === "backgrounds"), mapMissing((folder) => folder === "images"), mapMissing(() => false)]).toEqual([0, 0, 1]);
   });
 });

@@ -6,6 +6,7 @@ export { checkFormat, migrateCommandDefaults, migrateSource, RENAMED_COMMANDS, R
 export {
   checkEndings,
   countEndings,
+  DEFAULT_AVOID_ENDINGS,
   ENDING_KIND_LABELS,
   ENDING_KIND_NAME,
   ENDING_KINDS,

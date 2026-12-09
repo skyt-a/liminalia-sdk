@@ -69,7 +69,7 @@ export function createSway(ctx: SpritePartContext): SpritePart {
   function update(next: CastVariant): void {
     variant = next;
     options = readOptions(next);
-    const url = ctx.asset("fgimage", next.image);
+    const url = ctx.asset("characters", next.image);
     if (baseUrl && baseUrl !== url && !overlays().includes(baseUrl)) {
       held.delete(baseUrl);
       release(baseUrl);

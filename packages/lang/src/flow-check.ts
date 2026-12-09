@@ -349,7 +349,7 @@ export function checkDraftStarts(config: { entry?: unknown; afterLoad?: unknown;
 /**
  * scene-start-no-bg（情報）: ほかのファイルから @jump か選択肢で飛んでくるシーン（ラベルかファイルの先頭）の初めに、
  * 最初の本文までに背景を決める命令が無い。前のファイルの画面のまま始まり、途中から再生したときと画面が変わる。
- * 背景を決める命令に数えるのは、背景の画像（bgimage の素材）を書いた命令と、単色の背景（@bg color=、@scene-change bg-color=）。
+ * 背景を決める命令に数えるのは、背景の画像（backgrounds の素材）を書いた命令と、単色の背景（@bg color=、@scene-change bg-color=）。
  * 画像を書かない @scene-change（暗転して立ち絵を消すだけ。制作画面で作ったシーンの雛形）は数えない。
  * 次のときは知らせない（誤って知らせないため）:
  * - @call と call=true の選択肢（戻ってくる呼び出しで、場面は替わらない）、式の飛び先、同じファイルの中の飛び先
@@ -367,7 +367,7 @@ export function checkSceneStarts(scripts: ReadonlyMap<string, Script>, registry:
     for (const a of normalizeBooleanArgs(spec, s.args)) {
       const key = a.key ?? spec.positional[position++];
       const type = key === undefined ? undefined : spec.params[key]?.type;
-      if (type?.kind === "asset" && type.folder === "bgimage") return true;
+      if (type?.kind === "asset" && type.folder === "backgrounds") return true;
       if ((s.name === "bg" && key === "color") || (s.name === "scene-change" && key === "bg-color")) return true;
     }
     return false;

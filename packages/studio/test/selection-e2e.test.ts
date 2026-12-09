@@ -26,7 +26,7 @@ describe.skipIf(!e2e)("コード表示の選択", { timeout: 180_000 }, () => {
   it("折り返しを含む複数行で、描画用の選択とネイティブの選択が重ならない", async () => {
     for (const { browser, name } of list) {
       const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
-      await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "0"); });
+      await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); });
       await page.goto(url);
       await page.waitForFunction(() => !!(window as any).__liminaliaStudioApp?.debug?.editor);
       await page.evaluate(() => {
@@ -57,7 +57,7 @@ describe.skipIf(!e2e)("コード表示の選択", { timeout: 180_000 }, () => {
   it("問題の内訳と文字数の範囲を表示し、問題の行へ移る", async () => {
     for (const { browser } of list) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-      await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "0"); });
+      await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); });
       await page.goto(url);
       await page.waitForFunction(() => !!(window as any).__liminaliaStudioApp?.debug?.editor);
       await expect.poll(() => page.locator(".ed-problems").textContent()).toMatch(/1/);
@@ -77,11 +77,6 @@ describe.skipIf(!e2e)("コード表示の選択", { timeout: 180_000 }, () => {
       await page.locator(".ed-chars").click();
       await page.locator(".ed-status-popover:visible .ed-status-popover-close").click();
       expect(await page.locator(".ed-status-popover:visible").count()).toBe(0);
-      await page.evaluate(() => { const app = (window as any).__liminaliaStudioApp; app.debug.setBlockMode(true); app.debug.editor.gotoLine(1); });
-      await page.locator(".ed-problems").click();
-      await page.locator(".ed-status-popover:visible .ed-problem-item").click();
-      await expect.poll(() => page.evaluate(() => (window as any).__liminaliaStudioApp.debug.editor.cursorLine())).toBe(6);
-      await expect.poll(() => page.locator('.blk-line-row.on[data-from="6"]').count()).toBe(1);
       await page.close();
     }
   });

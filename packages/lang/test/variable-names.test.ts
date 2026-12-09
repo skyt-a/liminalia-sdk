@@ -29,13 +29,13 @@ describe("game. と system. の変数の綴り違い", () => {
         "@end",
         "@if system.claer && system.variant == \"demo\"",
         "@end",
-        "@if game.codex_page > 0 && game.flagz",
+        "@if game.archive_page > 0 && game.flagz",
         "@end",
       ].join("\n"),
     };
-    const d = variableDiagnostics(files, { variables: { "game.trust": 0, "system.clear": false }, writtenVariables: ["game.codex.*", "game.flags"] });
+    const d = variableDiagnostics(files, { variables: { "game.trust": 0, "system.clear": false }, writtenVariables: ["game.archive.*", "game.flags"] });
     // game.nama → game.name（命令の結果）、game.trusts → game.trust（variables）、system.claer → system.clear、game.flagz → game.flags（プラグインの宣言）
-    // system.variant はエンジンが入れ、game.codex_page は近い名前が無いので知らせない
+    // system.variant はエンジンが入れ、game.archive_page は近い名前が無いので知らせない
     expect(d.map((x) => x.hint)).toEqual(["game.name のことですか？", "game.trust のことですか？", "system.clear のことですか？", "game.flags のことですか？"]);
   });
 

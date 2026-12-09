@@ -133,8 +133,15 @@ describe("画面のテンプレートの検査", () => {
     expect(list.map((d) => d.line)).toEqual([3, 9, 9, 9, 9, 9]);
     expect(list.every((d) => d.message.includes("動きません"))).toBe(true);
     // 相対のパス、#、data: の絵は外さない
-    const safe = COPIED.replace('<p class="lm-dialog-message" data-field="message"></p>', '<p class="lm-dialog-message" data-field="message"></p><img src="assets/image/a.png"><a href="#x">x</a><img src="data:image/png;base64,AAAA">');
+    const safe = COPIED.replace('<p class="lm-dialog-message" data-field="message"></p>', '<p class="lm-dialog-message" data-field="message"></p><img src="assets/images/a.png"><a href="#x">x</a><img src="data:image/png;base64,AAAA">');
     expect(run({ [FILE]: safe })).toEqual([]);
+  });
+
+  it("ping は、相対の URL でも外れると知らせる（遊ぶ側は必ず外す）", () => {
+    const html = COPIED.replace('<p class="lm-dialog-message" data-field="message"></p>', '<p class="lm-dialog-message" data-field="message"></p><a href="#x" ping="log">x</a>');
+    const list = run({ [FILE]: html });
+    expect(brief(list)).toEqual([`${FILE}:8 warning template-unsafe`]);
+    expect(list[0]!.message).toContain("ping");
   });
 
   it("写した元の版が標準より古い、版が無い", () => {

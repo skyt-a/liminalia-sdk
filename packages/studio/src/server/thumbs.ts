@@ -130,7 +130,7 @@ async function buildThumb(
     }
   }
 
-  const opaque = kind === "bgimage" || ext === ".jpg" || ext === ".jpeg";
+  const opaque = kind === "backgrounds" || ext === ".jpg" || ext === ".jpeg";
   const outExt = opaque ? "jpg" : "png";
   const outMime = opaque ? "image/jpeg" : "image/png";
   // キャッシュの置き場（.liminalia/thumb-cache）がリンクなら、読まず書かず、画面側の縮小に任せる（./store-dir.ts）

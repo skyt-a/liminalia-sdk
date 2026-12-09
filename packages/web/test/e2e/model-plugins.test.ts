@@ -154,11 +154,11 @@ describe.skipIf(!e2e)("Live2D と Spine の立ち絵（公式のプラグイン�
         copyInto(dir, join(SPINE, "src"), "plugins/spine/src");
         copyInto(dir, join(LIVE2D, "test/fixtures/fake-cubism-core.js"), "assets/others/live2d/live2dcubismcore.min.js");
         copyInto(dir, join(SPINE, "test/fixtures/fake-spine-webgl.js"), "assets/others/spine/spine-webgl.min.js");
-        copyInto(dir, join(LIVE2D, "test/fixtures/model"), "assets/fgimage/l2d");
-        copyInto(dir, join(SPINE, "test/fixtures/model"), "assets/fgimage/sp");
-        mkdirSync(join(dir, "assets/fgimage/l2d/fake.64"), { recursive: true });
-        writeFileSync(join(dir, "assets/fgimage/l2d/fake.64/texture_00.png"), quadrants());
-        writeFileSync(join(dir, "assets/fgimage/sp/fake.png"), quadrants());
+        copyInto(dir, join(LIVE2D, "test/fixtures/model"), "assets/characters/l2d");
+        copyInto(dir, join(SPINE, "test/fixtures/model"), "assets/characters/sp");
+        mkdirSync(join(dir, "assets/characters/l2d/fake.64"), { recursive: true });
+        writeFileSync(join(dir, "assets/characters/l2d/fake.64/texture_00.png"), quadrants());
+        writeFileSync(join(dir, "assets/characters/sp/fake.png"), quadrants());
         const path = join(dir, "cast.json");
         const cast = JSON.parse(readFileSync(path, "utf8")) as { cast: Record<string, { model?: Record<string, unknown> }> };
         // 動きで画素がずれないよう、待機の動きと呼吸とまばたきは止める
@@ -366,12 +366,12 @@ describe.skipIf(!e2e || !(realLive2d || realSpine))("本物の Cubism Core と S
         const cast = JSON.parse(readFileSync(path, "utf8")) as { cast: Record<string, { model?: Record<string, unknown> }> };
         if (realLive2d) {
           copyInto(dir, REAL.core, "assets/others/live2d/live2dcubismcore.min.js");
-          copyInto(dir, dirname(REAL.model), "assets/fgimage/real-l2d");
+          copyInto(dir, dirname(REAL.model), "assets/characters/real-l2d");
           cast.cast["アカリ"]!.model = { type: "live2d", src: `real-l2d/${REAL.model.slice(dirname(REAL.model).length + 1)}` };
         }
         if (realSpine) {
           copyInto(dir, REAL.runtime, "assets/others/spine/spine-webgl.min.js");
-          copyInto(dir, dirname(REAL.skeleton), "assets/fgimage/real-spine");
+          copyInto(dir, dirname(REAL.skeleton), "assets/characters/real-spine");
           cast.cast["ソウ"]!.model = { type: "spine", src: `real-spine/${REAL.skeleton.slice(dirname(REAL.skeleton).length + 1)}` };
         }
         writeFileSync(path, JSON.stringify(cast));

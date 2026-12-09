@@ -239,4 +239,12 @@ describe("Ink の本文の順番", () => {
     expect(text).toContain('{= game.x > 1 ? "\\"a" : "b\\""}');
     expect(text).toContain('{shuffle a|"b|c"}');
   });
+
+  it("READ_COUNT(-> knot) とフォールバックのみの選択肢が構文エラーなく変換される", () => {
+    const r = importInk("=== start ===\n* -> next\n=== next ===\n{READ_COUNT(-> start) > 0: 見た}\n-> END", { file: "t.ink" });
+    expect(limCheckErrors(r)).toEqual([]);
+    const text = r.files[0]!.text;
+    expect(text).not.toContain("@if \n");
+    expect(text).toContain("@jump #next");
+  });
 });

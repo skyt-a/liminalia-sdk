@@ -3,8 +3,8 @@ import { dirname, join, resolve, sep } from "node:path";
 import type { Inline, Statement } from "@liminalia/lang";
 import { STD_WEB_FEATURE_NAMES, STD_WEB_FEATURE_OF, type StdWebFeature } from "@liminalia/std/features";
 
-/** 図鑑のデータ（@liminalia/std の CODEX_FILE。ここでは std の命令の全体を読まないように名前だけ持つ）。 */
-const CODEX_FILE = "codex.json";
+/** 図鑑のデータ（@liminalia/std の ARCHIVE_FILE。ここでは std の命令の全体を読まないように名前だけ持つ）。 */
+const ARCHIVE_FILE = "archive.json";
 
 /** これより大きいファイルは読まない（プラグインに同梱した外の部品など）。 */
 const MAX_SOURCE = 2 * 1024 * 1024;
@@ -76,7 +76,7 @@ export interface StdWebUsage {
  * - 台本（下書きを除く）の命令。本文と選択肢の中の命令（{@…}）、@if・@define の中も
  * - プラグイン（標準の命令のほか）の書き出しに入るコードに、部品の命令の名前を文字列で書いたもの（描画側から host.present で描かせるなど）
  * - ui.chat.dialogue（本文をチャットの画面に積む。言語ごとの ui.languages も）→ chat
- * - data/codex.json（図鑑。メニュー、おまけ、@open-screen codex、プラグインの画面から開く）→ codex
+ * - data/archive.json（図鑑。メニュー、おまけ、@open-screen archive、プラグインの画面から開く）→ archive
  * 見落としても描けなくなるのではなく、初めて描くときに読む（その一回だけ読む間が空く）。
  */
 export function stdWebFeaturesOf(u: StdWebUsage): StdWebFeature[] {
@@ -88,7 +88,7 @@ export function stdWebFeaturesOf(u: StdWebUsage): StdWebFeature[] {
   for (const script of u.scripts) for (const name of commandNames(script.body)) add(name);
   const dialogue = (ui: { chat?: { dialogue?: unknown } } | undefined) => ui?.chat?.dialogue === true;
   if (dialogue(u.ui) || Object.values(u.ui?.languages ?? {}).some(dialogue)) used.add("chat");
-  if (existsSync(join(u.dataDir, CODEX_FILE))) used.add("codex");
+  if (existsSync(join(u.dataDir, ARCHIVE_FILE))) used.add("archive");
   for (const plugin of u.plugins) {
     for (const text of pluginSources(plugin.dir, plugin.entries)) {
       // 文字列に書いた（"…"・'…'・`…`）部品の命令の名前

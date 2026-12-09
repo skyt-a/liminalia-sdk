@@ -19,33 +19,55 @@ describe("許可表: 通す口と通さない口", () => {
   const open = PHONE_AGENT_ROUTES.filter((r) => r.open);
   const closed = PHONE_AGENT_ROUTES.filter((r) => !r.open);
 
-  it("通す口は、一覧、差分、承認への答え、止める、反映、破棄の六つだけ", () => {
-    expect(open.map((r) => route(r.method, r.path)).sort()).toEqual(
-      ["GET /agents/phone/tasks", "GET /agents/phone/diff", "POST /agents/phone/answer", "POST /agents/phone/cancel", "POST /agents/phone/adopt", "POST /agents/phone/discard"].sort(),
-    );
-    for (const r of open) expect(phoneAgentsAllowed(r.method, `${STUDIO_API}${r.path}`), route(r.method, r.path)).toBe(true);
-  });
-
-  it("頼みを始める口、相談、続けて頼む、チェックのし直し、エージェントの追加と設定の画面の口は通さない", () => {
-    const denied = [
+  it("通す口はスマホ専用の口に加え、AI 相談・依頼・差分・AI テストプレイの口を通す", () => {
+    const allowed = [
+      "GET /agents/phone/tasks",
+      "GET /agents/phone/diff",
+      "POST /agents/phone/answer",
+      "POST /agents/phone/cancel",
+      "POST /agents/phone/adopt",
+      "POST /agents/phone/discard",
       "GET /agents",
       "GET /agents/options",
-      "GET /agents/draft",
-      "GET /agents/draft-image",
-      "POST /agents/play",
-      // 案の地図（フローチャートの、案が足したシーンのカード。スマホにフローチャートは無い）
-      "GET /agents/map",
       "GET /agents/diff",
       "POST /agents/tasks",
       "POST /agents/consult",
+      "POST /agents/character/reach",
       "POST /agents/task",
+      "POST /agents/adopt/undo",
+      "GET /agents/playtests",
+      "GET /agents/playtests/run",
+      "GET /agents/playtests/scene",
+      "POST /agents/playtests/start",
+      "POST /agents/playtests/resume",
+      "POST /agents/playtests/cancel",
+      "POST /agents/playtests/ignore",
+      "POST /agents/playtests/remove",
+      "POST /agents/playtests/evaluate",
+      "POST /agents/playtests/chat",
+      "POST /agents/playtests/chat/reset",
+    ];
+    expect(open.map((r) => route(r.method, r.path)).sort()).toEqual(allowed.sort());
+    for (const r of open) expect(phoneAgentsAllowed(r.method, `${STUDIO_API}${r.path}`), route(r.method, r.path)).toBe(true);
+  });
+
+  it("ローカルコマンド登録・Finder 表示・外部ファイル添付・定期実行・計画・素材操作などは引き続き通さない", () => {
+    const denied = [
+      "GET /agents/draft",
+      "GET /agents/draft-image",
+      "GET /agents/character-knowledge",
+      "POST /agents/character-knowledge",
+      "GET /agents/lore-harvest",
+      "POST /agents/lore-harvest/run",
+      "POST /agents/lore-harvest/ignore",
+      "POST /agents/lore-harvest/apply",
+      "POST /agents/play",
+      "GET /agents/map",
       "POST /agents/local",
-      // 設定の画面（AI の設定）の口。スマホには、その画面が無い
       "POST /agents/local/remove",
       "GET /agents/preface",
       "GET /agents/reference-info",
       "POST /agents/attachments",
-      // 定期実行、素材の変更、計画の口（スマホには、その画面が無い）
       "GET /agents/routines",
       "POST /agents/routines/run",
       "POST /agents/routines/ignore",
@@ -53,8 +75,6 @@ describe("許可表: 通す口と通さない口", () => {
       "GET /agents/assets/file",
       "POST /agents/assets/adopt",
       "POST /agents/assets/restore",
-      // 反映を元に戻す（Mac の反映のお知らせの操作）
-      "POST /agents/adopt/undo",
       "POST /agents/reveal",
       "POST /agents/plan",
       "POST /agents/plan/update",
@@ -65,10 +85,10 @@ describe("許可表: 通す口と通さない口", () => {
     for (const r of closed) expect(phoneAgentsAllowed(r.method, `${STUDIO_API}${r.path}`), route(r.method, r.path)).toBe(false);
   });
 
-  it("GET でも、エージェントを起動する口（項目の読み取り）は通さない。GET だから読み取りだけ、とは見ない", () => {
-    expect(phoneAgentsAllowed("GET", `${STUDIO_API}/agents/options`)).toBe(false);
-    // 外の Registry へ問い合わせ、手元のコマンドの置き場所を返す一覧も、スマホ専用の一覧に替える
-    expect(phoneAgentsAllowed("GET", `${STUDIO_API}/agents`)).toBe(false);
+  it("ホスト側のコマンド登録やローカルファイル操作の口は通さない", () => {
+    expect(phoneAgentsAllowed("POST", `${STUDIO_API}/agents/local`)).toBe(false);
+    expect(phoneAgentsAllowed("POST", `${STUDIO_API}/agents/reveal`)).toBe(false);
+    expect(phoneAgentsAllowed("POST", `${STUDIO_API}/agents/attachments`)).toBe(false);
   });
 
   it("通す口でも、method が違えば通さない（HEAD、PUT、DELETE、小文字も）", () => {
@@ -190,7 +210,7 @@ describe("承認: スマホで答えてよいもの（触るファイルが分�
     expect(can("edit", ["scenario/part1/a.lim", `${WORK}/scenario/b.lim`])).toBe(true);
     expect(can("edit", ["./scenario/../scenario/a.lim"])).toBe(true);
     // 設定、プラグイン、画面の JS と HTML と CSS、素材（作者の素材へのリンクのことがある）、シナリオ以外のファイルは、Mac で答える
-    for (const path of ["liminalia.json", "cast.json", "plugins/x/commands.js", "ui/title.html", "ui/main.css", "assets/bgimage/a.png", "assets/others/a.lim", "package.json", ".mcp.json", "scenario/notes.txt", "scenario/start.LIM", "scenario", "scenarioX/a.lim", "start.lim"]) {
+    for (const path of ["liminalia.json", "cast.json", "plugins/x/commands.js", "ui/title.html", "ui/main.css", "assets/backgrounds/a.png", "assets/others/a.lim", "package.json", ".mcp.json", "scenario/notes.txt", "scenario/start.LIM", "scenario", "scenarioX/a.lim", "start.lim"]) {
       expect(can("edit", [path]), path).toBe(false);
     }
     // 一つでも外れれば答えられない
@@ -199,7 +219,7 @@ describe("承認: スマホで答えてよいもの（触るファイルが分�
   });
 
   it("ファイルの読み取りは、読む先がすべて、作業コピーの中のときだけ答えられる（素材、設定、シナリオ）", () => {
-    for (const path of ["assets/bgimage/morning.png", `${WORK}/assets/sound/bell.wav`, "liminalia.json", "scenario", ".", `${WORK}`]) expect(can("read", [path]), path).toBe(true);
+    for (const path of ["assets/backgrounds/morning.png", `${WORK}/assets/se/bell.wav`, "liminalia.json", "scenario", ".", `${WORK}`]) expect(can("read", [path]), path).toBe(true);
     expect(can("read", ["assets/a.png", "assets/b.png", "assets/c.wav"])).toBe(true);
     // 作業コピーの外（鍵、ホーム、別の作業コピー、別のプロジェクト）は、Mac で答える
     for (const path of ["/etc/hosts", "/Users/me/.ssh/id_ed25519", "/store/work/abc2/scenario/a.lim", "/store/work", "/store", "../x", "scenario/../../abc2/a.lim", "~/.zshrc", "~", "$HOME/.zshrc", "C:\\Users\\me\\.ssh\\id_rsa", "\\\\server\\share\\a", "C:other", "", "a\0b"]) {

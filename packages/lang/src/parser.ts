@@ -144,10 +144,14 @@ export function setDraftSource(source: string, on: boolean): string {
   const { bom, text } = splitBom(source);
   const newline = text.includes("\r\n") ? "\r\n" : "\n";
   if (on) return `${bom}${DRAFT_LINE}${newline}${text}`;
-  const rows = text.split(newline);
-  const at = rows.findIndex((r) => DRAFT_COMMENT.test(r.trim()));
-  rows.splice(at, 1);
-  return bom + rows.join(newline);
+  const lines = text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  const at = lines.findIndex((r) => DRAFT_COMMENT.test(r.trim()));
+  if (at < 0) return source;
+  if (at === lines.length - 1 && at > 0 && !lines[at]!.endsWith("\n")) {
+    lines[at - 1] = lines[at - 1]!.replace(/\r?\n$/, "");
+  }
+  lines.splice(at, 1);
+  return bom + lines.join("");
 }
 
 /**
@@ -440,7 +444,7 @@ export function parse(source: string, file: string, options: ParseOptions = {}):
     const m = /^@(\S*)(?:\s+(.*))?$/u.exec(line)!;
     const name = m[1]!;
     let rest = (m[2] ?? "").trim();
-    const restCol = col + 1 + name.length + 1;
+    let restCol = col + 1 + name.length + 1;
     const frame = top();
 
     if (!COMMAND_NAME.test(name)) {
@@ -455,10 +459,17 @@ export function parse(source: string, file: string, options: ParseOptions = {}):
       if (NO_GUARD.has(name)) {
         report("error", "bad-guard", lineNo, `@${name} には if= を書けません`, { column: restCol + g.at, hint: name === "choice" ? "選択肢の行ごとに if=(式) を書くか、@if 〜 @end で囲みます" : "@if 〜 @end で囲みます" });
       } else {
-        // 桁がずれないよう、if=(…) は空白に置き換えて読む
-        rest = (rest.slice(0, g.at) + " ".repeat(g.end - g.at) + rest.slice(g.end)).trimEnd();
         const e = expr(g.source, lineNo, restCol + g.at + 4);
         if (e) guard = { expr: e, source: g.source.trim() };
+        if (g.at === 0) {
+          const after = rest.slice(g.end);
+          const leading = /^\s*/.exec(after)![0].length;
+          rest = after.slice(leading).trimEnd();
+          restCol += g.end + leading;
+        } else {
+          // 桁がずれないよう、if=(…) は空白に置き換えて読む
+          rest = (rest.slice(0, g.at) + " ".repeat(g.end - g.at) + rest.slice(g.end)).trimEnd();
+        }
       }
     } else if (EXPRESSION_LINE.has(name)) {
       // 式を書く行（@set など）は引数として読まないので、(…) で書いていない if= が式の中に入って見当違いの誤りになる。先に切り出して直し方を出す
@@ -795,13 +806,17 @@ export function parse(source: string, file: string, options: ParseOptions = {}):
       return null;
     }
     const after = line.slice(arrow + 4).trim();
-    // 式の飛び先 `(…)` は閉じ括弧まで（中に空白があってよい）
+    // 式の飛び先 `(…)` は閉じ括弧まで（中に空白があってよい）。閉じ括弧の後ろに文字があれば空白区切りが必要
     const close = after.startsWith("(") ? closingParen(after) : -1;
-    const space = close >= 0 ? (after.length > close + 1 ? close + 1 : -1) : after.indexOf(" ");
+    const space = close >= 0
+      ? (after.length > close + 1 && /[ \t]/.test(after[close + 1]!) ? close + 1 : -1)
+      : after.search(/[ \t]/);
     const targetText = space < 0 ? after : after.slice(0, space);
     const target = parseTarget(targetText, lineNo, col + arrow + 4);
     if (!target) return null;
-    let args = space < 0 ? [] : parseArgs(after.slice(space + 1).trim(), lineNo, col + arrow + 4 + space + 1);
+    const tail = space < 0 ? "" : after.slice(space + 1);
+    const lead = /^[ \t]*/.exec(tail)![0].length;
+    let args = space < 0 ? [] : parseArgs(tail.slice(lead), lineNo, col + arrow + 4 + space + 1 + lead);
     // 式の飛び先の候補（to=）は飛び先のほうに持つ
     const to = target.expr ? args.find((a) => a.key === "to") : undefined;
     if (to && to.value.kind === "string") {
@@ -831,7 +846,7 @@ export function parse(source: string, file: string, options: ParseOptions = {}):
     if (text.trim() === "") return [];
     const params: Param[] = [];
     for (const part of splitOutsideQuotes(text, ",")) {
-      // 型は名前か、括弧の付いたもの（asset(bgimage)、enum(a|b)）
+      // 型は名前か、括弧の付いたもの（asset(backgrounds)、enum(a|b)）
       const p = /^\s*([a-z][a-z0-9-]*)\s*:\s*([a-z]+(?:\([^()]*\))?)\s*(?:=\s*(.+?))?\s*$/.exec(part);
       if (!p) {
         report("error", "bad-param", lineNo, `パラメータは \`名前: 型 = 既定値\` の形で書きます: ${part.trim()}`, { column: col, hint: "time: duration = 1s" });

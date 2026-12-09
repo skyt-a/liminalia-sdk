@@ -183,7 +183,7 @@ export async function runInvestigate(args: Args, ctx: CommandContext): Promise<v
   if (result.background !== null) {
     ctx.runtime.state.stage.background = result.background;
     delete ctx.runtime.state.stage.backgroundColor;
-    ctx.runtime.unlockCgImage("bgimage", result.background);
+    ctx.runtime.unlockCgImage("backgrounds", result.background);
   }
   if (result.flag) ctx.runtime.setVariable(result.flag.includes(".") ? result.flag : `game.${result.flag}`, true);
   if (result.firstVisit !== undefined) ctx.runtime.setVariable(FIRST_VISIT, result.firstVisit);

@@ -32,7 +32,7 @@ const labelsOf = (list: CompletionItem[]) => list.map((i) => i.label);
 describe("素材の名前の変更を始められる所", () => {
   it("@with のマクロの引数と @html の中身の <img src> の上からも始められる（2026-11-19。ほかの書き方と同じ）", async () => {
     const cases: [string, string, string][] = [
-      ["@define scene(image: asset(bgimage))\n@content\n@end\n@with scene image=room_ni‸ght.jpg\nあ\n@end", "bgimage", "room_night.jpg"],
+      ["@define scene(image: asset(backgrounds))\n@content\n@end\n@with scene image=room_ni‸ght.jpg\nあ\n@end", "backgrounds", "room_night.jpg"],
       ['@html notice\n<div><img src="mar‸k.png"></div>\n@end', "image", "mark.png"],
     ];
     for (const [text, , name] of cases) {
@@ -203,11 +203,11 @@ describe("名前の変更（シーン以外）", () => {
 
   it("素材: 台本の参照を書き換え、ファイルの名前も変える。拡張子は変えられない", async () => {
     const { project } = await fixture();
-    const files = { assetUri: (f: string, p: string) => `file:///p/assets/${f}/${p}`, assetExists: (f: string, p: string) => f === "bgimage" && p === "room_night.jpg" };
+    const files = { assetUri: (f: string, p: string) => `file:///p/assets/${f}/${p}`, assetExists: (f: string, p: string) => f === "backgrounds" && p === "room_night.jpg" };
     const r = renameEdit(project, "start", { line: 4, character: 6 }, "night.jpg", "ja", files);
     if (!("edit" in r)) throw new Error(r.error);
     expect(apply(project.input.files.get("start")!.text, editsOf(r.edit, project.input.files.get("start")!.uri))).toContain("@bg night.jpg time=1s");
-    expect(r.edit.documentChanges!.filter((c) => "kind" in c)).toEqual([{ kind: "rename", oldUri: "file:///p/assets/bgimage/room_night.jpg", newUri: "file:///p/assets/bgimage/night.jpg", options: { ignoreIfExists: true } }]);
+    expect(r.edit.documentChanges!.filter((c) => "kind" in c)).toEqual([{ kind: "rename", oldUri: "file:///p/assets/backgrounds/room_night.jpg", newUri: "file:///p/assets/backgrounds/night.jpg", options: { ignoreIfExists: true } }]);
     expect(renameEdit(project, "start", { line: 4, character: 6 }, "night.png", "ja", files)).toHaveProperty("error");
   });
 

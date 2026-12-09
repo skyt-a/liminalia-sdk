@@ -22,11 +22,11 @@ const ASSET_EXTENSIONS = new Set(Object.values(MEDIA_EXTENSIONS).flat());
  * ここに無いフォルダ（others と、作品やプラグインが足したもの）は、素材として足せるファイルなら何でも置ける。
  */
 const KIND_EXTENSIONS: Record<string, { what: string; extensions: readonly string[] }> = {
-  bgimage: { what: "画像", extensions: IMAGE_EXTENSIONS },
-  fgimage: { what: "画像と立ち絵のモデル", extensions: [...IMAGE_EXTENSIONS, ...MEDIA_EXTENSIONS.model] },
-  image: { what: "画像", extensions: IMAGE_EXTENSIONS },
+  backgrounds: { what: "画像", extensions: IMAGE_EXTENSIONS },
+  characters: { what: "画像と立ち絵のモデル", extensions: [...IMAGE_EXTENSIONS, ...MEDIA_EXTENSIONS.model] },
+  images: { what: "画像", extensions: IMAGE_EXTENSIONS },
   bgm: { what: "音声", extensions: AUDIO_EXTENSIONS },
-  sound: { what: "音声", extensions: AUDIO_EXTENSIONS },
+  se: { what: "音声", extensions: AUDIO_EXTENSIONS },
   voice: { what: "音声", extensions: AUDIO_EXTENSIONS },
   video: { what: "動画と字幕", extensions: [...VIDEO_EXTENSIONS, ...SUBTITLE_EXTENSIONS] },
 };

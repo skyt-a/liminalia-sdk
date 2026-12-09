@@ -33,7 +33,7 @@ function build(ctx: RenderContext, kind: "card" | "end", a: Args): { root: HTMLD
   if (image) {
     const img = document.createElement("img");
     img.className = "lim-chapter-image";
-    img.src = ctx.asset("bgimage", image);
+    img.src = ctx.asset("backgrounds", image);
     img.alt = "";
     img.draggable = false;
     root.append(img);

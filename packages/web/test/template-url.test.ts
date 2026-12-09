@@ -13,7 +13,7 @@ import { attrValue, pageLink, safeCss, safeUrl, unsafeUrl } from "../src/system/
 const BASE = "http://localhost:5173/game/index.html";
 
 /** 通るべき正しい値。 */
-const GOOD = ["assets/image/a.png", "./a.png", "../a.png", "/assets/a.png", "a.png?x=1", "#top", "", "data:image/png;base64,AAAA", "DATA:image/webp;base64,AAAA", "blob:http://localhost:5173/0b6f", "a b.png"];
+const GOOD = ["assets/images/a.png", "./a.png", "../a.png", "/assets/a.png", "a.png?x=1", "#top", "", "data:image/png;base64,AAAA", "DATA:image/webp;base64,AAAA", "blob:http://localhost:5173/0b6f", "a b.png"];
 
 /** 通らない値（外のもの、動くもの）。 */
 const BAD = [
@@ -87,7 +87,7 @@ describe("型の URL の関門", () => {
 
   it("data-attr-* で書く値: 動くもの（javascript:、vbscript:、絵でない data:）は、どの形でも書かない。素材の URL は書く", () => {
     for (const v of ["javascript:alert(1)", "\u0001javascript:alert(1)", " JavaScript:alert(1)", "java\tscript:alert(1)", "vb\nscript:x", "data:text/html,x", "\u0001data:image/svg+xml,x", "data:image/sv\rg+xml,x"]) expect(unsafeUrl(v), JSON.stringify(v)).toBe(true);
-    for (const v of ["assets/image/a.png", "/assets/a.png", "http://localhost:5173/assets/a.png", "liminalia://game/assets/a.png", "blob:http://localhost/x", "data:image/png;base64,AAAA"]) expect(unsafeUrl(v), JSON.stringify(v)).toBe(false);
+    for (const v of ["assets/images/a.png", "/assets/a.png", "http://localhost:5173/assets/a.png", "liminalia://game/assets/a.png", "blob:http://localhost/x", "data:image/png;base64,AAAA"]) expect(unsafeUrl(v), JSON.stringify(v)).toBe(false);
   });
 });
 
@@ -150,8 +150,8 @@ describe("見た目の掃除（safeCss）", () => {
       ".a\\:hover{color:red}",
       ".\\31 0{color:red}",
       'a{font-family:"\\30d2\\30e9\\30ae\\30ce"}',
-      "a{background:url(assets/image/a.png)}",
-      'a{background:url("assets/image/a b.png")}',
+      "a{background:url(assets/images/a.png)}",
+      'a{background:url("assets/images/a b.png")}',
       "a{background:url( './a.png' )}",
       "a{background:url(data:image/png;base64,AAAA)}",
       'a{background:image-set("assets/a.png" 1x, "assets/a@2x.png" 2x)}',
@@ -177,7 +177,7 @@ describe("data-attr-* で書く値", () => {
   it("URL の属性は、相対、同じオリジン、絵の data:、blob: だけ。外のオリジンは書かない", () => {
     for (const v of ["https://e.example/x.png", "http://localhost:5174/assets/a.png", "//e.example/x.png", "https://localhost:5173/assets/a.png", "javascript:alert(1)", "data:text/html,x", "liminalia://game/assets/a.png"])
       expect(attrValue("src", v, BASE_URL), JSON.stringify(v)).toBe(null);
-    for (const v of ["assets/image/a.png", "packs/p/assets/image/a.png", "/__liminalia/studio/api/agents/draft-image?id=1&path=image%2Fa.png", "http://localhost:5173/game/assets/a.png?studioImage=2", "data:image/jpeg;base64,AAAA", "blob:http://localhost:5173/0b6f"])
+    for (const v of ["assets/images/a.png", "packs/p/assets/images/a.png", "/__liminalia/studio/api/agents/draft-image?id=1&path=image%2Fa.png", "http://localhost:5173/game/assets/a.png?studioImage=2", "data:image/jpeg;base64,AAAA", "blob:http://localhost:5173/0b6f"])
       expect(attrValue("src", v, BASE_URL), JSON.stringify(v)).toBe(v);
     // デスクトップ版（liminalia://game）とスマホのアプリ（https://appassets.androidplatform.net、app://）の同じ場所の絶対 URL
     expect(attrValue("src", "liminalia://game/assets/a.png", "liminalia://game/index.html")).toBe("liminalia://game/assets/a.png");

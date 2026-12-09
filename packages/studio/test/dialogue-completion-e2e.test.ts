@@ -33,7 +33,7 @@ describe.skipIf(!e2e)("会話の直後の話者補完", { timeout: 180_000 }, ()
   it("改行後に直前の話者と相手を出し、Tab で括弧の中から書ける", async () => {
     for (const { browser, name } of list) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-      await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "0"); });
+      await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); });
       await page.goto(url);
       await page.waitForFunction(() => !!(window as any).__liminaliaStudioApp?.debug?.editor);
       await expect.poll(() => page.evaluate(() => (window as any).__liminaliaStudioApp.debug.editor.text())).toContain("アカリ「うん」");
@@ -61,7 +61,7 @@ describe.skipIf(!e2e)("会話の直後の話者補完", { timeout: 180_000 }, ()
 
   it("地の文や命令には候補を出さず、候補を使わなければ改行だけにする", async () => {
     const page = await list[0]!.browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "0"); });
+    await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); });
     await page.goto(url);
     await page.waitForFunction(() => !!(window as any).__liminaliaStudioApp?.debug?.editor && (window as any).__liminaliaStudioApp.debug.editor.text().includes("地の文。"));
     await page.evaluate((text) => (window as any).__liminaliaStudioApp.debug.editor.replaceAll(text), scenario);
@@ -101,7 +101,7 @@ describe.skipIf(!e2e)("会話の直後の話者補完", { timeout: 180_000 }, ()
   it("台詞の途中で分けた後に候補を選ぶと、前を閉じて後半の本文と行 ID を保つ", async () => {
     for (const { browser, name } of list) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-      await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "0"); });
+      await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); });
       await page.goto(url);
       await page.waitForFunction(() => !!(window as any).__liminaliaStudioApp?.debug?.editor && (window as any).__liminaliaStudioApp.debug.editor.text().includes("アカリ"));
       for (const [tail, expected, other] of [["先日は木箱がありました」", "アカリ「先日は木箱がありました」", false], ["先日は木箱がありました」 #line:abc", "アカリ「先日は木箱がありました」 #line:abc", false], ["先日は木箱がありました #line:abc", "アカリ「先日は木箱がありました」 #line:abc", false], ["他の人が答えた」", "ソウ「他の人が答えた」", true]] as const) {
@@ -132,7 +132,7 @@ describe.skipIf(!e2e)("会話の直後の話者補完", { timeout: 180_000 }, ()
 
   it("英語の原文では引用符を対で挿入する", async () => {
     const page = await list[0]!.browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "0"); });
+    await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); });
     await page.goto(url);
     await page.waitForFunction(() => !!(window as any).__liminaliaStudioApp?.debug?.editor && (window as any).__liminaliaStudioApp.debug.editor.text().includes("アカリ"));
     await page.evaluate(() => {
@@ -153,7 +153,7 @@ describe.skipIf(!e2e)("会話の直後の話者補完", { timeout: 180_000 }, ()
 
   it("閉じ括弧の後で文章を分けた場合も候補を出し、残った本文を保つ", async () => {
     const page = await list[0]!.browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "0"); });
+    await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); });
     await page.goto(url);
     await page.waitForFunction(() => !!(window as any).__liminaliaStudioApp?.debug?.editor && (window as any).__liminaliaStudioApp.debug.editor.text().includes("アカリ"));
     for (const tail of ["続きの文」", "続きの文"]) {
@@ -176,7 +176,7 @@ describe.skipIf(!e2e)("会話の直後の話者補完", { timeout: 180_000 }, ()
 
   it("既存の話者補完も近さを優先し、その次に全シナリオの登場回数で並べる", async () => {
     const page = await list[0]!.browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "0"); });
+    await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); });
     await page.goto(url);
     await page.waitForFunction(() => !!(window as any).__liminaliaStudioApp?.debug?.editor && (window as any).__liminaliaStudioApp.debug.editor.text().length > 0);
     await page.evaluate(() => {

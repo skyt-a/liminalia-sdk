@@ -10,7 +10,7 @@ describe("説明", () => {
     const { project, pos } = await start("@b‸g room_night.jpg");
     const h = hover(project, "start", pos);
     expect(markdown(h)).toContain("**@bg** — 背景を切り替える");
-    expect(markdown(h)).toContain("| image（名前なし 1） | 素材（bgimage） | color が無ければ必須 | 背景画像（単色にするなら代わりに color を書く） |");
+    expect(markdown(h)).toContain("| image（名前なし 1） | 素材（backgrounds） | color が無ければ必須 | 背景画像（単色にするなら代わりに color を書く） |");
     expect(h?.range).toEqual({ start: { line: 0, character: 0 }, end: { line: 0, character: 3 } });
   });
 
@@ -52,7 +52,7 @@ describe("説明", () => {
     };
     const bg = await at("@b‸g room_night.jpg");
     expect(bg).toContain("**@bg** — Change the background");
-    expect(bg).toContain("| image (unnamed 1) | Asset (bgimage) | Required unless color | Background image (write color instead for a solid color) |");
+    expect(bg).toContain("| image (unnamed 1) | Asset (backgrounds) | Required unless color | Background image (write color instead for a solid color) |");
     expect(await at("@bg room_night.jpg ti‸me=1s")).toBe("**time**= — Duration\n\nTransition time\n\nDefault `0ms`");
     expect(await at("@chara ユイカ sm‸ile")).toContain("**variant** (unnamed parameter 2) — Variant name");
     expect(await at("@ju‸mp common")).toContain("**@jump** — Jump (`#label`, `file` or `file#label`)");

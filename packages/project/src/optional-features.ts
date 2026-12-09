@@ -11,7 +11,7 @@ import { join } from "node:path";
 export const OPTIONAL_STD_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   "std:investigate": ["investigate", "investigate-reset"],
   "std:map-choice": ["map-choice"],
-  "std:codex": ["codex", "codex-unlock"],
+  "std:archive": ["archive", "archive-unlock"],
   "std:hud": ["hud-button", "hud-button-off", "hud-text", "hud-text-off"],
   "std:lighting": ["lighting", "light", "shadow", "reflection", "lighting-off"],
   "std:particles": ["particles", "particles-off"],

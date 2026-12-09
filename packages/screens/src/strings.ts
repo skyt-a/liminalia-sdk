@@ -459,10 +459,10 @@ export const TEXT = {
   },
 
   /**
-   * 図鑑（@liminalia/std の @codex）。閉じるボタンは close。fresh はまだ読んでいない印、related は関連する項目の見出し。
+   * 図鑑（@liminalia/std の @archive）。閉じるボタンは close。fresh はまだ読んでいない印、related は関連する項目の見出し。
    * added と updated は新しく開いたときの知らせ（数を入れる関数なので、作品の文言の表では替えられない）。
    */
-  codex: {
+  archive: {
     title: "記録",
     empty: "まだ何も記録していません",
     fresh: "新",

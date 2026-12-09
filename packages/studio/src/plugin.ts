@@ -39,6 +39,34 @@ export interface StudioPlugin {
    * 遅くてもよい（いつもの候補は待たずに出て、返ってきたら足す）。続きを打つと signal が止まる。合うものが無ければ空を返す。
    */
   suggestAssets?(request: AssetSuggestRequest, ctx: StudioContext): Promise<AssetSuggestion[]>;
+  /**
+   * 素材に使う操作（口の版 7 から）。素材の画面で選んだ素材と、キャラクターの画面で出している差分の画像に、ボタンとして並ぶ。
+   * 押すと run を呼び、投げたらお知らせに出す。
+   */
+  assetActions?: StudioAssetAction[];
+}
+
+/** 素材の操作（素材の画面とキャラクターの画面のボタン）。 */
+export interface StudioAssetAction {
+  /** 操作の名前（英小文字・数字・-）。 */
+  id: string;
+  /** ボタンの文字。 */
+  title: string;
+  /** 英語の表示のときの文字（無ければ title）。 */
+  titleEn?: string;
+  /** その素材にボタンを出すか（無ければどの素材にも出す）。描くたびに呼ぶので、すぐ返す。 */
+  accepts?(asset: StudioAssetRef): boolean;
+  run(asset: StudioAssetRef, ctx: StudioContext): void | Promise<void>;
+}
+
+/** 操作の対象の素材。 */
+export interface StudioAssetRef {
+  /** 素材のフォルダ（"characters"、"backgrounds" など）。 */
+  kind: string;
+  /** フォルダの中の相対パス。 */
+  path: string;
+  /** キャラクターの画面で押したときの、キャラクター・立ち絵セット・差分（cast.json の名前）。 */
+  cast?: { who: string; appearance: string; variant: string };
 }
 
 /** 補完の場所と、その前後の本文。行は 1 から数える。 */
@@ -161,6 +189,11 @@ export interface StudioContext {
   readonly apiVersion?: number;
   /** 制作画面の表示の言語（画面の文言をこれに合わせる。口の版 3 から。それより古い制作画面では undefined）。 */
   readonly language?: "ja" | "en";
+  /**
+   * 作品のプラグインの画面（views。上の帯と「プラグイン」のタブのどちらでも）を開く（口の版 7 から。それより古い制作画面では undefined）。
+   * state を渡すと、開いたあとにその画面の restoreNav へ渡す。開く前の場所は戻る履歴に残る。そういう画面が無ければ false（組み込みの画面は開かない）。
+   */
+  openView?(id: string, state?: unknown): boolean;
 }
 
 /** シナリオのタブの台本。行は 1 から、行の中の位置（ch）は 0 から数える。 */

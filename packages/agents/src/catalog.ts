@@ -17,6 +17,7 @@ export const BUILT_IN_AGENTS: readonly AgentDefinition[] = [
   { id: "claude", name: "Claude Code", protocol: "claude", command: "claude", args: [], source: "built-in", description: "Claude Code（作者のログインのまま。stream-json）" },
   { id: "codex", name: "Codex", protocol: "codex", command: "codex", args: ["app-server"], source: "built-in", description: "Codex App Server（作者のログインのまま）" },
   { id: "acp:antigravity", name: "Antigravity", protocol: "acp", command: "agy", args: ["acp"], source: "built-in", description: "Google Antigravity（agy acp。作者のログインのまま）" },
+  { id: "acp:devin", name: "Devin", protocol: "acp", command: "devin", args: ["acp"], source: "built-in", description: "Devin CLI（devin acp。作者のログインのまま）" },
   { id: "acp:gemini", name: "Gemini CLI", protocol: "acp", command: "gemini", args: ["--acp"], source: "built-in" },
   { id: "acp:qwen-code", name: "Qwen Code", protocol: "acp", command: "qwen", args: ["--acp"], source: "built-in" },
   { id: "acp:opencode", name: "OpenCode", protocol: "acp", command: "opencode", args: ["acp"], source: "built-in" },

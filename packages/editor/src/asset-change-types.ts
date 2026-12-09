@@ -13,10 +13,10 @@ export type AssetMedia = "image" | "audio" | "other";
 /** 素材として書けない理由（name: 名前、type: 拡張子、folder: 種類のフォルダと中身の種類が合わない、empty: 空、large: 大きすぎる）。 */
 export type AssetRefusal = "name" | "type" | "folder" | "empty" | "large";
 
-/** 一つの変わった素材。path は素材のフォルダからの相対パス（"bgimage/night/cape_dawn.png"）。 */
+/** 一つの変わった素材。path は素材のフォルダからの相対パス（"backgrounds/night/cape_dawn.png"）。 */
 export interface AssetChange {
   path: string;
-  /** 種類のフォルダ（bgimage、sound など）。 */
+  /** 種類のフォルダ（backgrounds、sound など）。 */
   kind: string;
   name: string;
   /** added: 作業コピーを作った時点に無かった、modified: 作った時点の素材を書き換えた。 */
@@ -40,7 +40,7 @@ export interface AssetChange {
   draft?: { first: AssetUse; more: number } | null;
   /** 同じ置き場に別の名前で足すときの名前（cape_dusk_2.png。置き場の中の空いている名前）。 */
   alt: string;
-  /** 置き場の選び（同じ種類のフォルダと、その中のフォルダ。"bgimage"、"bgimage/night"）。いまの置き場を含む。 */
+  /** 置き場の選び（同じ種類のフォルダと、その中のフォルダ。"backgrounds"、"backgrounds/night"）。いまの置き場を含む。 */
   folders: string[];
   /** 反映できない理由（あれば、選べない）。 */
   refused?: AssetRefusal;
@@ -63,7 +63,7 @@ export interface AssetChangeList {
   draftUses?: Record<string, number>;
 }
 
-/** 反映する素材一つ。dest は置き場（同じ種類のフォルダの中。"bgimage/night"。省けばいまの置き場）、conflict は同じ名前があるときの扱い（省けば別の名前で追加）。 */
+/** 反映する素材一つ。dest は置き場（同じ種類のフォルダの中。"backgrounds/night"。省けばいまの置き場）、conflict は同じ名前があるときの扱い（省けば別の名前で追加）。 */
 export interface AssetAdoptItem {
   path: string;
   dest?: string;

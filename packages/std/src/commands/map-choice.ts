@@ -36,7 +36,7 @@ export interface ChoiceMap {
   promptEn?: string;
   /** 地点の `#ラベル` のファイル。 */
   file?: string;
-  /** 地図（bgimage からのパス。無ければ image から。図鑑の地図と同じ）。 */
+  /** 地図（backgrounds からのパス。無ければ image から。図鑑の地図と同じ）。 */
   background: string;
   /** 決める前に確かめる（既定 true）。 */
   confirm?: boolean;

@@ -67,6 +67,8 @@ export interface AgentCapabilities {
   mcp: boolean;
   /** 道具を使った記録（ファイルを読んだ、書いた、コマンドを動かした）を見せられる。 */
   toolEvents: boolean;
+  /** 頼みに添えた画像（画面写真など）を、画像として受け取れる（省けば受け取れない。添えても、文の案内だけになる）。 */
+  images?: boolean;
 }
 
 /** 仕事の途中の出来事（画面に流す）。 */
@@ -194,10 +196,20 @@ export interface SessionStart {
   /** 出来事を受ける。 */
   onEvent(e: AgentEvent): void;
   /**
+   * 答えが流れているしるし（出来事にしない字の流れも含めて、字が届くたびに呼ぶ）。答えが途中で止まっていないかを見るのに使う。
+   * 呼ぶのは、流れを出来事より細かく受け取れるつなぎ方だけ（Claude Code）。
+   */
+  onStream?(): void;
+  /**
    * 相談だけ（ファイルを書かせない、コマンドを動かさせない）。Codex は read-only の sandbox、Claude Code は道具を使わせず、
    * ACP は書く・動かす許可の求めをすべて断る。プラグインの「AI 相談」など、答えの文だけを受け取るときに使う。
    */
   readOnly?: boolean;
+  /**
+   * 相談だけ（readOnly）でも使わせる、mcp の道具の名前（サーバー名を付けない名前）。ほかの道具は今までどおり断る。
+   * AI でテストプレイの読書メモの道具など、渡した MCP の道具だけを使わせるときに使う。
+   */
+  readOnlyMcpTools?: readonly string[];
 }
 
 /** 動いている一つのエージェント。 */
@@ -310,6 +322,8 @@ export interface TaskRecord {
   thread?: string;
   /** 相談の中身（stage が consult のとき）。 */
   consult?: ConsultInfo;
+  /** キャラクターの視点・記憶を引き継いだ依頼（stage が無いとき。相談は consult.character に持つ）。 */
+  character?: CharacterAsk;
   /** 「この依頼の間は許可」で覚えた規則（origin が request。依頼が終わると外れる）。空なら持たない。 */
   approvalRules?: ApprovalRule[];
   /**
@@ -428,11 +442,50 @@ export interface ConsultResult {
   warnings: { line: number | null; message: string }[];
   /** 校閲した印。案はかならず校閲を通してから出す（校正の操作は automatic が false）。changed は校閲で案が変わったか。 */
   review: { automatic: boolean; changed: boolean } | null;
+  /** キャラクターに聞くの答え（その人物の台詞。一行に一つ、かっこと名前は付けない）。kind は text で、text は台詞をかっこでくくって並べたもの。 */
+  say?: string[];
+  /** 読み合わせの台詞。話者は、読み合わせで選んだキャラクター ID。 */
+  dialogue?: RehearsalLine[];
+}
+
+export const REHEARSAL_CAST_MAX = 6;
+export const REHEARSAL_SEPARATE_MAX = 4;
+
+/** 読み合わせの進め方（single: 1 つの AI でまとめて生成、separate: キャラ数分の AI で議論）。 */
+export type RehearsalMode = "single" | "separate";
+
+export interface RehearsalLine {
+  character: string;
+  text: string;
+}
+
+export interface RehearsalCast {
+  id: string;
+  speaker: string;
+}
+
+/**
+ * キャラクターに聞く（作者の問いに、登場人物が、その人物として台詞で答える相談）。読み取りだけで、渡すのは、キャラクターの定義とメモ、
+ * 台詞、話の範囲までの話（遊ぶ順）だけ（選んだ行の周りの本文や、正本の資料は渡さない）。聞いた行（source）があれば、問いに引用して添える。
+ */
+export interface CharacterAsk {
+  /** キャラクター ID（cast.json のキャラクターの名前）。 */
+  id: string;
+  /** 台詞の話者名（シナリオに書く名前。画面がキャラクターから引いたもの）。 */
+  speakers: string[];
+  /** 表示名（記録に残す。会話の題と回答の名前に使う。頼むときは送らなくてよい。開発サーバーが cast.json から決める）。 */
+  name?: string;
+  /**
+   * 話の範囲。この行の手前までの話（遊ぶ順）を知っている。省くと、台詞とメモだけ（話は渡さない）。
+   * 命令の無い行（空行、コメント、選択肢の項目、@else、@end）は、同じファイルでそれより後ろの、命令のある最初の行の手前まで。
+   */
+  until?: { file: string; line: number };
 }
 
 /** 失敗の理由（画面が自分の言葉で出せるもの。それ以外は記録の error の文をそのまま出す）。 */
 export interface ConsultFailure {
-  code: "expansion" | "proofread" | "timeout" | "refused";
+  /** unreachable は、キャラクターに聞くの話の範囲の行に、はじめから届く道筋が無かった。 */
+  code: "expansion" | "proofread" | "timeout" | "refused" | "unreachable";
   detail?: string;
 }
 
@@ -461,6 +514,12 @@ export interface ConsultInfo {
    * 行の確かめだけでは二度入ってしまう）。
    */
   applied?: "replace" | "insert";
+  /** キャラクターに聞く（無ければ、いつもの相談）。前の版の記録は持たない。 */
+  character?: CharacterAsk;
+  /** 読み合わせに参加するキャラクターと、シナリオに書く話者名。 */
+  rehearsal?: RehearsalCast[];
+  /** 読み合わせの進め方（省いたときは single）。 */
+  rehearsalMode?: RehearsalMode;
 }
 
 /**
@@ -489,6 +548,12 @@ export interface ConsultRequestBody {
   /** プロジェクトの外から添える添付ファイルの id の並び（POST /agents/attachments の返り値。相談はテキストと画像だけ）。 */
   attachments?: string[];
   agents: (string | AgentPick)[];
+  /** キャラクターに聞く（mode は chat、message が問い）。file、from、to は聞いた行（問いに引用する。省けば、行を聞かない）。 */
+  character?: CharacterAsk;
+  /** 読み合わせを始めるときのキャラクター ID。続けるときは同じ参加者を指定する。 */
+  rehearsal?: string[];
+  /** 読み合わせの進め方（single か separate。省いたときは single）。 */
+  rehearsalMode?: RehearsalMode;
 }
 
 /**
@@ -529,3 +594,6 @@ export const followUpAsksOf = (t: Pick<TaskRecord, "events">): { text: string; t
 
 /** 相談の記録か（stage が consult で、中身がある）。 */
 export const isConsult = (t: Pick<TaskRecord, "stage" | "consult">): t is Pick<TaskRecord, "stage" | "consult"> & { stage: "consult"; consult: ConsultInfo } => t.stage === "consult" && !!t.consult;
+
+/** キャラクターに聞く（相談または依頼）の記録なら、聞いた相手と話の範囲（いつもの相談と依頼は null）。 */
+export const characterOf = (t: Pick<TaskRecord, "stage" | "consult" | "character">): CharacterAsk | null => (t.stage === "consult" ? (t.consult?.character ?? null) : (t.character ?? null));

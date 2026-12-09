@@ -44,7 +44,7 @@ export default defineWebPlugin({
       return frame("saveload", api, "saves");
     },
     backlog(api) {
-      log.api.backlog = { asset: api.asset("image", "icon.png") };
+      log.api.backlog = { asset: api.asset("images", "icon.png") };
       return frame("backlog", api, "log");
     },
     extra(api) {

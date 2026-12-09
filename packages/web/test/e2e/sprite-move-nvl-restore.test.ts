@@ -80,7 +80,7 @@ describe.skipIf(!e2e)("立ち絵の枠・ui の画像・NVL のロード（ブ�
           choice: { image: "button.png", hoverImage: "button.png", y: 200, height: 60, backdrop: "button.png" },
         },
       },
-      files: { "assets/fgimage/yui/body.png": BODY, "assets/image/button.png": BODY, "assets/image/frame.png": BODY, "assets/image/other.png": BODY },
+      files: { "assets/characters/yui/body.png": BODY, "assets/images/button.png": BODY, "assets/images/frame.png": BODY, "assets/images/other.png": BODY },
       before(dir) {
         return import("node:fs").then((fs) => fs.writeFileSync(`${dir}/cast.json`, JSON.stringify(cast)));
       },
@@ -113,7 +113,7 @@ describe.skipIf(!e2e)("立ち絵の枠・ui の画像・NVL のロード（ブ�
       await p.mouse.click(640, 300);
       await p.waitForSelector(".choices button");
       const [image, origin] = (await p.evaluate(`[getComputedStyle(document.querySelector(".choices button")).backgroundImage, location.origin]`)) as string[];
-      expect(image, name).toContain(`${origin}/assets/image/button.png`);
+      expect(image, name).toContain(`${origin}/assets/images/button.png`);
       await p.close();
     }
   });

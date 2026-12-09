@@ -373,7 +373,7 @@ function renpyFiles(dir: string, name: (stem: string) => string): Map<string, st
 
 /** 台本に書いた名前の、game/ からのパス（game/ に無ければ images/ か audio/ の下を探す）。 */
 function renpySourcePath(game: string, from: string, folder: string): string {
-  const candidates = [from, ...(folder === "bgimage" || folder === "fgimage" ? [`images/${from}`] : [`audio/${from}`, `${folder === "bgm" ? "music" : folder}/${from}`])];
+  const candidates = [from, ...(folder === "backgrounds" || folder === "characters" ? [`images/${from}`] : [`audio/${from}`, `${folder === "bgm" ? "music" : folder}/${from}`])];
   return candidates.find((c) => existsSync(join(game, c))) ?? from;
 }
 

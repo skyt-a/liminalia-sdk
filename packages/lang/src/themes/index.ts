@@ -22,7 +22,7 @@ export interface UiThemePreset {
   nameEn: string;
   /** 書き込む値（preset は選ぶときに足す）。 */
   ui: UiThemeValues;
-  /** 作品の assets/image/themes/<id>/ へ写す素材（ファイル名 → 中身）。 */
+  /** 作品の assets/images/themes/<id>/ へ写す素材（ファイル名 → 中身）。 */
   assets?: Readonly<Record<string, string>>;
   /** 作品の中のテーマ（themes/<id>/theme.json）か。 */
   local?: boolean;
@@ -76,7 +76,7 @@ function group<K extends string, V extends object>(key: K, value: V): { [P in K]
 }
 
 /**
- * 作品が自分で決めた画像だけを残す（前のテーマのものは持ち越さない）。assets/image/themes/ の下はテーマが写した素材なので、
+ * 作品が自分で決めた画像だけを残す（前のテーマのものは持ち越さない）。assets/images/themes/ の下はテーマが写した素材なので、
  * いま選んでいるテーマの名前によらず作品のものとして扱わない。切り分けの値は、その画像を残すときだけ残す。
  */
 function ownImages(images: UiSystemImages | undefined, previous: UiSystemImages | undefined): UiSystemImages | undefined {

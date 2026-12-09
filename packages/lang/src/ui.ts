@@ -45,7 +45,7 @@ export interface UiConfig {
   /** 押した（触れた）ところに出す演出。画像（image からのパス）を出して消し、効果音（sound からのパス）を鳴らす。 */
   tap?: UiTap;
   /**
-   * 背景を舞台に合わせて切り抜くときの焦点。背景のファイルの名前（bgimage からのパス）→ 残す位置（CSS の object-position。"30% 50%" など）。
+   * 背景を舞台に合わせて切り抜くときの焦点。背景のファイルの名前（backgrounds からのパス）→ 残す位置（CSS の object-position。"30% 50%" など）。
    * "*" はそれ以外のすべての背景。書いていなければ真ん中。縦長の作品で横長の背景を使うときなど、画面と縦横比が違う背景に効く。タイトルの背景にも効く。
    */
   backgroundFocus?: Record<string, string>;
@@ -114,7 +114,7 @@ export interface UiConfig {
    */
   tones?: Record<string, UiTone>;
   /**
-   * 背景の色調。背景のファイルの名前（bgimage からのパス）→ 色調の名前（tones か組み込み）。その背景が出ている間は、@tone を書いていない
+   * 背景の色調。背景のファイルの名前（backgrounds からのパス）→ 色調の名前（tones か組み込み）。その背景が出ている間は、@tone を書いていない
    * 立ち絵にこの色調を掛ける（暗い部屋や夕方の背景で立ち絵だけが明るく浮かないように）。@bg の tone= が先。
    */
   backgroundTones?: Record<string, string>;
@@ -671,7 +671,7 @@ export const ENDING_MARK_PLACES = ["below", "above", "none"] as const;
 export interface UiEnding {
   /** 地（CSS の background。色かグラデーション）。 */
   background?: string;
-  /** 地に敷く絵（bgimage からのパス。画面いっぱいに切り抜く）。 */
+  /** 地に敷く絵（backgrounds からのパス。画面いっぱいに切り抜く）。 */
   image?: string;
   /** 書体（CSS の font-family）。 */
   font?: string;
@@ -728,7 +728,7 @@ export interface UiNvl {
 export interface UiChapter {
   /** 地（CSS の background。色かグラデーション）。 */
   background?: string;
-  /** 地に敷く絵（bgimage からのパス。画面いっぱいに切り抜く）。 */
+  /** 地に敷く絵（backgrounds からのパス。画面いっぱいに切り抜く）。 */
   image?: string;
   /** 書体（CSS の font-family）。 */
   font?: string;
@@ -753,7 +753,7 @@ export interface UiChapter {
 }
 
 /**
- * システム画面の画像。screen は全面の画面（セーブ・ロード・設定・履歴など）の背景で bgimage からのパス、
+ * システム画面の画像。screen は全面の画面（セーブ・ロード・設定・履歴など）の背景で backgrounds からのパス、
  * button・buttonHover はボタン（タイトルのボタンも）の地で、frame はメニューと確認の枠の地。この三つは image からのパス。
  * ボタンと枠の画像は、大きさに合わせて伸ばす（buttonSlice・frameSlice を書くと角を伸ばさない）。
  */
@@ -770,7 +770,7 @@ export interface UiSystemImages {
 }
 
 export interface UiTitle {
-  /** タイトル画面の背景（bgimage からのパス）。 */
+  /** タイトル画面の背景（backgrounds からのパス）。 */
   background?: string;
   /** タイトル画面の BGM（bgm からのパス）。 */
   bgm?: string;
@@ -1019,43 +1019,43 @@ export function uiAssetReferences(ui: UiConfig | undefined): { folder: string; p
   };
   for (const [i, f] of (Array.isArray(ui?.fonts) ? ui.fonts : []).entries()) add("others", f?.file, `fonts[${i}].file`);
   add("others", ui?.text?.fontFile, "text.fontFile");
-  add("image", ui?.message?.image, "message.image");
-  add("image", ui?.name?.image, "name.image");
-  add("image", ui?.glyph?.image, "glyph.image");
-  add("image", ui?.choice?.image, "choice.image");
-  add("image", ui?.choice?.hoverImage, "choice.hoverImage");
-  add("image", ui?.choice?.backdrop, "choice.backdrop");
-  add("image", ui?.chat?.image, "chat.image");
-  add("bgimage", ui?.ending?.image, "ending.image");
-  add("bgimage", ui?.chapter?.image, "chapter.image");
-  add("image", ui?.nvl?.image, "nvl.image");
-  for (const [name, style] of Object.entries(ui?.nvlStyles ?? {})) add("image", style?.image, `nvlStyles.${name}.image`);
-  add("bgimage", ui?.title?.background, "title.background");
+  add("images", ui?.message?.image, "message.image");
+  add("images", ui?.name?.image, "name.image");
+  add("images", ui?.glyph?.image, "glyph.image");
+  add("images", ui?.choice?.image, "choice.image");
+  add("images", ui?.choice?.hoverImage, "choice.hoverImage");
+  add("images", ui?.choice?.backdrop, "choice.backdrop");
+  add("images", ui?.chat?.image, "chat.image");
+  add("backgrounds", ui?.ending?.image, "ending.image");
+  add("backgrounds", ui?.chapter?.image, "chapter.image");
+  add("images", ui?.nvl?.image, "nvl.image");
+  for (const [name, style] of Object.entries(ui?.nvlStyles ?? {})) add("images", style?.image, `nvlStyles.${name}.image`);
+  add("backgrounds", ui?.title?.background, "title.background");
   add("bgm", ui?.title?.bgm, "title.bgm");
-  add("image", ui?.title?.logo, "title.logo");
-  add("bgimage", ui?.system?.images?.screen, "system.images.screen");
-  add("image", ui?.system?.images?.button, "system.images.button");
-  add("image", ui?.system?.images?.buttonHover, "system.images.buttonHover");
-  add("image", ui?.system?.images?.frame, "system.images.frame");
-  add("image", ui?.system?.images?.sliderThumb, "system.images.sliderThumb");
+  add("images", ui?.title?.logo, "title.logo");
+  add("backgrounds", ui?.system?.images?.screen, "system.images.screen");
+  add("images", ui?.system?.images?.button, "system.images.button");
+  add("images", ui?.system?.images?.buttonHover, "system.images.buttonHover");
+  add("images", ui?.system?.images?.frame, "system.images.frame");
+  add("images", ui?.system?.images?.sliderThumb, "system.images.sliderThumb");
   for (const group of ["images", "activeImages"] as const) {
-    for (const [item, path] of Object.entries(ui?.menuBar?.[group] ?? {})) add("image", path, `menuBar.${group}.${item}`);
+    for (const [item, path] of Object.entries(ui?.menuBar?.[group] ?? {})) add("images", path, `menuBar.${group}.${item}`);
   }
-  for (const [i, p] of (Array.isArray(ui?.help?.pages) ? ui.help.pages : []).entries()) add("image", p?.image, `help.pages[${i}].image`);
-  for (const [i, l] of (Array.isArray(ui?.splash?.logos) ? ui.splash.logos : []).entries()) add("image", l?.image, `splash.logos[${i}].image`);
+  for (const [i, p] of (Array.isArray(ui?.help?.pages) ? ui.help.pages : []).entries()) add("images", p?.image, `help.pages[${i}].image`);
+  for (const [i, l] of (Array.isArray(ui?.splash?.logos) ? ui.splash.logos : []).entries()) add("images", l?.image, `splash.logos[${i}].image`);
   for (const [i, v] of (Array.isArray(ui?.title?.variants) ? ui.title.variants : []).entries()) {
-    add("bgimage", v?.background, `title.variants[${i}].background`);
+    add("backgrounds", v?.background, `title.variants[${i}].background`);
     add("bgm", v?.bgm, `title.variants[${i}].bgm`);
-    add("image", v?.logo, `title.variants[${i}].logo`);
+    add("images", v?.logo, `title.variants[${i}].logo`);
   }
   // 背景の色調は、背景のファイルの名前が鍵
-  if (ui?.backgroundTones && typeof ui.backgroundTones === "object") for (const image of Object.keys(ui.backgroundTones)) add("bgimage", image, `backgroundTones.${image}`);
-  add("image", ui?.cursor?.image, "cursor.image");
-  add("image", ui?.tap?.image, "tap.image");
-  add("sound", ui?.tap?.se, "tap.se");
-  for (const kind of UI_SOUND_KINDS) add("sound", ui?.sound?.ui?.[kind], `sound.ui.${kind}`);
+  if (ui?.backgroundTones && typeof ui.backgroundTones === "object") for (const image of Object.keys(ui.backgroundTones)) add("backgrounds", image, `backgroundTones.${image}`);
+  add("images", ui?.cursor?.image, "cursor.image");
+  add("images", ui?.tap?.image, "tap.image");
+  add("se", ui?.tap?.se, "tap.se");
+  for (const kind of UI_SOUND_KINDS) add("se", ui?.sound?.ui?.[kind], `sound.ui.${kind}`);
   add("bgm", ui?.settings?.samples?.bgm, "settings.samples.bgm");
-  add("sound", ui?.settings?.samples?.se, "settings.samples.se");
+  add("se", ui?.settings?.samples?.se, "settings.samples.se");
   add("voice", ui?.settings?.samples?.voice, "settings.samples.voice");
   for (const e of systemVoiceEntries(ui?.systemVoice)) add("voice", e.file, e.where);
   // 言語ごとの見た目の書体と絵

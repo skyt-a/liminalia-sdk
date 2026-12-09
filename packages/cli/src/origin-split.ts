@@ -102,6 +102,8 @@ export function originSplit(): OriginSplit {
         if (m) server.ws.send({ type: "custom", event: TEST_PLAY_HOT_EVENT, data: m });
       });
       server.middlewares.use((req, res, next) => {
+        // 127.0.0.1 の別ポート（複数の Studio ウィンドウやゲーム iframe）を別プロセスに分離させる
+        res.setHeader("Origin-Agent-Cluster", "?1");
         // 外から送られた控えの見出しは使わない（この下の口が読む）
         delete req.headers[GAME_BASE_HEADER];
         if (gamePort === 0) return next();

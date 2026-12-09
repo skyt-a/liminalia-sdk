@@ -34,7 +34,7 @@ try {
   for (const scheme of ["dark", "light"] as const) {
     const page = await browser.newPage({ locale: "ja-JP", viewport: { width: 1440, height: 900 }, colorScheme: scheme });
     // コード表示で開き、はじめの案内を出さない（verify.ts と同じ）
-    await page.addInitScript('localStorage.setItem("liminalia.studio.blocks", "0"); localStorage.setItem("liminalia.studio.tourDone", "1")');
+    await page.addInitScript('localStorage.setItem("liminalia.studio.tourDone", "1")');
     await autoConfirm(page, () => true);
     await page.goto(`${base}${STUDIO_PAGE}`);
     await page.waitForSelector(".cm-content", { timeout: 30000 });

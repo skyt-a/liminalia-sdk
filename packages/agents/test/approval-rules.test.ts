@@ -305,10 +305,11 @@ describe("危険の見立て", () => {
     // アダプタが MCP 読み取りツールを kind: "read"（パスなし）で送ってきても読み取りとして自動許可する
     expect(assessApproval({ title: "scene_context", tool: "liminalia.scene_context", kind: "read" }, ROOTS)).toMatchObject({ kind: "read", keys: ["liminalia.scene_context"], risk: { level: "inside" } });
     expect(assessApproval({ title: "mcp_liminalia_scene_context", kind: "read" }, ROOTS)).toMatchObject({ kind: "read", keys: ["liminalia.scene_context"], risk: { level: "inside" } });
-    // ACP の toolCall からプロジェクト MCP ツール名を補完する
-    expect(acpProjectMcpTool({ title: "scene_context (episode4_8:622)" }, "liminalia", "read")).toBe("liminalia.scene_context");
+    // ACP の toolCall からプロジェクト MCP ツール名を補完する（自由記述の title 先頭語は誤認防止のため使わない）
+    expect(acpProjectMcpTool({ title: "scene_context (episode4_8:622)" }, "liminalia", "read")).toBeNull();
+    expect(acpProjectMcpTool({ name: "scene_context", title: "scene_context (episode4_8:622)" }, "liminalia", "read")).toBe("liminalia.scene_context");
     expect(acpProjectMcpTool({ title: "ツール実行", _meta: { claudeCode: { toolName: "mcp__liminalia__scene_context" } } }, "liminalia", "tool")).toBe("liminalia.scene_context");
-    expect(acpProjectMcpTool({ title: "scene_context" }, "liminalia", "command")).toBeNull();
+    expect(acpProjectMcpTool({ name: "scene_context" }, "liminalia", "command")).toBeNull();
     // 書くツールと、ほかのサーバーのツールはツールのまま
     expect(assessApproval({ title: "mcp_liminalia_write_scenario", kind: "tool" }, ROOTS)).toMatchObject({ kind: "tool", keys: ["liminalia.write_scenario"], risk: { level: "unknown" } });
     expect(assessApproval({ title: "x", tool: "mcp__other__check", kind: "tool" }, ROOTS)).toMatchObject({ kind: "tool", keys: ["other.check"] });
@@ -317,7 +318,7 @@ describe("危険の見立て", () => {
     // ネットワークのツール
     expect(assessApproval({ title: "WebFetch", kind: "tool", detail: "https://example.com" }, ROOTS).risk.level).toBe("network");
     // 読み取りと編集はパスで見る
-    expect(assessApproval({ title: "Read", kind: "read", paths: [`${W}/assets/bgimage/a.png`, "assets/sound/b.wav"] }, ROOTS)).toEqual({ kind: "read", keys: ["workcopy"], risk: { level: "inside", reasons: ["paths"] } });
+    expect(assessApproval({ title: "Read", kind: "read", paths: [`${W}/assets/backgrounds/a.png`, "assets/se/b.wav"] }, ROOTS)).toEqual({ kind: "read", keys: ["workcopy"], risk: { level: "inside", reasons: ["paths"] } });
     expect(assessApproval({ title: "Read", kind: "read", paths: ["/Users/x/.ssh/id_rsa"] }, ROOTS)).toMatchObject({ keys: [], risk: { level: "outside" } });
     expect(assessApproval({ title: "Read", kind: "read" }, ROOTS)).toMatchObject({ keys: ["unknown"], risk: { level: "unknown" } });
     expect(assessApproval({ title: "書く", kind: "edit", paths: ["scenario/start.lim"] }, ROOTS)).toMatchObject({ keys: ["workcopy"], risk: { level: "inside" } });
@@ -383,6 +384,26 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       expect(assessApproval(asks[1]!, [dir]).risk.level).toBe("inside");
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("sedReadOnly のバイパス防止", () => {
+  it("複数の -e や -f / --expression= を含む sed は読み取り専用として自動許可しない", async () => {
+    const { assessCommand } = await import("../src/risk.ts");
+    const root = "/tmp/project";
+    const ok = assessCommand("sed -n -e 1p scenario/a.lim", [root]);
+    expect(ok.risk.level).toBe("inside");
+    expect(ok.risk.reasons).toContain("read-only");
+
+    for (const cmd of [
+      "sed -n -e 1p -e '1w /tmp/out.txt' scenario/a.lim",
+      "sed -n 1p -f script.sed scenario/a.lim",
+      "sed -n --expression=1p --expression='1w out.txt' scenario/a.lim",
+    ]) {
+      const r = assessCommand(cmd, [root]);
+      expect(r.risk.level).toBe("unknown");
+      expect(r.risk.reasons).not.toContain("read-only");
     }
   });
 });

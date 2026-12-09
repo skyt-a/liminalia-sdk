@@ -155,7 +155,7 @@ export interface StageTrack {
 
 /** 一行の、舞台の持続するもの。 */
 export interface StageMarks {
-  /** 背景の画像（bgimage からのパス）。 */
+  /** 背景の画像（backgrounds からのパス）。 */
   background: string | null;
   bgm: { file: string; volume: number; loop: boolean } | null;
   /** チャンネル → ループで鳴っている効果音。 */

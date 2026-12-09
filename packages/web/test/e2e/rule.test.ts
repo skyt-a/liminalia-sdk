@@ -8,7 +8,7 @@ import { browsers, e2e, openPlayer, startProject, type TestProject } from "./har
  * 切り替えている間は出す側にマスクがかかり、終わったら外れて古い背景が消える。
  */
 
-const BG = resolve(import.meta.dirname, "../../../../templates/default/assets/bgimage");
+const BG = resolve(import.meta.dirname, "../../../../templates/default/assets/backgrounds");
 
 const SCENARIO = `@bg hill_night.webp
 @bg hill_morning.webp time=1200ms pattern=wipe-right wait=false
@@ -24,7 +24,7 @@ describe.skipIf(!e2e)("ルール画像の切り替え（ブラウザ）", { time
   let project: TestProject;
   let list: { name: string; browser: Browser }[];
   beforeAll(async () => {
-    project = await startProject({ scenario: { a: SCENARIO }, files: { "assets/image/rule.png": join(BG, "hill_dusk.webp") } });
+    project = await startProject({ scenario: { a: SCENARIO }, files: { "assets/images/rule.png": join(BG, "hill_dusk.webp") } });
     list = await browsers();
   });
   afterAll(async () => {

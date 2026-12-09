@@ -146,7 +146,9 @@ function checkCommandLines(plugins: readonly CommandPlugin[], project: PluginChe
         if (result === undefined) continue;
         if (!Array.isArray(result)) throw new Error("validate が診断の配列を返しませんでした");
         for (const item of result as CommandDiagnostic[]) {
-          const d = pluginDiagnostic(plugin, { ...item, file: item.file ?? file, line: item.line ?? c.line });
+          const d = item != null && typeof item === "object"
+            ? pluginDiagnostic(plugin, { ...item, file: item.file ?? file, line: item.line ?? c.line })
+            : null;
           if (d) out.push(d);
           else out.push({ severity: "error", code: "plugin-check-invalid", message: `@${c.name} の validate が形の合わない診断を返しました: ${JSON.stringify(item)}`, messageEn: `validate of @${c.name} returned a malformed diagnostic: ${JSON.stringify(item)}`, file, line: c.line, hint: "診断には severity（error、warning、info）、code、message を書きます", hintEn: "A diagnostic needs severity (error, warning or info), code and message", plugin });
         }

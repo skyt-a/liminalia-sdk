@@ -47,7 +47,7 @@ export function setDataTranslation(file: TranslationFile | null): void {
 
 /**
  * 作品のデータ（data/*.json）の、訳す印の付いた文（d.string の translate）の今の言語の訳。訳が無ければ原文。
- * file は paths.data からの名前（codex.json）。標準の命令の画面（図鑑、調べる画面、地図の選択）とプラグインの描画が、文字を出すたびに読む。
+ * file は paths.data からの名前（archive.json）。標準の命令の画面（図鑑、調べる画面、地図の選択）とプラグインの描画が、文字を出すたびに読む。
  */
 export function dataText(file: string, source: string): string {
   if (!source || !dataTranslation) return source;

@@ -80,4 +80,60 @@ describe("Claude Code の思考ストリーミング", () => {
     }
     expect(thoughts).toEqual(["一括の思考"]);
   });
+
+  it("相談では、文の字が流れているあいだ onProgress を呼ぶ（文の字は出来事にしないが、止まっていないかを見られる）", async () => {
+    const def = fakeClaude(`
+      import { createInterface } from "node:readline";
+      const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+      createInterface({ input: process.stdin }).on("line", (line) => {
+        const m = JSON.parse(line);
+        if (m.type === "control_request" && m.request.subtype === "initialize") return send({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: {} } });
+        if (m.type === "user") {
+          send({ type: "stream_event", event: { type: "message_start" } });
+          send({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "回" } } });
+          send({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "答" } } });
+          send({ type: "assistant", message: { id: "m1", content: [{ type: "text", text: "回答" }] } });
+          send({ type: "result", subtype: "success", result: "done" });
+        }
+      });
+    `);
+    let progress = 0;
+    const session = await startConsult(def, { instructions: "test", env: process.env });
+    try {
+      const r = await session.ask("質問", { onProgress: () => progress++ });
+      expect(r.text).toBe("回答");
+    } finally {
+      await session.close();
+    }
+    // 流れの三つと、確定した文の一つ
+    expect(progress).toBe(4);
+  });
+
+  it("プロセスが終わったあとの頼みは、待たずに失敗で返す", async () => {
+    const def = fakeClaude(`
+      import { createInterface } from "node:readline";
+      const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+      createInterface({ input: process.stdin }).on("line", (line) => {
+        const m = JSON.parse(line);
+        if (m.type === "control_request" && m.request.subtype === "initialize") return send({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: {} } });
+        if (m.type === "user") {
+          send({ type: "assistant", message: { id: "m1", content: [{ type: "text", text: "一つ目" }] } });
+          send({ type: "result", subtype: "success", result: "done" });
+          // 答えたあとで終わる
+          setTimeout(() => process.exit(0), 20);
+        }
+      });
+    `);
+    const session = await startConsult(def, { instructions: "test", env: process.env });
+    try {
+      expect((await session.ask("一つ目")).reason).toBe("done");
+      await new Promise((done) => setTimeout(done, 300));
+      const t0 = Date.now();
+      const r = await session.ask("二つ目");
+      expect(r.reason).toBe("failed");
+      expect(Date.now() - t0).toBeLessThan(1000);
+    } finally {
+      await session.close();
+    }
+  });
 });

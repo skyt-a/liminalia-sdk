@@ -21,7 +21,7 @@ describe("標準の命令の変換", () => {
       lim(
         '[image  name="town_map"  layer="1"  page="fore"  zindex="9"  time="500"  wait="true"  storage="maps/town_map.svg"  folder="image"  visible="true"  width="1280"  height="720"  ]',
       ),
-    ).toBe("@image maps/town_map.svg folder=image name=town_map width=1280 height=720 zindex=9 time=500ms\n");
+    ).toBe("@image maps/town_map.svg folder=images name=town_map width=1280 height=720 zindex=9 time=500ms\n");
     expect(lim('[tb_image_show  time="1000"  storage="items/apple.png"  width="386"  height="385"  x="423"  y="139"  _clickable_img=""  name="img_280"  ]')).toBe(
       "@image items/apple.png name=img_280 x=423 y=139 width=386 height=385 time=1s\n",
     );
@@ -63,7 +63,7 @@ describe("標準の命令の変換", () => {
   });
 
   it("TyranoBuilder が書き出す引数はすべて変換する", () => {
-    expect(notes('[image  name="n"  layer="1"  page="fore"  zindex="80"  time="140"  wait="true"  storage="a.svg"  folder="fgimage"  visible="true"  x="140"  y="168"  width="1000"  height="360"  ]')).toEqual([]);
+    expect(notes('[image  name="n"  layer="1"  page="fore"  zindex="80"  time="140"  wait="true"  storage="a.svg"  folder="characters"  visible="true"  x="140"  y="168"  width="1000"  height="360"  ]')).toEqual([]);
     expect(notes('[layermode  name="b"  mode="multiply"  color="0x000000"  opacity="225"  time="60"  wait="true"  ]')).toEqual([]);
   });
 });

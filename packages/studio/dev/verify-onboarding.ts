@@ -1,5 +1,5 @@
 /**
- * はじめての人がつまずく所の直し（ブロック表示の問題の印と「修正」、シーン一覧とタブの問題の数、同じ作品を二つの画面で開いたときの保存、
+ * はじめての人がつまずく所の直し（コード表示の問題の印と「修正」、シーン一覧とタブの問題の数、同じ作品を二つの画面で開いたときの保存、
  * 保存できないときの帯とバックアップ、読み込めないプラグインの帯と診断、サイトへのリンク、白紙の作品の素材、無い素材の札と依頼表）を、
  * lim studio の画面で操作して確かめる。
  *   npx tsx packages/studio/dev/verify-onboarding.ts <スクリーンショットの置き場所> [ポート（既定 5361。プラグインの確かめに次の番号も使う）]
@@ -55,9 +55,9 @@ async function serve(name: string, at: number, change: (dir: string) => void): P
 
 const browser = await chromium.launch({ executablePath: findChromium(), args: ["--mute-audio", "--autoplay-policy=no-user-gesture-required"] });
 
-async function open(url: string, o: { blocks: boolean; language?: "ja" | "en"; init?: string }): Promise<{ context: BrowserContext; page: Page }> {
+async function open(url: string, o: { language?: "ja" | "en"; init?: string } = {}): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({ locale: o.language === "en" ? "en-US" : "ja-JP", viewport: { width: 1440, height: 900 } });
-  await context.addInitScript(`localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "${o.blocks ? "1" : "0"}"); ${o.init ?? ""}`);
+  await context.addInitScript(`localStorage.setItem("liminalia.studio.tourDone", "1"); ${o.init ?? ""}`);
   await autoConfirm(context, () => true);
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
@@ -71,7 +71,7 @@ const app = <T>(page: Page, code: string) => page.evaluate(`(async () => { const
 const text = (page: Page) => app<string>(page, "return ed.text()");
 
 try {
-  // ---- ブロック表示の問題の印と「修正」、シーン一覧とタブの問題の数（25、26） ----
+  // ---- コード表示の問題の印と「修正」、シーン一覧とタブの問題の数（25、26） ----
   const main = await serve("main", port, (dir) => {
     const path = join(dir, "scenario/start.lim");
     const lines = readFileSync(path, "utf8").split("\n");
@@ -82,29 +82,30 @@ try {
   });
   const disk = (file: string) => readFileSync(join(main.dir, "scenario", `${file}.lim`), "utf8");
   {
-    const { context, page } = await open(main.url, { blocks: true });
-    await app(page, "ed.gotoLine(38); s.blocks.centerCursor()");
-    await page.waitForSelector(".blk-mark-problem", { timeout: 10000 }).catch(() => undefined);
-    const marks = await page.locator(".blk-mark-problem").count();
-    ok("ブロック表示: エラーと警告の行に印を置く", marks >= 2, marks);
-    ok("ブロック表示: 誤りの行の中身に波線（has-error）", (await page.locator(".blk-list .has-error").count()) >= 1);
-    ok("ブロック表示: 警告の行の中身に波線（has-warning）", (await page.locator(".blk-list .has-warning").count()) >= 1);
+    const { context, page } = await open(main.url);
+    await app(page, "ed.gotoLine(38)");
+    await page.waitForSelector(".cm-lint-marker-error", { timeout: 10000 }).catch(() => undefined);
+    const marks = { error: await page.locator(".cm-lint-marker-error").count(), warning: await page.locator(".cm-lint-marker-warning").count() };
+    ok("コード表示: エラーと警告の行の行頭に印を置く", marks.error >= 1 && marks.warning >= 1, marks);
+    ok("コード表示: 誤りの文字に波線", (await page.locator(".cm-lintRange-error").count()) >= 1);
+    ok("コード表示: 警告の文字に波線", (await page.locator(".cm-lintRange-warning").count()) >= 1);
     await page.waitForTimeout(400);
-    await page.screenshot({ path: join(shots, "blocks-problems.png") });
-    // 立ち絵の差分の綴り違いの印を押すと、文とヒントと「修正」
-    const row = page.locator(".blk-line-row", { has: page.locator(".has-error") }).filter({ hasText: "ソウ" }).first();
-    await row.scrollIntoViewIfNeeded();
-    await row.locator(".blk-mark-problem").first().click();
-    const card = page.locator(".blk-problem-card");
-    await card.waitFor({ timeout: 5000 }).catch(() => undefined);
-    const cardText = (await card.textContent().catch(() => "")) ?? "";
-    ok("問題の印を押すと、文と修正案を出す", cardText.includes("simle") && cardText.includes("修正案: smile"), cardText);
-    ok("問題の印を押すと「修正」を出す", (await card.locator(".blk-problem-fix").count()) === 1);
-    await page.screenshot({ path: join(shots, "blocks-problem-card.png") });
-    await card.locator(".blk-problem-fix").click();
+    await page.screenshot({ path: join(shots, "code-problems.png") });
+    // 立ち絵の差分の綴り違いの波線に乗せると、文と「修正」
+    await page.locator(".cm-line", { hasText: "@chara ソウ simle" }).locator(".cm-lintRange-error").first().hover();
+    const tip = page.locator(".cm-tooltip-lint");
+    await tip.waitFor({ timeout: 5000 }).catch(() => undefined);
+    const tipText = (await tip.textContent().catch(() => "")) ?? "";
+    ok("波線に乗せると、文を出す", tipText.includes("simle"), tipText);
+    const fix = tip.locator(".cm-diagnosticAction", { hasText: "smile" });
+    ok("波線に乗せると「修正」を出す", (await fix.count()) === 1, await tip.locator(".cm-diagnosticAction").allTextContents().catch(() => []));
+    await page.screenshot({ path: join(shots, "code-problem-tip.png") });
+    await fix.click();
     await page.waitForTimeout(2500);
     ok("「修正」で行を直して保存する", disk("start").includes("@chara ソウ smile at=right") && !disk("start").includes("simle"));
-    ok("「修正」のあと札を閉じる", (await page.locator(".blk-problem-card").count()) === 0);
+    await page.mouse.move(700, 850);
+    await page.waitForTimeout(300);
+    ok("「修正」のあと吹き出しを閉じる", (await page.locator(".cm-tooltip-lint").count()) === 0);
     // シーン一覧のファイルの問題の数
     const dot = page.locator('.toc-file[data-file="start"] .problem-dot');
     ok("シーン一覧のファイルに問題の数の点", (await dot.count()) === 1 && /^\d+$/.test((await dot.textContent()) ?? ""), await dot.textContent().catch(() => null));
@@ -126,29 +127,26 @@ try {
     ok("ファイルのタブに問題の数の点", (await tabDot.count()) === 1);
     await page.locator(".file-tabs").screenshot({ path: join(shots, "tab-problem-dot.png") }).catch(() => undefined);
 
-    // 制作画面が実行する直し方（26）: 診断にキャラクターに追加、シーンを追加の fix があれば、印の札からボタンで実行する
+    // 制作画面が実行する直し方（26）: 診断にキャラクターに追加、シーンを追加の fix があれば、波線の吹き出しからボタンで実行する
     const nazo = (await text(page)).split("\n").findIndex((l) => l.startsWith("ナゾ「")) + 1;
-    await app(page, `s.diagnosticsChanged(2, [
-      { severity: "warning", code: "unknown-speaker", message: "ナゾ は話者に登録されていないため、この行は台詞ではなく地の文になります", file: "start", line: ${nazo}, fixes: [{ kind: "add-speaker", name: "ナゾ" }] },
-      { severity: "error", code: "unknown-label", message: "ラベル #radoi_on がこのファイルにありません", file: "start", line: 55, fixes: [{ kind: "add-label", file: "start", label: "radoi_on" }] },
-    ])`);
+    await app(page, `ed.gotoLine(${nazo})`);
     await page.waitForTimeout(300);
-    const nazoRow = page.locator(".blk-line-row", { hasText: "だれかいるの" }).first();
-    await nazoRow.scrollIntoViewIfNeeded();
-    await nazoRow.locator(".blk-mark-problem").click();
-    const addSpeaker = page.locator(".blk-problem-card .blk-problem-fix");
-    ok("キャラクターに追加の直し方は、何をするかをボタンに出す", ((await addSpeaker.textContent()) ?? "") === "ナゾ をキャラクターに追加", await addSpeaker.textContent());
-    await page.screenshot({ path: join(shots, "blocks-add-speaker.png") });
-    await addSpeaker.click();
+    await page.locator(".cm-line", { hasText: "ナゾ「だれかいるの" }).locator(".cm-lintRange-warning").first().hover();
+    const addSpeaker = page.locator(".cm-tooltip-lint .cm-diagnosticAction", { hasText: "キャラクターに追加" });
+    await addSpeaker.waitFor({ timeout: 5000 }).catch(() => undefined);
+    ok("キャラクターに追加の直し方は、何をするかをボタンに出す", ((await addSpeaker.textContent().catch(() => "")) ?? "") === "ナゾ をキャラクターに追加", await page.locator(".cm-tooltip-lint").textContent().catch(() => null));
+    await page.screenshot({ path: join(shots, "code-add-speaker.png") });
+    await addSpeaker.click().catch(() => undefined);
     await page.waitForTimeout(1500);
     const cast = JSON.parse(readFileSync(join(main.dir, "cast.json"), "utf8")) as { speakers: string[]; cast: Record<string, unknown> };
     ok("キャラクターに追加: cast.json の speakers と cast に足す", cast.speakers.includes("ナゾ") && "ナゾ" in cast.cast);
-    await app(page, `s.diagnosticsChanged(1, [{ severity: "error", code: "unknown-label", message: "ラベル #radoi_on がこのファイルにありません", file: "start", line: 55, fixes: [{ kind: "add-label", file: "start", label: "radoi_on" }] }])`);
+    await page.mouse.move(700, 850);
+    await app(page, "ed.gotoLine(55)");
     await page.waitForTimeout(300);
-    await app(page, "ed.gotoLine(55); s.blocks.centerCursor()");
-    await page.waitForTimeout(300);
-    await page.locator(".blk-line-row .blk-mark-problem").first().click();
-    await page.locator(".blk-problem-card .blk-problem-fix").click();
+    await page.locator(".cm-line", { hasText: "#radoi_on" }).locator(".cm-lintRange-error").first().hover();
+    const addScene = page.locator(".cm-tooltip-lint .cm-diagnosticAction", { hasText: "radoi_on" });
+    await addScene.waitFor({ timeout: 5000 }).catch(() => undefined);
+    await addScene.click().catch(() => undefined);
     await page.waitForTimeout(2500);
     ok("シーンを追加: ファイルの末尾に # radoi_on を足して保存する", /\n# radoi_on\n/.test(disk("start")));
     await context.close();
@@ -156,8 +154,8 @@ try {
 
   // ---- 同じ作品を二つの画面で開いたとき（A19） ----
   {
-    const a = await open(main.url, { blocks: false });
-    const b = await open(main.url, { blocks: false });
+    const a = await open(main.url);
+    const b = await open(main.url);
     await app(a.page, 'ed.gotoLine(16); ed.replaceInLine(16, 0, 0, "// 二つ目の画面へ\\n")');
     await a.page.waitForFunction(() => document.querySelector(".save-status")?.textContent === "保存済み", null, { timeout: 20000 }).catch(() => undefined);
     await b.page.waitForFunction(() => (window as unknown as { __liminaliaStudioApp: { debug: { editor: { text(): string } } } }).__liminaliaStudioApp.debug.editor.text().includes("二つ目の画面へ"), null, { timeout: 10000 }).catch(() => undefined);
@@ -171,7 +169,7 @@ try {
 
   // ---- 保存できないとき（38） ----
   {
-    const { context, page } = await open(main.url, { blocks: false });
+    const { context, page } = await open(main.url);
     const id = JSON.parse(readFileSync(join(main.dir, "liminalia.json"), "utf8")).id as string;
     let mode: "down" | "refuse" | "up" = "down";
     await page.route("**/__liminalia/studio/api/file*", (route) => {
@@ -207,7 +205,7 @@ try {
 
   // ---- サイトへのリンク（29） ----
   {
-    const { context, page } = await open(main.url, { blocks: true });
+    const { context, page } = await open(main.url);
     await page.locator(".topbar-more").click();
     const item = page.locator(".ctx-menu .ctx-item", { hasText: "使い方（サイト）" });
     ok("「…」のメニューに「使い方（サイト）」", (await item.count()) === 1);
@@ -239,7 +237,7 @@ try {
     ok("コマンドの編集の欄に「詳しく」", ((await inspectorMore.getAttribute("href").catch(() => null)) ?? "").startsWith("https://liminalia.skyta.dev/reference/"), await inspectorMore.getAttribute("href").catch(() => null));
     await page.locator(".inspector").screenshot({ path: join(shots, "inspector-more.png") }).catch(() => undefined);
     await context.close();
-    const en = await open(main.url, { blocks: true, init: 'localStorage.setItem("liminalia.studio.language", "en");' });
+    const en = await open(main.url, { init: 'localStorage.setItem("liminalia.studio.language", "en");' });
     if (!(await en.page.locator(".blk-search").isVisible())) await en.page.locator('.panel-rail[data-panel="parts"]').click();
     await en.page.locator(".blk-search").fill("quake");
     await en.page.waitForTimeout(400);
@@ -261,13 +259,13 @@ try {
       mkdirSync(join(dir, "scenario"));
       writeFileSync(join(dir, "scenario/start.lim"), "# start\n@bg school_gate.webp\n　校門の前で、わたしは立ち止まった。\n　まだ誰も来ていない。\n");
     });
-    const { context, page } = await open(blank.url, { blocks: true });
+    const { context, page } = await open(blank.url);
     // 無い背景は、プレビューでは名前の札（書き出しは止める）
-    const placard = await fetch(`http://localhost:${port + 2}/assets/bgimage/school_gate.webp`, { headers: { referer: `http://localhost:${port + 2}/?studio=1` } });
+    const placard = await fetch(`http://localhost:${port + 2}/assets/backgrounds/school_gate.webp`, { headers: { referer: `http://localhost:${port + 2}/?studio=1` } });
     ok("無い背景はプレイヤーに名前の札を返す", placard.status === 200 && (placard.headers.get("content-type") ?? "").startsWith("image/svg+xml") && (await placard.text()).includes("school_gate.webp"));
     // 制作画面のページから頼むと（ブラウザが Referer を付ける）、無いことをそのまま返す
     // （開発サーバーは無いファイルに HTML を返すことがあるので、札の印が無いことで見る）
-    const studioAsk = await page.evaluate(() => fetch("/assets/bgimage/school_gate.webp").then((r) => r.headers.get("x-liminalia-placeholder")));
+    const studioAsk = await page.evaluate(() => fetch("/assets/backgrounds/school_gate.webp").then((r) => r.headers.get("x-liminalia-placeholder")));
     ok("制作画面そのものには札を返さない（無いことを見せる）", studioAsk === null, studioAsk);
     await app(page, "ed.gotoLine(3)");
     await page.waitForTimeout(2500);
@@ -283,19 +281,19 @@ try {
     await page.waitForTimeout(1500);
     const csvPath = join(blank.dir, "exports/asset-requests.csv");
     const csv = existsSync(csvPath) ? readFileSync(csvPath, "utf8") : "";
-    ok("素材の依頼表を exports/asset-requests.csv に書き出す", csv.includes("素材,bgimage,school_gate.webp,,start.lim,2,@bg school_gate.webp,1"), csv.slice(0, 200));
+    ok("素材の依頼表を exports/asset-requests.csv に書き出す", csv.includes("素材,backgrounds,school_gate.webp,,start.lim,2,@bg school_gate.webp,1"), csv.slice(0, 200));
     ok("書き出したらお知らせ（ダウンロードを添える）", ((await page.locator(".notice").textContent()) ?? "").includes("exports/asset-requests.csv"), await page.locator(".notice").textContent());
     // サンプル素材と仮の素材
     await page.locator(".assets-empty-actions button", { hasText: "サンプル素材から追加" }).click();
     await page.waitForTimeout(1500);
-    ok("サンプル素材から追加: ひな形の CC0 の素材を写す", existsSync(join(blank.dir, "assets/bgimage/hill_dusk.webp")) && existsSync(join(blank.dir, "assets/fgimage/akari/normal.webp")) && existsSync(join(blank.dir, "素材について.txt")));
+    ok("サンプル素材から追加: ひな形の CC0 の素材を写す", existsSync(join(blank.dir, "assets/backgrounds/hill_dusk.webp")) && existsSync(join(blank.dir, "assets/characters/akari/normal.webp")) && existsSync(join(blank.dir, "素材について.txt")));
     ok("サンプル素材が一覧に出る", (await page.locator(".asset-tile").count()) > 0);
     await page.screenshot({ path: join(shots, "assets-samples.png") });
     await page.locator(".assets-more").click();
     await page.locator(".ctx-menu .ctx-item", { hasText: "仮の素材を作る" }).click();
     await page.waitForTimeout(1500);
-    ok("仮の素材を作る: 単色の背景と人の形の立ち絵を PNG で足す", existsSync(join(blank.dir, "assets/bgimage/placeholder-bg.png")) && existsSync(join(blank.dir, "assets/fgimage/placeholder-person.png")));
-    const png = existsSync(join(blank.dir, "assets/bgimage/placeholder-bg.png")) ? readFileSync(join(blank.dir, "assets/bgimage/placeholder-bg.png")) : Buffer.alloc(0);
+    ok("仮の素材を作る: 単色の背景と人の形の立ち絵を PNG で足す", existsSync(join(blank.dir, "assets/backgrounds/placeholder-bg.png")) && existsSync(join(blank.dir, "assets/characters/placeholder-person.png")));
+    const png = existsSync(join(blank.dir, "assets/backgrounds/placeholder-bg.png")) ? readFileSync(join(blank.dir, "assets/backgrounds/placeholder-bg.png")) : Buffer.alloc(0);
     ok("仮の背景は画面の大きさ", png.length > 24 && png.readUInt32BE(16) === 1280 && png.readUInt32BE(20) === 720, png.length > 24 ? [png.readUInt32BE(16), png.readUInt32BE(20)] : png.length);
     await page.locator('.assets-kinds button, .assets-kinds a', { hasText: "立ち絵" }).first().click().catch(() => undefined);
     await page.waitForTimeout(600);
@@ -319,7 +317,7 @@ try {
       writeFileSync(join(dir, "liminalia.json"), JSON.stringify(config, null, 2));
       writeFileSync(join(dir, "scenario/stamp.lim"), "# stamp\n@stamp a\n@stamp b\n");
     });
-    const { context, page } = await open(plugins.url, { blocks: true });
+    const { context, page } = await open(plugins.url);
     const banner = page.locator(".app-banner", { hasText: "読み込めないプラグイン" });
     ok("lim studio は読み込めないプラグインを外して開き、上に帯を出す", await banner.isVisible(), await banner.textContent().catch(() => null));
     ok("帯に理由を出す", ((await banner.textContent()) ?? "").includes("no-such-package-xyz（パッケージが見つかりません）"), await banner.textContent());

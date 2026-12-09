@@ -122,7 +122,7 @@ function readSnapshot(workcopy: string): Record<string, AssetStamp> | null {
 
 /** 作業コピーの素材の変わり方。added: 作者の素材に無い（か、作った時点に無かった）、modified: 作った時点と大きさか更新の時刻が違う。 */
 export interface AssetChangeRaw {
-  /** 素材のフォルダからの相対パス（/ 区切り。"bgimage/cape_dawn.png"）。 */
+  /** 素材のフォルダからの相対パス（/ 区切り。"backgrounds/cape_dawn.png"）。 */
   path: string;
   status: "added" | "modified";
   /** 作業コピーのファイルの大きさ。 */

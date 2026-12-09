@@ -73,7 +73,7 @@ export interface ExtraChapter {
   target: string;
   /** あらすじ。 */
   synopsis?: string;
-  /** 一覧に出す画像（bgimage からのパス）。 */
+  /** 一覧に出す画像（backgrounds からのパス）。 */
   thumb?: string;
 }
 
@@ -91,18 +91,18 @@ export interface ExtraCg {
   chapter?: string;
   /** 説明（場面の一言など）。 */
   description?: string;
-  /** images を探すフォルダ（既定 bgimage）。 */
-  folder?: "bgimage" | "fgimage";
+  /** images を探すフォルダ（既定 backgrounds）。 */
+  folder?: "backgrounds" | "characters";
   /** 画像（folder からのパス）。一枚目を一覧の縮小画像にする（thumb があればそれ）。 */
   images: string[];
-  /** 一覧に出す画像（bgimage からのパス）。 */
+  /** 一覧に出す画像（backgrounds からのパス）。 */
   thumb?: string;
   /** cgAuto で足したもの（expandExtra が付ける。liminalia.json には書かない）。 */
   auto?: boolean;
 }
 
 export interface ExtraCgAuto {
-  /** bgimage の中のフォルダ。シナリオが @bg（など CG として解放する印のあるパラメータ）・@cg-unlock で出したこのフォルダの画像を CG にする。 */
+  /** backgrounds の中のフォルダ。シナリオが @bg（など CG として解放する印のあるパラメータ）・@cg-unlock で出したこのフォルダの画像を CG にする。 */
   folder: string;
   /** folder の直下のフォルダの名前 → 一覧の見出し（group）。書いていなければフォルダの名前のまま。 */
   groups?: Record<string, string>;
@@ -114,7 +114,7 @@ export interface ExtraReplay {
   title?: string;
   /** 再生を始める位置（`ファイル`・`ファイル#ラベル`）。 */
   target: string;
-  /** 一覧に出す画像（bgimage からのパス）。 */
+  /** 一覧に出す画像（backgrounds からのパス）。 */
   thumb?: string;
   /**
    * 再生を始める前に入れる変数（"game.x"・"temp.x" → 値）。本編で決まる値（選んだルート、主人公の名前など）を回想に渡す。
@@ -162,16 +162,16 @@ export function achievementGoals(extra: ExtraConfig | undefined): Record<string,
 export function extraAssetReferences(extra: ExtraConfig | undefined): { folder: string; path: string; where: string }[] {
   const out: { folder: string; path: string; where: string }[] = [];
   for (const c of extra?.cg ?? []) {
-    for (const image of c.images ?? []) out.push({ folder: c.folder ?? "bgimage", path: image, where: `extra.cg ${c.id}` });
-    if (c.thumb) out.push({ folder: "bgimage", path: c.thumb, where: `extra.cg ${c.id}` });
+    for (const image of c.images ?? []) out.push({ folder: c.folder ?? "backgrounds", path: image, where: `extra.cg ${c.id}` });
+    if (c.thumb) out.push({ folder: "backgrounds", path: c.thumb, where: `extra.cg ${c.id}` });
   }
-  for (const r of extra?.replay ?? []) if (r.thumb) out.push({ folder: "bgimage", path: r.thumb, where: `extra.replay ${r.id}` });
-  for (const c of extra?.chapters ?? []) if (c.thumb) out.push({ folder: "bgimage", path: c.thumb, where: `extra.chapters ${c.id}` });
+  for (const r of extra?.replay ?? []) if (r.thumb) out.push({ folder: "backgrounds", path: r.thumb, where: `extra.replay ${r.id}` });
+  for (const c of extra?.chapters ?? []) if (c.thumb) out.push({ folder: "backgrounds", path: c.thumb, where: `extra.chapters ${c.id}` });
   for (const m of extra?.music ?? []) out.push({ folder: "bgm", path: m.file, where: "extra.music" });
-  for (const a of extra?.achievements ?? []) if (a.icon) out.push({ folder: "image", path: a.icon, where: `extra.achievements ${a.id}` });
+  for (const a of extra?.achievements ?? []) if (a.icon) out.push({ folder: "images", path: a.icon, where: `extra.achievements ${a.id}` });
   for (const m of extra?.movies ?? []) {
     out.push({ folder: "video", path: m.file, where: "extra.movies" });
-    if (m.thumb) out.push({ folder: "image", path: m.thumb, where: "extra.movies" });
+    if (m.thumb) out.push({ folder: "images", path: m.thumb, where: "extra.movies" });
     if (m.subtitles) out.push({ folder: "video", path: m.subtitles, where: "extra.movies" });
   }
   return out;
@@ -222,7 +222,7 @@ export function checkExtra(extra: unknown, scripts: ReadonlyMap<string, Script>,
   ids("cg", cg);
   const auto = e.cgAuto as Partial<ExtraCgAuto> | undefined;
   if (auto !== undefined) {
-    if (!auto || typeof auto !== "object" || Array.isArray(auto) || typeof auto.folder !== "string" || auto.folder === "") error("extra.cgAuto は { \"folder\": \"bgimage の中のフォルダ\" } の形で書きます", '"cgAuto": { "folder": "stills" }');
+    if (!auto || typeof auto !== "object" || Array.isArray(auto) || typeof auto.folder !== "string" || auto.folder === "") error("extra.cgAuto は { \"folder\": \"backgrounds の中のフォルダ\" } の形で書きます", '"cgAuto": { "folder": "stills" }');
     else if (auto.groups !== undefined && (!auto.groups || typeof auto.groups !== "object" || Array.isArray(auto.groups) || Object.values(auto.groups).some((v) => typeof v !== "string"))) error("extra.cgAuto.groups はフォルダの名前 → 見出しの文字列で書きます");
   }
   const autoPrefix = auto && typeof auto.folder === "string" && auto.folder !== "" ? `${auto.folder.replace(/\/+$/, "")}/` : null;
@@ -365,10 +365,10 @@ export function shownImages(scripts: Iterable<readonly [string, Script]>, regist
     for (const s of commands(script.body)) {
       if (s.name === "cg-unlock") {
         const u = unlockOf(s.args);
-        if (u && u !== "dynamic" && u.folder === "bgimage") seen.add(u.image);
+        if (u && u !== "dynamic" && u.folder === "backgrounds") seen.add(u.image);
         continue;
       }
-      for (const shown of cgShown(registry.get(s.name), s.args).shown) if (shown.folder === "bgimage") seen.add(shown.image);
+      for (const shown of cgShown(registry.get(s.name), s.args).shown) if (shown.folder === "backgrounds") seen.add(shown.image);
     }
   }
   return [...seen];

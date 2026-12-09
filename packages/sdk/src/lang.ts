@@ -19,7 +19,7 @@ export const RULE_PATTERNS = ["wipe-left", "wipe-right", "wipe-up", "wipe-down",
 
 /** ルール画像の切り替え（ユニバーサルトランジション）の引数。書けば method より優先する。作品の命令でも同じ書き方で受けられる。 */
 export const RULE_PARAMS: Readonly<Record<string, ParamSpec>> = {
-  rule: { type: { kind: "asset", folder: "image" }, doc: "ルール画像（白黒）。暗いところから先に切り替わる。method より優先する", docEn: "Rule image (grayscale; darker areas change first; overrides method)" },
+  rule: { type: { kind: "asset", folder: "images" }, doc: "ルール画像（白黒）。暗いところから先に切り替わる。method より優先する", docEn: "Rule image (grayscale; darker areas change first; overrides method)" },
   pattern: { type: { kind: "enum", values: [...RULE_PATTERNS] }, doc: "組み込みのルール（rule を書かないとき。wipe-left、circle-out、blinds、noise など）", docEn: "Built-in rule, used when rule isn't given (wipe-left, circle-out, blinds, noise and so on)" },
   vague: { type: { kind: "int", min: 0, max: 255 }, default: "64", doc: "ルールの境目のぼかし（0〜255。大きいほど柔らかい）", docEn: "Softness of the rule's edge (0 to 255; higher is softer)" },
 };

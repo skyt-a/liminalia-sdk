@@ -32,12 +32,12 @@ describe("暗号化", () => {
   it("IV は鍵、名前、中身で決まる（書き出すたびに同じ。名前か中身が違えば別の IV）。読む側は IV をファイルから読む", () => {
     const key = Buffer.alloc(32, 3);
     const data = Buffer.from("同じ中身");
-    const a = encryptAsset(data, key, "bgimage/a.png");
-    expect(encryptAsset(data, key, "bgimage/a.png").equals(a)).toBe(true);
+    const a = encryptAsset(data, key, "backgrounds/a.png");
+    expect(encryptAsset(data, key, "backgrounds/a.png").equals(a)).toBe(true);
     const iv = (b: Buffer) => b.subarray(4, 20).toString("hex");
-    expect(iv(encryptAsset(data, key, "bgimage/b.png"))).not.toBe(iv(a));
-    expect(iv(encryptAsset(Buffer.from("違う中身"), key, "bgimage/a.png"))).not.toBe(iv(a));
-    expect(iv(encryptAsset(data, Buffer.alloc(32, 4), "bgimage/a.png"))).not.toBe(iv(a));
+    expect(iv(encryptAsset(data, key, "backgrounds/b.png"))).not.toBe(iv(a));
+    expect(iv(encryptAsset(Buffer.from("違う中身"), key, "backgrounds/a.png"))).not.toBe(iv(a));
+    expect(iv(encryptAsset(data, Buffer.alloc(32, 4), "backgrounds/a.png"))).not.toBe(iv(a));
     expect(decryptBuffer(a, key).equals(data)).toBe(true);
     // フォルダごと暗号にしても、同じ中身なら二度とも同じ
     const once = join(dir, "once");
@@ -106,7 +106,7 @@ describe("暗号化", () => {
       "engine/files/x.otf",
       "project/start.lim",
       "project/build.json",
-      "assets/bgimage/hill.webp",
+      "assets/backgrounds/hill.webp",
       "assets/fonts/title.woff2",
       "game.zip",
     ];
@@ -157,11 +157,37 @@ describe("少しずつ読む暗号化（大きな素材を丸ごとメモリに�
         const from = join(dir, `a-${size}.bin`);
         const to = join(dir, `b-${size}.bin`);
         writeFileSync(from, data);
-        encryptAssetFile(from, to, key, "bgimage/a.png");
-        expect(readFileSync(to).equals(encryptAsset(data, key, "bgimage/a.png"))).toBe(true);
+        encryptAssetFile(from, to, key, "backgrounds/a.png");
+        expect(readFileSync(to).equals(encryptAsset(data, key, "backgrounds/a.png"))).toBe(true);
         expect(decryptBuffer(readFileSync(to), key).equals(data)).toBe(true);
         expect(hashFile(from, "sha256").equals(createHash("sha256").update(data).digest())).toBe(true);
       }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("encryptContent はシンボリックリンク先（原本）を上書き暗号化しない", async () => {
+    const { lstatSync, symlinkSync } = await import("node:fs");
+    const { encryptContent } = await import("../src/encrypt.ts");
+    const dir = mkdtempSync(join(tmpdir(), "liminalia-encrypt-symlink-"));
+    try {
+      const orig = join(dir, "original.json");
+      const out = join(dir, "out");
+      const dataDir = join(out, "data");
+      mkdirSync(dataDir, { recursive: true });
+      writeFileSync(orig, '{"hp":100}\n');
+      const link = join(dataDir, "items.json");
+      symlinkSync(orig, link);
+      const key = Buffer.alloc(32, 7);
+      encryptContent(out, key, false);
+      // 原本は平文のまま残る
+      expect(isEncrypted(readFileSync(orig))).toBe(false);
+      expect(readFileSync(orig, "utf8")).toBe('{"hp":100}\n');
+      // 出力側は実体ファイルとして暗号化される
+      expect(lstatSync(link).isSymbolicLink()).toBe(false);
+      expect(isEncrypted(readFileSync(link))).toBe(true);
+      expect(decryptBuffer(readFileSync(link), key).toString("utf8")).toBe('{"hp":100}\n');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

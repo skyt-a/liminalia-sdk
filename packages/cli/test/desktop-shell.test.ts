@@ -11,11 +11,13 @@ const desktop = (name: string) => req(resolve(import.meta.dirname, "../../deskto
 type WriteResult = { ok: true } | { ok: false; code: string; message: string };
 type FileOps = { mkdir(p: string, o: object): Promise<unknown>; writeFile(p: string, v: string): Promise<void>; rename(a: string, b: string): Promise<void>; rm(p: string, o: object): Promise<void> };
 const saves = desktop("saves.cjs") as {
+  isValidSaveValue(raw: unknown, key?: string): boolean;
   writeSafely(file: string, value: string, o?: { delays?: number[]; retry?: string[]; fs?: FileOps }): Promise<WriteResult>;
   removeSafely(file: string, o?: { delays?: number[]; retry?: string[]; fs?: FileOps }): Promise<WriteResult>;
   createQueue(): { run<T>(task: () => Promise<T>): Promise<T>; idle(): Promise<void> };
   fileOf(dir: string, key: string, prefix: string | null): string;
-  readSaves(dir: string, prefix: string | null): Record<string, string>;
+  readSaves(dir: string, prefix: string | null, o?: { onRecover?: (key: string) => void }): Record<string, string>;
+  ensureDeviceId(dir: string): string;
   carrySaves(from: { dir: string; prefix: string | null }, to: { dir: string; prefix: string | null }): number;
 };
 const recovery = desktop("recovery.cjs") as {
@@ -185,5 +187,62 @@ describe("デスクトップ版の殻の部品", () => {
     const ja = menus.menuTemplate("星を待つ丘", { fullscreen: false }, "ja");
     expect(ja.map((m) => m.label)).toEqual(["星を待つ丘", "編集", "ウインドウ"]);
     expect(ja[1]!.submenu!.map((i) => i.label).filter(Boolean)).toEqual(["元に戻す", "やり直す", "切り取り", "コピー", "貼り付け", "すべて選択"]);
+  });
+
+  it("セーブの .bak 世代保護: JSON 破損・空ファイル・本体欠損時に直前世代から自動復旧し、削除時は .bak も消す", async () => {
+    const savesDir = join(dir, "saves");
+    const sysKey = "liminalia:game:system";
+    const readKey = "liminalia:game:read";
+    const configKey = "liminalia:game:config";
+    const sysFile = saves.fileOf(savesDir, sysKey, null);
+    const readFile = saves.fileOf(savesDir, readKey, null);
+    const configFile = saves.fileOf(savesDir, configKey, null);
+
+    // 初回書き込み（まだ .bak は無い）→ 2 回目の書き込みで 1 世代目が .bak に退避される
+    expect(await saves.writeSafely(sysFile, '{"cg_unlocked":{"cg1.png":true}}')).toEqual({ ok: true });
+    expect(existsSync(`${sysFile}.bak`)).toBe(false);
+    expect(await saves.writeSafely(sysFile, '{"cg_unlocked":{"cg1.png":true,"cg2.png":true}}')).toEqual({ ok: true });
+    expect(readFileSync(`${sysFile}.bak`, "utf8")).toBe('{"cg_unlocked":{"cg1.png":true}}');
+
+    // read と config も 2 世代書く
+    await saves.writeSafely(readFile, '{"version":2,"pages":{"ch1":["p1"]}}');
+    await saves.writeSafely(readFile, '{"version":2,"pages":{"ch1":["p1","p2"]}}');
+    await saves.writeSafely(configFile, '{"bgm":80}');
+    await saves.writeSafely(configFile, '{"bgm":60}');
+
+    // 1. system.json が途中で切れた不正 JSON になり、さらにその状態で次の writeSafely が呼ばれても壊れた値で .bak を上書きしない
+    writeFileSync(sysFile, '{"cg_unlocked":{"broken');
+    expect(readFileSync(`${sysFile}.bak`, "utf8")).toBe('{"cg_unlocked":{"cg1.png":true}}');
+
+    // 2. read.json が電源断で NUL 埋めになり、config.json 本体ファイルが消えて .bak だけ残った状態を模す
+    writeFileSync(readFile, "\u0000\u0000\u0000\u0000");
+    rmSync(configFile);
+
+    const recovered: string[] = [];
+    const loaded = saves.readSaves(savesDir, null, { onRecover: (k) => recovered.push(k) });
+    expect(recovered.sort()).toEqual([configKey, readKey, sysKey].sort());
+    expect(loaded[sysKey]).toBe('{"cg_unlocked":{"cg1.png":true}}');
+    expect(loaded[readKey]).toBe('{"version":2,"pages":{"ch1":["p1"]}}');
+    expect(loaded[configKey]).toBe('{"bgm":80}');
+
+    // 本体ファイルもディスク上で修復されているため、次の読み込みでは復旧警告が出ない
+    expect(readFileSync(sysFile, "utf8")).toBe('{"cg_unlocked":{"cg1.png":true}}');
+    expect(readFileSync(configFile, "utf8")).toBe('{"bgm":80}');
+    const recoveredAgain: string[] = [];
+    saves.readSaves(savesDir, null, { onRecover: (k) => recoveredAgain.push(k) });
+    expect(recoveredAgain).toEqual([]);
+
+    // 明示的に削除（removeSafely）した場合は本体と .bak の両方を消し、次回起動で復活しない
+    expect(await saves.removeSafely(configFile)).toEqual({ ok: true });
+    expect(existsSync(configFile)).toBe(false);
+    expect(existsSync(`${configFile}.bak`)).toBe(false);
+    expect(saves.readSaves(savesDir, null)[configKey]).toBeUndefined();
+
+    // 端末固有の識別子（.device-id）は .json ではないので readSaves に混ざらず、再取得しても同じ値を保つ
+    const id1 = saves.ensureDeviceId(savesDir);
+    const id2 = saves.ensureDeviceId(savesDir);
+    expect(id1).toMatch(/^[a-z0-9]{16}$/);
+    expect(id2).toBe(id1);
+    expect(Object.keys(saves.readSaves(savesDir, null)).sort()).toEqual([readKey, sysKey].sort());
   });
 });

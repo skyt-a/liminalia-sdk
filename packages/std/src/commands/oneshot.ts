@@ -30,7 +30,7 @@ const flipbookCommand: CommandDefinition = {
   positional: ["image"],
   params: {
     image: t.string("連番の画像のパス（folder の中。{n} がコマの番号、{nn} は 2 桁、{nnn} は 3 桁で、1 から数える）。data を書けば省ける"),
-    folder: t.enum(["image", "fgimage", "bgimage"], "画像のフォルダ", "image"),
+    folder: t.enum(["images", "characters", "backgrounds"], "画像のフォルダ", "images"),
     frames: t.int("コマの数（image に {n} があるとき）"),
     time: t.duration("一コマの時間（durations が無いとき）", "80ms"),
     durations: t.string("コマごとの時間（ミリ秒をカンマで並べる。「32,28,28,32」。足りないコマは最後の値）"),
@@ -120,7 +120,7 @@ const cutinCommand: CommandDefinition = {
   summary: "枠付きの画像を差し込み、しばらく置いて引く（手がかり・持ち物・顔のアップなど）。stay=true なら @cutin-hide まで残し、セーブにも残る",
   positional: ["image"],
   params: {
-    image: t.required(t.asset("image", "差し込む画像")),
+    image: t.required(t.asset("images", "差し込む画像")),
     x: t.number("中心の横の位置（px。省くと画面の中央）"),
     y: t.number("中心の縦の位置（px。省くと画面の中央）"),
     width: t.number("画像の幅（px。省くと画像の大きさ。height だけなら縦横比から）"),
@@ -273,7 +273,7 @@ export function splitDataRef(ref: string): { name: string; key: string | null } 
 export function flipbookFrames(args: Record<string, Value>, data: FlipbookData | null): FlipbookFrames | { error: string; errorEn: string } {
   const image = typeof args.image === "string" && args.image !== "" ? args.image : (data?.image ?? "");
   if (!image) return { error: "@flipbook には image か data を書きます", errorEn: "@flipbook needs image or data" };
-  const folder = typeof args.folder === "string" && args.data === undefined ? args.folder : (data?.folder ?? (typeof args.folder === "string" ? args.folder : "image"));
+  const folder = typeof args.folder === "string" && args.data === undefined ? args.folder : (data?.folder ?? (typeof args.folder === "string" ? args.folder : "images"));
   const listed = parseDurations(args.durations);
   const fromData = data?.durations?.filter((n) => typeof n === "number" && Number.isFinite(n) && n >= 0) ?? [];
   const durations = listed.length > 0 ? listed : fromData;

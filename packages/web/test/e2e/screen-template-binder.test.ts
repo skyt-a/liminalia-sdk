@@ -111,7 +111,7 @@ describe.skipIf(!e2e)("画面の型の読み方と印（ブラウザ）", { time
           color: getComputedStyle(row).color,
           picked,
           stale: t.staleParts(t.parseTemplate(${JSON.stringify(STANDARD)}), t.parseTemplate(${JSON.stringify(ROW_ONLY)})),
-          css: t.safeCss("a { background: url('https://example.com/a.png'); } @import url(x.css); b { background: url(assets/image/b.png); }"),
+          css: t.safeCss("a { background: url('https://example.com/a.png'); } @import url(x.css); b { background: url(assets/images/b.png); }"),
         };
         v.el.remove();
         return shape;`,
@@ -125,7 +125,7 @@ describe.skipIf(!e2e)("画面の型の読み方と印（ブラウザ）", { time
         color: "rgb(1, 2, 3)",
         picked: ["一"],
         stale: [{ part: "row", from: 2, now: 3 }],
-        css: "a { background: none; }  b { background: url(assets/image/b.png); }",
+        css: "a { background: none; }  b { background: url(assets/images/b.png); }",
       });
       await p.close();
     }
@@ -158,7 +158,7 @@ describe.skipIf(!e2e)("画面の型の読み方と印（ブラウザ）", { time
         const reg = new t.ScreenTemplates({ y: ${JSON.stringify(shapes)} });
         const row = (label, part) => ({ ...(part ? { part } : {}), fields: { label }, roles: { pick: () => picked.push(label) } });
         const v = reg.render("y", "screen", {
-          fields: { kind: "bad", note: "メモ", image: "assets/image/a.png", label: "絵", bad: "javascript:alert(1)" },
+          fields: { kind: "bad", note: "メモ", image: "assets/images/a.png", label: "絵", bad: "javascript:alert(1)" },
           roles: { off: null, lock: () => picked.push("lock"), close: () => picked.push("close") },
           disabled: { lock: true },
           lists: { rows: [row("一"), row("二", "wide"), row("三")] },
@@ -187,7 +187,7 @@ describe.skipIf(!e2e)("画面の型の読み方と印（ブラウザ）", { time
         before: ["lm-y-note", "lm-y-img", "lm-y-link", "lm-y-lock", "lm-y-quiet", "lm-y-row", "lm-y-row lm-y-wide", "lm-y-row"],
         after: ["メモ", "", "a", "lock", "q", "甲", "乙"],
         kind: "bad",
-        img: ["assets/image/a.png", "絵", false],
+        img: ["assets/images/a.png", "絵", false],
         href: false,
         lock: [true, true],
         focused: "乙",
@@ -248,7 +248,7 @@ describe.skipIf(!e2e)("画面の型の読み方と印（ブラウザ）", { time
     const kept = [
       ["area-page", '<map name="k"><area class="u" href="&#1;#top"></map>'],
       ["svg-a-page", '<svg><a class="u" xlink:href="#top"><text>x</text></a></svg>'],
-      ["img-rel", '<img class="u" src="assets/image/a.png">'],
+      ["img-rel", '<img class="u" src="assets/images/a.png">'],
       ["img-data", '<img class="u" src="data:image/png;base64,AAAA">'],
       ["img-blob", '<img class="u" src="blob:http://localhost/x">'],
     ];
@@ -272,7 +272,7 @@ describe.skipIf(!e2e)("画面の型の読み方と印（ブラウザ）", { time
         const protocols = Object.values(kept).filter((u) => typeof u === "string").map((u) => new URL(u, location.href).protocol);
         const v = t.renderPart(t.parseTemplate(${JSON.stringify(attrs)}), "screen", { fields: {
           bad1: "\\u0001javascript:document.documentElement.dataset.m3=1", bad2: "java\\tscript:x", page: "#top", away: "https://example.com/",
-          bad3: "\\u0001 JavaScript:x", bad4: "data:image/sv\\ng+xml,x", asset: "assets/image/a.png", abs: location.origin + "/assets/a.png",
+          bad3: "\\u0001 JavaScript:x", bad4: "data:image/sv\\ng+xml,x", asset: "assets/images/a.png", abs: location.origin + "/assets/a.png",
         } });
         const at = (c, a) => v.el.querySelector("." + c).getAttribute(a);
         // 押しても動かない（残っていれば動く形）
@@ -283,9 +283,9 @@ describe.skipIf(!e2e)("画面の型の読み方と印（ブラウザ）", { time
       )) as Record<string, unknown>;
       expect(out, name).toEqual({
         links: Object.fromEntries(links.map(([k]) => [k, null])),
-        kept: { "area-page": "\u0001#top", "svg-a-page": "#top", "img-rel": "assets/image/a.png", "img-data": "data:image/png;base64,AAAA", "img-blob": "blob:http://localhost/x" },
+        kept: { "area-page": "\u0001#top", "svg-a-page": "#top", "img-rel": "assets/images/a.png", "img-data": "data:image/png;base64,AAAA", "img-blob": "blob:http://localhost/x" },
         protocols: ["http:", "http:", "http:", "data:", "blob:"],
-        attrs: [null, null, "#top", null, null, null, "assets/image/a.png", true],
+        attrs: [null, null, "#top", null, null, null, "assets/images/a.png", true],
         ran: null,
       });
       await p.close();
@@ -331,6 +331,56 @@ describe.skipIf(!e2e)("画面の型の読み方と印（ブラウザ）", { time
         text: "名前",
         ran: [],
       });
+      await p.close();
+    }
+  });
+
+  it("ping は、相対の URL でも外す（型に書いたものも、data-attr-ping で書くものも。押すと同じオリジンへ POST が出るため）", async () => {
+    const screen = `<template data-part="screen" data-version="1"><div class="lm-p">
+<a class="s" href="#x" ping="log">x</a><a class="m" href="#x" PING="/log other">x</a><a class="d" href="#y" data-attr-ping="where">y</a>
+</div></template>`;
+    for (const { name, browser } of list) {
+      const p = await openPlayer(browser, project.url, "a");
+      const out = await run(
+        p,
+        `const v = t.renderPart(t.parseTemplate(${JSON.stringify(screen)}), "screen", { fields: { where: "log" } });
+        return Object.fromEntries([...v.el.querySelectorAll("a")].map((a) => [a.className, a.getAttributeNames().sort()]));`,
+      );
+      expect(out, name).toEqual({ s: ["class", "href"], m: ["class", "href"], d: ["class", "data-attr-ping", "href"] });
+      await p.close();
+    }
+  });
+
+  it("選択肢の型のいちばん外の要素を form にして、欄の id で attributes を上書きしても、層に写すのは掃除した属性だけ", async () => {
+    // 欄が二つ（form.attributes が欄の一覧になり、欄の name と value が属性の名前と値として読まれる）。層には型に書いた属性だけが写る
+    const choice = `<template data-part="screen" data-version="1">
+<form class="choices my-choices" data-kind="k" onclick="void 0" style="color: rgb(1, 2, 3); background: url(http://example.com/x.png)">
+<input hidden id="attributes" name="data-clob" value="1"><input hidden id="attributes" name="onpointerdown" value="void 0">
+<template data-list="options" data-item="option"></template>
+</form>
+</template>`;
+    for (const { name, browser } of list) {
+      const p = await openPlayer(browser, project.url, "a");
+      const out = await run(
+        p,
+        `const c = await import("/src/system/choice-view.ts");
+        const reg = new t.ScreenTemplates({ choice: ${JSON.stringify(STANDARD_TEMPLATES.choice)} });
+        reg.setAuthor({ choice: ${JSON.stringify(choice)} });
+        const layer = document.createElement("div");
+        layer.className = "choices";
+        document.body.append(layer);
+        const view = c.showChoices(reg, layer, { options: ["一", "二"], read: [false, false], locked: () => false, time: 0, asset: (_k, path) => path, choose: () => {} });
+        const shown = { names: layer.getAttributeNames().sort(), kind: layer.getAttribute("data-kind"), mine: layer.classList.contains("my-choices"), style: layer.getAttribute("style"), buttons: view.buttons.length };
+        view.remove();
+        const after = layer.getAttributeNames().sort();
+        layer.remove();
+        return { shown, after };`,
+      );
+      expect(out, name).toEqual({
+        shown: { names: ["class", "data-kind", "style"], kind: "k", mine: true, style: expect.not.stringContaining("example.com"), buttons: 2 },
+        after: ["class"],
+      });
+      expect((out as { shown: { style: string } }).shown.style, name).toContain("rgb(1, 2, 3)");
       await p.close();
     }
   });
@@ -404,8 +454,8 @@ describe.skipIf(!e2e)("制限付きで開いた作品のゲームのページ（
     writeFileSync(join(dir, "lang", ".dot", "secret"), "DOT-SECRET");
     // 作品の直下と素材のフォルダの中に、作品の外へのリンク（/@fs/ から読ませない）
     symlinkSync(outside, join(dir, "linked"));
-    mkdirSync(join(dir, "assets", "image"), { recursive: true });
-    symlinkSync(outside, join(dir, "assets", "image", "linked"));
+    mkdirSync(join(dir, "assets", "images"), { recursive: true });
+    symlinkSync(outside, join(dir, "assets", "images", "linked"));
   };
   beforeAll(async () => {
     outside = mkdtempSync(join(tmpdir(), "liminalia-outside-"));
@@ -454,7 +504,7 @@ describe.skipIf(!e2e)("制限付きで開いた作品のゲームのページ（
       expect(await probe(p), name).toEqual({ csp: "script-src-attr 'none'", attr: null, outside: null, dot: null, dotEncoded: null });
       // Vite の /@fs/ からも、リンクをたどって作品の外を読めない（制限付きでは素材のフォルダの中のリンクの行き先を配ってよい場所に足さない）
       const real = realpathSync.native(restricted.dir);
-      const urls = [`${real}/linked/secret.json`, `${real}/linked/secret.json?raw`, `${real}/assets/image/linked/secret.json`, `${real}/assets/image/linked/secret.json?raw`, `${realpathSync.native(outside)}/secret.json`, `${realpathSync.native(outside)}/secret.json?raw`].map((u) => `/@fs${u}`);
+      const urls = [`${real}/linked/secret.json`, `${real}/linked/secret.json?raw`, `${real}/assets/images/linked/secret.json`, `${real}/assets/images/linked/secret.json?raw`, `${realpathSync.native(outside)}/secret.json`, `${realpathSync.native(outside)}/secret.json?raw`].map((u) => `/@fs${u}`);
       const leaked = await p.evaluate(`Promise.all(${JSON.stringify(urls)}.map(async (u) => { const r = await fetch(u); const t = await r.text(); return r.ok && t.includes("OUTSIDE-SECRET") ? u : null; }))`);
       expect(leaked, name).toEqual(urls.map(() => null));
       await p.close();

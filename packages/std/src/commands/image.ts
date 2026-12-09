@@ -149,7 +149,7 @@ export const text = (v: Value | undefined, d = ""): string => (typeof v === "str
 const opacity255 = (v: Value | undefined, d: number): number => (typeof v === "number" ? Math.max(0, Math.min(1, v / 255)) : d);
 
 export const imageLayerParam = (doc: string): ParamDefinition => t.enum([...IMAGE_LAYERS], doc, "fg1");
-export const folderParam = (def: string): ParamDefinition => t.enum(["fgimage", "image", "bgimage"], "素材のフォルダ", def);
+export const folderParam = (def: string): ParamDefinition => t.enum(["characters", "images", "backgrounds"], "素材のフォルダ", def);
 /** 省略時は「変えない」引数（既定値を持たない真偽）。 */
 const optionalBool = (doc: string): ParamDefinition => ({ type: { kind: "bool" }, doc });
 
@@ -158,9 +158,9 @@ const imageCommand: CommandDefinition = {
   summary: "前景レイヤーに画像を置く（図版など）。@free-image で消すまで残る",
   positional: ["file"],
   params: {
-    file: t.required(t.asset("fgimage", "画像（folder の中のパス）")),
+    file: t.required(t.asset("characters", "画像（folder の中のパス）")),
     layer: imageLayerParam("置くレイヤー（fg0〜fg2）"),
-    folder: folderParam("fgimage"),
+    folder: folderParam("characters"),
     name: t.string("名前（@free-image name= でこの画像だけを消すときに使う）"),
     x: t.number("左端（px）", "0"),
     y: t.number("上端（px）", "0"),
@@ -185,7 +185,7 @@ const imageCommand: CommandDefinition = {
     const item: PlacedImage = {
       kind: "image",
       file: text(args.file),
-      folder: text(args.folder, "fgimage"),
+      folder: text(args.folder, "characters"),
       name: text(args.name),
       x: num(args.x) ?? 0,
       y: num(args.y) ?? 0,
@@ -289,8 +289,8 @@ const blendCommand: CommandDefinition = {
   summary: "画面全体に色か画像を合成モードで重ねる（メッセージウィンドウの下）。@blend-off で消すまで残る",
   params: {
     name: t.string("名前（@blend-off で個別に消すのに使う）"),
-    graphic: t.asset("image", "重ねる画像（folder の中のパス。原寸で敷き詰める）"),
-    folder: folderParam("image"),
+    graphic: t.asset("images", "重ねる画像（folder の中のパス。原寸で敷き詰める）"),
+    folder: folderParam("images"),
     color: t.color("重ねる色"),
     mode: t.enum(BLEND_MODES, "合成モード（CSS の mix-blend-mode）", "multiply"),
     opacity: t.int("不透明度（0〜255）", "255"),
@@ -304,7 +304,7 @@ const blendCommand: CommandDefinition = {
     const blend: Blend = {
       name: text(args.name),
       graphic: text(args.graphic),
-      folder: text(args.folder, "image"),
+      folder: text(args.folder, "images"),
       color: text(args.color),
       mode: text(args.mode, "multiply"),
       opacity: opacity255(args.opacity, 1),

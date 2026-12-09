@@ -46,7 +46,7 @@ const fontSizes = (page: Page, selector: string) =>
 try {
   for (const [language, scheme] of [["ja", "light"], ["en", "dark"]] as const) {
     const page = await browser.newPage({ locale: language === "ja" ? "ja-JP" : "en-US", viewport: { width: 1440, height: 900 }, colorScheme: scheme });
-    await page.addInitScript(`localStorage.setItem("liminalia.studio.blocks", "0"); localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.language", "${language}")`);
+    await page.addInitScript(`localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.language", "${language}")`);
     const asked: string[] = [];
     page.on("pageerror", (e) => console.log("PAGEERROR", e.message));
     await autoConfirm(page, (m) => (asked.push(m), true));

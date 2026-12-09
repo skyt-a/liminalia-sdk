@@ -463,8 +463,32 @@ async function main(argv: string[]): Promise<number> {
     }
     case "test": {
       const { runTest } = await import("./commands/test.ts");
+      const recordSaves = f.flags.get("record-saves");
+      const checkSaves = f.flags.get("check-saves");
+      if (recordSaves !== undefined && checkSaves !== undefined) {
+        throw new Error(lang === "en" ? "Don't use --record-saves and --check-saves together" : "--record-saves と --check-saves は同時に指定できません");
+      }
+      const runsRaw = str(f, "runs");
+      if (runsRaw !== undefined && (!Number.isInteger(Number(runsRaw)) || Number(runsRaw) < 1)) {
+        throw new Error(lang === "en" ? "--runs must be an integer of 1 or more" : "--runs には 1 以上の整数を指定してください");
+      }
+      const maxPagesRaw = str(f, "max-pages");
+      if (maxPagesRaw !== undefined && (!Number.isInteger(Number(maxPagesRaw)) || Number(maxPagesRaw) < 1)) {
+        throw new Error(lang === "en" ? "--max-pages must be an integer of 1 or more" : "--max-pages には 1 以上の整数を指定してください");
+      }
       // 失敗したテストか、読めない行があれば 1
-      return (await runTest(dir, { paths: f.positional, json: f.flags.has("json"), github: f.flags.has("github"), language: lang })) ? 0 : 1;
+      return (await runTest(dir, {
+        paths: f.positional,
+        json: f.flags.has("json"),
+        github: f.flags.has("github"),
+        language: lang,
+        ...(recordSaves !== undefined ? { recordSaves } : {}),
+        ...(checkSaves !== undefined ? { checkSaves } : {}),
+        ...(runsRaw !== undefined ? { runs: Number(runsRaw) } : {}),
+        ...(maxPagesRaw !== undefined ? { maxPages: Number(maxPagesRaw) } : {}),
+      }))
+        ? 0
+        : 1;
     }
     case "rename": {
       const { runRename } = await import("./commands/rename.ts");
@@ -653,6 +677,24 @@ async function main(argv: string[]): Promise<number> {
       const only = str(f, "only");
       const out = str(f, "dir");
       return (await runRegress(dir, { update: f.flags.has("update"), threshold: Number(str(f, "threshold") ?? 0.05), pages: Number(str(f, "pages") ?? 1), ...(only ? { only } : {}), ...(out ? { dir: out } : {}) })) ? 0 : 1;
+    }
+    case "overflow": {
+      const { parseOverflowLanguages, runOverflow } = await import("./commands/overflow.ts");
+      const pagesText = str(f, "pages");
+      const pages = pagesText === undefined ? undefined : Number(pagesText);
+      if (pages !== undefined && (!Number.isInteger(pages) || pages < 1)) throw new Error("--pages には 1 以上の整数を指定してください");
+      const only = str(f, "only");
+      const languages = parseOverflowLanguages(str(f, "language"));
+      return (await runOverflow(dir, {
+        ...(languages ? { languages } : {}),
+        ...(pages !== undefined ? { pages } : {}),
+        ...(only ? { only } : {}),
+        json: f.flags.has("json"),
+        github: f.flags.has("github"),
+        lang,
+      }))
+        ? 0
+        : 1;
     }
     case "script-export": {
       const { runScriptExport } = await import("./commands/proofread.ts");

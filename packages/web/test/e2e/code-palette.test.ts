@@ -14,12 +14,11 @@ describe.skipIf(!e2e)("コード表示の部品欄", { timeout: 120_000 }, () =>
     for (const b of list ?? []) await b.browser.close();
   });
 
-  it("コードへドラッグし、取り消せる。書き方の例はコード表示だけ", async () => {
+  it("コードへドラッグし、取り消せる。説明の札に書き方の例が出る", async () => {
     for (const { browser } of list) {
       const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, locale: "ja-JP" });
       await page.addInitScript(() => {
         localStorage.setItem("liminalia.studio.tourDone", "1");
-        localStorage.setItem("liminalia.studio.blocks", "0");
         localStorage.setItem("liminalia.studio.closedPanels", '["flow"]');
       });
       await page.goto(`${project.studioUrl}__liminalia/studio`);
@@ -40,10 +39,6 @@ describe.skipIf(!e2e)("コード表示の部品欄", { timeout: 120_000 }, () =>
       expect(await editor.innerText()).toContain("@bg");
       await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
       await expect.poll(async () => await editor.innerText()).toBe(before);
-      await page.getByRole("button", { name: "ブロック", exact: true }).click();
-      await part.hover();
-      await page.locator(".part-card:not([hidden])").waitFor();
-      expect(await page.locator(".part-card-example").count()).toBe(0);
       await page.close();
     }
   });

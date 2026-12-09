@@ -27,7 +27,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("一覧の縮小画像（lim
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "liminalia-thumbs-"));
     cpSync(TEMPLATE, dir, { recursive: true });
-    const backgrounds = join(dir, "assets", "bgimage");
+    const backgrounds = join(dir, "assets", "backgrounds");
     mkdirSync(join(backgrounds, "album", "empty"), { recursive: true });
     cpSync(join(backgrounds, "hill_dusk.webp"), join(backgrounds, "album", "scene.webp"));
     server = spawn(process.execPath, [LIM, "studio", dir, "--port", "0"], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LIMINALIA_EXIT_WITH_PARENT: "1" } });

@@ -250,7 +250,7 @@ export const PLAY_COMMANDS: readonly CommandSpec[] = [
     params: {
       file: { type: { kind: "asset", folder: "voice" }, required: true, doc: "音声ファイル" },
       volume: { ...volume("音量（0〜100）"), default: "100" },
-      folder: { type: { kind: "enum", values: ["voice", "sound"] }, default: "voice", doc: "読み込むフォルダ（インポートしたプロジェクトで効果音のフォルダに置いたボイスなど）" },
+      folder: { type: { kind: "enum", values: ["voice", "se"] }, default: "voice", doc: "読み込むフォルダ（インポートしたプロジェクトで効果音のフォルダに置いたボイスなど）" },
       caption: { type: { kind: "string", translate: "text" }, doc: "字幕。本文に書いていない声（笑い声やため息、本文と違うことばなど）に付ける。コンフィグで効果音の字幕をオンにした人に出す" },
       channel: { type: { kind: "int", min: 1, max: 8 }, default: "1", doc: "ボイスのチャンネル。違うチャンネルのボイスは同時に鳴る（二人が同時に話す）。同じ台詞の前に話者の違う @voice を二つ書いても同時に鳴る" },
       who: { type: { kind: "string" }, doc: "このボイスの話者（本文の行の話者と同じ書き方）。省くとその台詞の話者。口パクを動かすのと、名前欄に二人の名前を出すのに使う" },
@@ -279,7 +279,7 @@ export const PLAY_COMMANDS: readonly CommandSpec[] = [
       pattern: { type: { kind: "string" }, doc: "ファイル名のパターン。{n} が番号になる（{n:3} なら 3 桁にそろえる）" },
       next: { type: { kind: "int", min: 0 }, doc: "次に鳴らす番号。省くと、設定するときは 1、再開するときは止めたときの番号" },
       volume: { ...volume("音量（0〜100）。設定するときだけ"), default: "100" },
-      folder: { type: { kind: "enum", values: ["voice", "sound"] }, default: "voice", doc: "読み込むフォルダ。設定するときだけ" },
+      folder: { type: { kind: "enum", values: ["voice", "se"] }, default: "voice", doc: "読み込むフォルダ。設定するときだけ" },
       start: flag("設定してすぐ鳴らし始める。false なら設定だけして、@voice-auto で始める", true),
     },
     example: '@voice-auto ユイ pattern="yui/{n:3}.ogg"',

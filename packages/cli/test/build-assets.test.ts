@@ -52,8 +52,8 @@ describe("lim build の素材の参照", () => {
     const out = mkdtempSync(join(tmpdir(), "liminalia-placeholders-"));
     try {
       const made = checkAssetReferences(ctx, { placeholders: out });
-      expect(made.map((f) => f.rel).sort()).toEqual(["bgimage/no_such_picture.webp", "sound/missing_sound.ogg"]);
-      const bg = imageInfoOf(readFileSync(made.find((f) => f.rel.startsWith("bgimage/"))!.file));
+      expect(made.map((f) => f.rel).sort()).toEqual(["backgrounds/no_such_picture.webp", "sound/missing_sound.ogg"]);
+      const bg = imageInfoOf(readFileSync(made.find((f) => f.rel.startsWith("backgrounds/"))!.file));
       expect(bg).toMatchObject({ width: 1280, height: 720 });
       expect(readFileSync(made.find((f) => f.rel.startsWith("sound/"))!.file).subarray(0, 4).toString()).toBe("RIFF");
       // 札でない種類（動画）が無ければ、テスト版でも止める
@@ -66,7 +66,7 @@ describe("lim build の素材の参照", () => {
   });
 
   it("札の画像は PNG（背景は画面の大きさ、立ち絵は人の高さ、画像は 16:9）、無音は短い WAV", () => {
-    for (const [folder, w, h] of [["bgimage", 1920, 1080], ["fgimage", 486, 972], ["image", 480, 270]] as const) {
+    for (const [folder, w, h] of [["backgrounds", 1920, 1080], ["characters", 486, 972], ["image", 480, 270]] as const) {
       const png = placeholderPng(folder, "a/b.webp", { width: 1920, height: 1080 });
       expect([...png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
       expect(imageInfoOf(png)).toMatchObject({ width: w, height: h });

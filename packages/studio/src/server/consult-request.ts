@@ -1,4 +1,4 @@
-import { CONSULT_ACTIONS, CONSULT_NEEDS_INSTRUCTION, type ConsultActionId } from "@liminalia/editor/agent-types";
+import { CONSULT_ACTIONS, CONSULT_NEEDS_INSTRUCTION, REHEARSAL_CAST_MAX, REHEARSAL_SEPARATE_MAX, type CharacterAsk, type ConsultActionId, type RehearsalMode } from "@liminalia/editor/agent-types";
 import { cleanReferences } from "../model/ai-references.ts";
 import { isText, type LineKind } from "../model/lim-lines.ts";
 import { isFileName, StudioError } from "./workspace.ts";
@@ -37,6 +37,10 @@ export interface ConsultInput {
   blind: boolean;
   /** 頼むエージェント（名前か { id, options }）。agents.resolvePicks が確かめる。 */
   agents: unknown[];
+  /** キャラクターに聞く（自由な相談だけ。file、from、to は聞いた行）。 */
+  character?: CharacterAsk;
+  rehearsal?: string[];
+  rehearsalMode?: RehearsalMode;
 }
 
 /** 相談の文と添える指示の長さの上限（文字）。 */
@@ -53,6 +57,30 @@ export const CONSULT_ONE_RANGE = "行の範囲が二つ以上あるときは、f
 
 /** 決まった操作を、行の範囲なしで頼んだとき（400）。操作は、選んだ行に当てる。 */
 export const CONSULT_NEEDS_LINES = "操作には、シナリオの行（file と from、to）を送ってください";
+
+/** キャラクターに聞くを、操作で頼んだとき、問いが無いとき（400）。 */
+export const CHARACTER_NEEDS_QUESTION = "キャラクターに聞くには、問いを書いてください";
+
+/** キャラクターに聞くの、キャラクターの名前と話の範囲の形の誤り（400）。 */
+export const CHARACTER_BAD_ID = "character.id（キャラクターの名前）を送ってください";
+export const CHARACTER_BAD_UNTIL = "character.until（話の範囲の行）を送ってください";
+
+/** 聞いたキャラクターが cast.json に無いとき（400）。 */
+export const characterMissing = (id: string) => `キャラクター ${id} が見つかりません`;
+
+/** 話の範囲の行に、はじめから届く道筋が無かったとき（記録の失敗の理由。画面は自分の言葉で出す）。 */
+export const CHARACTER_UNREACHABLE = "この行に届くルートが見つかりません";
+export const CHARACTER_SLOW_ROUTE = "この行までの話を集めるのに時間がかかりすぎたので中止しました";
+
+/** キャラクターの答えに、台詞が一つも無かったとき（記録の失敗の理由）。 */
+export const CHARACTER_EMPTY_ANSWER = "回答に台詞がありませんでした";
+export const REHEARSAL_REQUEST = "読み合わせにはシナリオの一行と、異なるキャラクターを2人以上指定してください";
+export const REHEARSAL_THREAD = "この会話では同じ参加者とエージェントで読み合わせを続けてください";
+export const REHEARSAL_SPEAKERS = "読み合わせには異なる話者名を持つキャラクターを選んでください";
+export const REHEARSAL_SEPARATE_LIMIT = `キャラ別 AI の読み合わせは ${REHEARSAL_SEPARATE_MAX} 人まで選べます`;
+
+/** 話の範囲の確かめ（POST STUDIO_API/agents/character/reach）の形の誤り（400）。 */
+export const CHARACTER_BAD_REACH = "file と line を送ってください";
 
 const text = (v: unknown): string | undefined => (typeof v === "string" && v.trim() !== "" ? v.trim() : undefined);
 
@@ -77,6 +105,12 @@ export function parseConsultRequest(body: unknown): ConsultInput {
   const thread = typeof b.thread === "string" && /^[\w-]{1,64}$/.test(b.thread) ? b.thread : undefined;
   const around = Number.isInteger(b.around) && (b.around as number) >= 0 && (b.around as number) <= CONSULT_AROUND_MAX ? (b.around as number) : undefined;
   const references = Array.isArray(b.references) ? cleanReferences(b.references) : undefined;
+  const character = b.character !== undefined && b.character !== null ? parseCharacter(b.character, b.mode) : undefined;
+  const rehearsal = b.rehearsal === undefined ? undefined : parseRehearsal(b.rehearsal);
+  const rehearsalMode = parseRehearsalMode(b.rehearsalMode, rehearsal);
+  if (rehearsal && (b.mode !== "chat" || character || !ranged || !Number.isInteger(b.from) || !Number.isInteger(b.to) || (b.from as number) < 1 || (b.from as number) > (b.to as number) || b.agents.length !== 1)) {
+    throw new StudioError(400, REHEARSAL_REQUEST);
+  }
   return {
     mode: b.mode,
     ...(b.mode === "action" ? { action: action as ConsultActionId } : {}),
@@ -88,9 +122,51 @@ export function parseConsultRequest(body: unknown): ConsultInput {
     ...(thread ? { thread } : {}),
     ...(b.targets !== undefined && b.targets !== null ? { targets: b.targets } : {}),
     ...(b.attachments !== undefined && b.attachments !== null ? { attachments: b.attachments } : {}),
-    blind: b.blind === true && b.agents.length > 1,
+    blind: b.blind === true && b.agents.length > 1 && !character,
     agents: b.agents,
+    ...(character ? { character } : {}),
+    ...(rehearsal ? { rehearsal } : {}),
+    ...(rehearsalMode ? { rehearsalMode } : {}),
   };
+}
+
+function parseRehearsalMode(value: unknown, rehearsal: string[] | undefined): RehearsalMode | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!rehearsal || (value !== "single" && value !== "separate")) throw new StudioError(400, REHEARSAL_REQUEST);
+  if (value === "separate" && rehearsal.length > REHEARSAL_SEPARATE_MAX) throw new StudioError(400, REHEARSAL_SEPARATE_LIMIT);
+  return value;
+}
+
+function parseRehearsal(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length < 2 || value.length > REHEARSAL_CAST_MAX ||
+      value.some((id) => typeof id !== "string" || !id.trim() || id.length > 200) || new Set(value).size !== value.length) {
+    throw new StudioError(400, REHEARSAL_REQUEST);
+  }
+  return value;
+}
+
+/** キャラクターの項目を読む（話者名は 8 つまで、話の範囲はシナリオの行）。相談と依頼の両方で使う。 */
+export function parseCharacterAsk(v: unknown): CharacterAsk {
+  const c = (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as { id?: unknown; speakers?: unknown; until?: unknown };
+  if (typeof c.id !== "string" || c.id === "" || c.id.length > 200) throw new StudioError(400, CHARACTER_BAD_ID);
+  const speakers = Array.isArray(c.speakers) ? [...new Set(c.speakers.filter((s): s is string => typeof s === "string" && s !== "" && s.length <= 200))].slice(0, 8) : [];
+  if (c.until === undefined || c.until === null) return { id: c.id, speakers };
+  const u = c.until as { file?: unknown; line?: unknown };
+  if (typeof u !== "object" || typeof u.file !== "string" || !isFileName(u.file) || !Number.isInteger(u.line) || (u.line as number) < 1) throw new StudioError(400, CHARACTER_BAD_UNTIL);
+  return { id: c.id, speakers, until: { file: u.file, line: u.line as number } };
+}
+
+/** キャラクターに聞くの項目を読む（自由な相談だけ。話者名は 8 つまで、話の範囲はシナリオの行）。 */
+function parseCharacter(v: unknown, mode: unknown): CharacterAsk {
+  if (mode !== "chat") throw new StudioError(400, CHARACTER_NEEDS_QUESTION);
+  return parseCharacterAsk(v);
+}
+
+/** 話の範囲の確かめ（POST STUDIO_API/agents/character/reach）の本体を読む。形の誤りは 400。 */
+export function parseCharacterReach(body: unknown): { file: string; line: number } {
+  const b = (body && typeof body === "object" && !Array.isArray(body) ? body : {}) as { file?: unknown; line?: unknown };
+  if (typeof b.file !== "string" || !isFileName(b.file) || !Number.isInteger(b.line) || (b.line as number) < 1) throw new StudioError(400, CHARACTER_BAD_REACH);
+  return { file: b.file, line: b.line as number };
 }
 
 /** 操作が選んだ行に求めるもの（磨くのは本文だけの行、膨らませる・校正するのは本文を含む行）。満たさなければ断る文、満たせば null。 */

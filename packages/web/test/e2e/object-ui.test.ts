@@ -68,7 +68,7 @@ describe.skipIf(!e2e)("対象を先に選ぶ画面", { timeout: 120_000 }, () =>
     }
   });
 
-  it("ファイル・シーン・行は「…」から右クリックと同じメニューを出す", async () => {
+  it("ファイル・シーンは「…」から右クリックと同じメニューを出す", async () => {
     for (const { browser } of list) {
       const page = await open(browser);
       const file = page.locator(".toc-file").first();
@@ -84,11 +84,6 @@ describe.skipIf(!e2e)("対象を先に選ぶ画面", { timeout: 120_000 }, () =>
       expect((await menu(page)).join(" ")).toContain("シーンの名前を変更");
       await page.keyboard.press("Escape");
 
-      const row = page.locator(".blk-text-row").first();
-      await row.hover();
-      await row.locator(".blk-more").click();
-      expect((await menu(page)).join(" ")).toContain("コメント");
-      await page.keyboard.press("Escape");
       await page.close();
     }
   });

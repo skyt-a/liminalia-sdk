@@ -422,7 +422,7 @@ export const TEXT_EN: UiText = {
     stoppedAtUnread: "Stopped at unread text",
   },
 
-  codex: {
+  archive: {
     title: "Records",
     empty: "Nothing recorded yet",
     fresh: "New",

@@ -234,7 +234,7 @@ export function createExtra(o: ExtraScreenOptions): ExtraScreen {
   }
 
   /** 縮小画像の一枚。locked なら画像も名前も伏せる。 */
-  function tile(image: string | null, title: string, locked: boolean, onOpen: () => void, folder: "bgimage" | "fgimage" = "bgimage", shrink = false): HTMLElement {
+  function tile(image: string | null, title: string, locked: boolean, onOpen: () => void, folder: "backgrounds" | "characters" = "backgrounds", shrink = false): HTMLElement {
     const frame = el("span", "lm-extra-thumb");
     if (!locked && image) {
       const img = el("img");
@@ -373,7 +373,7 @@ export function createExtra(o: ExtraScreenOptions): ExtraScreen {
       const c = list[at]!;
       const files = images();
       i = Math.max(0, Math.min(i, files.length - 1));
-      img.src = o.asset(c.folder ?? "bgimage", files[i]!);
+      img.src = o.asset(c.folder ?? "backgrounds", files[i]!);
       scale = 1;
       x = y = 0;
       place();
@@ -426,6 +426,11 @@ export function createExtra(o: ExtraScreenOptions): ExtraScreen {
     let from: { x: number; y: number } | null = null;
     const two = () => [...pointers.values()] as [{ x: number; y: number }, { x: number; y: number }];
     view.addEventListener("pointerdown", (e) => {
+      try {
+        view.setPointerCapture?.(e.pointerId);
+      } catch {
+        // 合成イベントなど capture 非対応の pointerId は無視する
+      }
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pointers.size === 1) {
         moved = false;
@@ -462,6 +467,7 @@ export function createExtra(o: ExtraScreenOptions): ExtraScreen {
     };
     view.addEventListener("pointerup", release);
     view.addEventListener("pointercancel", release);
+    view.addEventListener("lostpointercapture", release);
     view.addEventListener("click", (e) => {
       e.stopPropagation();
       if (moved || scale > 1) {
@@ -564,7 +570,7 @@ export function createExtra(o: ExtraScreenOptions): ExtraScreen {
       const frame = el("span", "lm-extra-thumb");
       if (seen && m.thumb) {
         const img = el("img");
-        img.src = o.asset("image", m.thumb);
+        img.src = o.asset("images", m.thumb);
         img.alt = "";
         img.draggable = false;
         frame.append(img);
@@ -829,7 +835,7 @@ export function createExtra(o: ExtraScreenOptions): ExtraScreen {
       const thumb = el("span", "lm-extra-chapter-thumb");
       if (open && c.thumb) {
         const img = el("img");
-        img.src = o.asset("bgimage", c.thumb);
+        img.src = o.asset("backgrounds", c.thumb);
         img.alt = "";
         thumb.append(img);
       }
@@ -883,7 +889,7 @@ export function createExtra(o: ExtraScreenOptions): ExtraScreen {
       const icon = el("span", "lm-extra-icon");
       if (at !== null && a.icon) {
         const img = el("img");
-        img.src = o.asset("image", a.icon);
+        img.src = o.asset("images", a.icon);
         img.alt = "";
         icon.append(img);
       } else {

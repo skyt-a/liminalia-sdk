@@ -54,7 +54,7 @@ import type { ChoiceLook, CoSpeaker, Host, PresentEvent, TextStyle } from "./hos
 import { buildProgram, unitContextAt, type Instruction, type Program, type Unit, type UserFunction } from "./program.ts";
 import { collectPrefetch } from "./prefetch.ts";
 import { argOrigin, noteArgOrigin, noteWrittenArgs, textOrigins, withOrigins, type TextOrigin } from "./retranslate.ts";
-import { migrateProjectSave, migrateSave, readSaveMigrations } from "./save.ts";
+import { migrateProjectSave, migrateSave, readSaveMigrations, splitTargetsFromMigrations } from "./save.ts";
 import { clonePlain, createState, toSaveData, voiceFile, voiceFilterFor, type NvlPage, type NvlPart, type InlineFrame, type GameState, type Position, type PresentedChoice, type PresentedDialogue, type RuntimeSnapshot, type SaveData, type StageState, type Snapshot, type VoiceAuto, type VoiceCue } from "./state.ts";
 import { display, equals, evaluate, EvalError, truthy, type EvalEnv, type Scope, type Value } from "./value.ts";
 
@@ -511,41 +511,130 @@ export class Runtime {
   private returnAnchor(at: Position): Position["anchor"] | undefined {
     const unit = this.loadedUnit(at.unit);
     if (!unit) return undefined;
+    const isMain = unit.id === unit.file;
     const before = unit.instructions[at.index - 1];
     const beforeKey = before && callSite(before) ? siteKey(before) : undefined;
-    if (before && beforeKey) return { line: before.line, key: beforeKey, after: true };
+    if (before && beforeKey) {
+      const label = isMain ? unitContextAt(unit, Math.max(0, at.index - 1)) : undefined;
+      return { line: before.line, key: beforeKey, after: true, ...(label !== undefined ? { label } : {}) };
+    }
     const here = unit.instructions[at.index];
     const key = here ? instructionKey(here) : undefined;
-    return here && key ? { line: here.line, key } : undefined;
+    if (!here || !key) return undefined;
+    const label = isMain ? unitContextAt(unit, at.index) : undefined;
+    return { line: here.line, key, ...(label !== undefined ? { label } : {}) };
   }
 
-  /** その位置の命令の目印（本文・選択肢の行と文の鍵。ほかの命令は付けない）。読み込み済みの単位だけ（save は同期なので）。 */
+  /** その位置の命令の目印（本文・選択肢の行と文の鍵、行 ID、ラベル名。ほかの命令は付けない）。読み込み済みの単位だけ（save は同期なので）。 */
   private anchorOf(at: Position): Position["anchor"] | undefined {
     const program = this.programs.get(fileOf(at.unit));
     if (!program) return undefined;
-    const unit = at.unit === program.main.id ? program.main : program.defines.get(at.unit.slice(at.unit.indexOf("::") + 2));
+    const isMain = at.unit === program.main.id;
+    const unit = isMain ? program.main : program.defines.get(at.unit.slice(at.unit.indexOf("::") + 2));
     const ins = unit?.instructions[at.index];
-    if (!ins) return undefined;
+    if (!unit || !ins) return undefined;
     const key = instructionKey(ins);
-    return key ? { line: ins.line, key } : undefined;
+    if (!key) return undefined;
+    const id = ins.op === "say" ? ins.id : undefined;
+    const label = isMain ? unitContextAt(unit, at.index) : undefined;
+    return {
+      line: ins.line,
+      key,
+      ...(id ? { id } : {}),
+      ...(label !== undefined ? { label } : {}),
+    };
+  }
+
+  /** 読み込みを試み、ファイルやマクロが存在しなければ null を返す。 */
+  private async tryUnit(id: string): Promise<Unit | null> {
+    try {
+      const program = await this.program(fileOf(id));
+      if (id === program.main.id) return program.main;
+      return program.defines.get(id.slice(id.indexOf("::") + 2)) ?? null;
+    } catch {
+      // 分割や削除で旧ファイルが無くなっている場合は呼び出し側で移動先を探す
+      return null;
+    }
   }
 
   /**
-   * セーブした位置を、今の台本に合わせる。目印の鍵（本文・選択肢の文）が同じ命令があればそこ（いくつもあれば元の行に近いもの）、
-   * 無ければ元の行にいちばん近い本文か選択肢。合わせ直したら知らせる（作品を更新して台本が変わったとき）。
+   * セーブした位置を、今の台本に合わせる。
+   * 1. 行 ID（#line:ID）が一致する行があればそこ（本文を書き換えても追従する）
+   * 2. 目印の鍵（本文・選択肢の文）が一致する命令があればそこ（同じラベル内を優先し、複数あれば元の行に近いもの）
+   * 3. ラベル記録の無い旧セーブでファイル分割（saves.migrations の scenes）があれば、分割先ファイルから 1・2 を探す
+   * 4. どれも一致しなければ、他のラベルや条件分岐（@if 等）の中へ飛び込まないよう、同じラベル内のトップレベル行またはラベル先頭へ安全にフォールバックする
    */
-  private async relocate(at: Position): Promise<Position> {
+  private async relocate(at: Position, splitTargets: ReadonlyMap<string, readonly string[]> = new Map()): Promise<Position> {
     const anchor = at.anchor;
-    if (!anchor?.key) return at;
-    const unit = await this.unit(at.unit);
+    let unit = await this.tryUnit(at.unit);
+    if (!unit) {
+      if (at.unit.includes("::") && this.state.callStack.length > 0) {
+        const popped = this.state.callStack.pop()!;
+        return this.relocate(popped.return, splitTargets);
+      }
+      const split = splitTargets.get(fileOf(at.unit)) ?? [];
+      let firstLoaded: { unit: Unit; label: string } | null = null;
+      for (const ref of split) {
+        const sep = ref.indexOf("#");
+        const destFile = sep < 0 ? ref : ref.slice(0, sep);
+        const destLabel = sep < 0 ? "" : ref.slice(sep + 1);
+        const destUnit = await this.tryUnit(destFile);
+        if (!destUnit) continue;
+        firstLoaded ??= { unit: destUnit, label: destLabel };
+        if (anchor) {
+          const hit = matchAnchorInUnit(destUnit, destLabel ? { ...anchor, label: destLabel } : anchor);
+          if (hit) {
+            this.diagnostic("warning", "save-relocated", `セーブした位置（${anchor.line} 行目）がシナリオの変更でずれたため、${hit.ins.line} 行目から再開します`, destUnit, hit.ins.line);
+            return { unit: destUnit.id, index: hit.index };
+          }
+        }
+      }
+      if (firstLoaded) {
+        const fb = safeFallbackInUnit(firstLoaded.unit, { line: anchor?.line ?? 1, key: "", label: firstLoaded.label, migrated: true });
+        this.diagnostic("warning", "save-relocated", `セーブした位置（${anchor?.line ?? 1} 行目）がシナリオの変更でずれたため、${fb.line} 行目から再開します`, firstLoaded.unit, fb.line);
+        return { unit: firstLoaded.unit.id, index: fb.index };
+      }
+      unit = await this.unit(at.unit);
+    }
+
+    if (!anchor?.key && !anchor?.id && !anchor?.migrated) {
+      if (unit.instructions.length === 0 || (at.index >= 0 && at.index < unit.instructions.length)) return at;
+      const fb = safeFallbackInUnit(unit, undefined);
+      this.diagnostic("warning", "save-relocated", `セーブした位置がシナリオの変更でずれたため、${fb.line} 行目から再開します`, unit, fb.line);
+      return { unit: unit.id, index: fb.index };
+    }
+
     const here = unit.instructions[at.index];
-    if (here && instructionKey(here) === anchor.key) return at;
-    const candidates = unit.instructions.map((ins, index) => ({ ins, index })).filter(({ ins }) => instructionKey(ins) === anchor.key);
-    const pool = candidates.length > 0 ? candidates : unit.instructions.map((ins, index) => ({ ins, index })).filter(({ ins }) => ins.op === "say" || ins.op === "choice");
-    if (pool.length === 0) return at;
-    const best = pool.reduce((a, b) => (Math.abs(b.ins.line - anchor.line) < Math.abs(a.ins.line - anchor.line) ? b : a));
-    this.diagnostic("warning", "save-relocated", `セーブした位置（${anchor.line} 行目）がシナリオの変更でずれたため、${best.ins.line} 行目から再開します`, unit, best.ins.line);
-    return { unit: at.unit, index: best.index };
+    const labelMatchesHere = unit.id !== unit.file || anchor.label === undefined || unitContextAt(unit, at.index) === anchor.label;
+    const idMatchesHere = Boolean(anchor.id && here?.op === "say" && here.id === anchor.id);
+    const keyMatchesHere = Boolean(!anchor.id && anchor.key && here && instructionKey(here) === anchor.key);
+    if (!anchor.migrated && here && labelMatchesHere && (idMatchesHere || keyMatchesHere)) return at;
+
+    const hit = matchAnchorInUnit(unit, anchor);
+    if (hit) {
+      if (!anchor.migrated && hit.index === at.index) return at;
+      this.diagnostic("warning", "save-relocated", `セーブした位置（${anchor.line} 行目）がシナリオの変更でずれたため、${hit.ins.line} 行目から再開します`, unit, hit.ins.line);
+      return { unit: unit.id, index: hit.index };
+    }
+
+    if (!anchor.migrated) {
+      for (const ref of splitTargets.get(unit.file) ?? []) {
+        const sep = ref.indexOf("#");
+        const destFile = sep < 0 ? ref : ref.slice(0, sep);
+        const destLabel = sep < 0 ? undefined : ref.slice(sep + 1);
+        const destUnit = destFile === unit.file ? unit : await this.tryUnit(destFile);
+        if (!destUnit) continue;
+        const splitHit = matchAnchorInUnit(destUnit, destLabel !== undefined ? { ...anchor, label: destLabel } : anchor);
+        if (splitHit) {
+          this.diagnostic("warning", "save-relocated", `セーブした位置（${anchor.line} 行目）がシナリオの変更でずれたため、${splitHit.ins.line} 行目から再開します`, destUnit, splitHit.ins.line);
+          return { unit: destUnit.id, index: splitHit.index };
+        }
+      }
+    }
+
+    const fb = safeFallbackInUnit(unit, anchor);
+    this.diagnostic("warning", "save-relocated", `セーブした位置（${anchor.line} 行目）がシナリオの変更でずれたため、${fb.line} 行目から再開します`, unit, fb.line);
+    return { unit: unit.id, index: fb.index };
   }
 
   /**
@@ -564,6 +653,7 @@ export class Runtime {
       try {
         unit = await this.unit(at.unit);
       } catch {
+        // 戻り先のファイルが無くなっていれば現在の枠はそのままにする
         continue;
       }
       const ins = unit.instructions.map((x, index) => ({ x, index }));
@@ -572,11 +662,24 @@ export class Runtime {
         const offset = anchor.after ? 1 : 0;
         const key = (x: Instruction) => (anchor.after ? (callSite(x) ? siteKey(x) : undefined) : instructionKey(x));
         const here = unit.instructions[at.index - offset];
-        if (here && key(here) === anchor.key) continue;
-        const pool = ins.filter(({ x }) => key(x) === anchor.key);
-        if (pool.length === 0) continue;
-        const best = pool.reduce((a, b) => (Math.abs(b.x.line - anchor.line) < Math.abs(a.x.line - anchor.line) ? b : a));
-        to = { index: best.index + offset, line: best.x.line };
+        if (!anchor.migrated && here && key(here) === anchor.key) continue;
+        let pool = ins.filter(({ x }) => key(x) === anchor.key);
+        if (pool.length > 0 && unit.id === unit.file && anchor.label !== undefined) {
+          const inLabel = pool.filter(({ index }) => unitContextAt(unit, index) === anchor.label);
+          if (inLabel.length > 0) pool = inLabel;
+        }
+        if (pool.length === 0) {
+          if (anchor.migrated || at.index < 0 || at.index > unit.instructions.length) {
+            const fb = safeFallbackInUnit(unit, anchor);
+            to = { index: fb.index, line: fb.line };
+          } else {
+            continue;
+          }
+        } else {
+          const best = pool.reduce((a, b) => (Math.abs(b.x.line - anchor.line) < Math.abs(a.x.line - anchor.line) ? b : a));
+          if (!anchor.migrated && best.index + offset === at.index) continue;
+          to = { index: best.index + offset, line: best.x.line };
+        }
       } else {
         const before = unit.instructions[at.index - 1];
         const here = unit.instructions[at.index];
@@ -607,20 +710,34 @@ export class Runtime {
   } = {}): Promise<RunResult> {
     // 古い版のセーブは今の版にする。新しい版・壊れたセーブは読まない
     let save: SaveData;
+    let splitTargets = new Map<string, string[]>();
     try {
       save = migrateSave(raw);
       if (typeof __LIMINALIA_SAVE_MIGRATIONS__ === "undefined" || __LIMINALIA_SAVE_MIGRATIONS__) {
-        save = migrateProjectSave(save, readSaveMigrations(this.options.saveMigrations), this.gameVersion);
+        const rules = readSaveMigrations(this.options.saveMigrations);
+        splitTargets = splitTargetsFromMigrations(rules, save.gameVersion ?? "", this.gameVersion);
+        save = migrateProjectSave(save, rules, this.gameVersion);
       }
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.host.onDiagnostic?.({ severity: "error", code: "save-version", message, file: "", line: 0 });
       return { reason: "error", at: { unit: "", index: 0 }, message };
     }
-    await this.program(fileOf(save.position.unit));
+    const initialFile = fileOf(save.position.unit);
+    if (splitTargets.has(initialFile)) {
+      try {
+        await this.program(initialFile);
+      } catch {
+        // 旧ファイルが分割で消えている場合は relocate で移動先ファイルを読み込む
+      }
+    } else {
+      await this.program(initialFile);
+    }
     // 捨てた実行器は組み立て直さない（読み込みの途中で捨てられたとき、ほかの画面を上書きしないため）
     if (this.abort.signal.aborted) return { reason: "stopped", at: { ...save.position } };
     this.revision++;
+    this.replay = null;
+    this.steps = 0;
     this.state = { ...save, temp: save.temp ?? this.state.temp, system: clonePlain(options.system ?? save.system ?? this.system), plugins: save.plugins ?? {}, interaction: save.interaction ?? null, choice: save.choice ?? null, dialogue: save.dialogue ?? null, clock: save.clock ?? this.state.clock };
     try {
       await Promise.all(Object.keys(this.state.plugins).flatMap((id) => {
@@ -641,10 +758,28 @@ export class Runtime {
       this.host.onDiagnostic?.({ severity: "error", code: "save-plugin", message, file: fileOf(save.position.unit), line: 0 });
       return { reason: "error", at: { ...save.position }, message };
     }
-    this.state.position = await this.relocate(this.state.position);
+    const beforeRelocate = this.state.position;
+    const wasMigrated = Boolean(beforeRelocate.anchor?.migrated);
+    this.state.position = await this.relocate(this.state.position, splitTargets);
     delete this.state.position.anchor;
-    if (this.state.choice) this.state.choice.position = { ...this.state.position };
-    if (this.state.dialogue) this.state.dialogue.position = { ...this.state.position };
+    const relocated = wasMigrated || this.state.position.unit !== beforeRelocate.unit || this.state.position.index !== beforeRelocate.index;
+    if (this.state.choice) {
+      if (relocated) this.state.choice = null;
+      else this.state.choice.position = { ...this.state.position };
+    }
+    if (this.state.dialogue) {
+      if (relocated) {
+        const u = this.loadedUnit(this.state.position.unit);
+        const ins = u?.instructions[this.state.position.index];
+        if (ins?.op === "say" && this.state.dialogue.page.origin?.source === printInline(ins.content) && this.state.dialogue.header.speaker === ins.speaker) {
+          this.state.dialogue.position = { ...this.state.position };
+        } else {
+          this.state.dialogue = null;
+        }
+      } else {
+        this.state.dialogue.position = { ...this.state.position };
+      }
+    }
     if (this.state.interaction) {
       const pos = this.state.position;
       const unit = await this.unit(pos.unit);
@@ -959,10 +1094,14 @@ export class Runtime {
         return;
       case "choice": {
         await this.flushSceneWait();
+        if (signal.aborted || this.halt) return;
         const at = { unit: unit.id, index: this.state.position.index - 1 };
         const saved = this.state.choice;
         const choice = saved?.position.unit === at.unit && saved.position.index === at.index
-          && saved.options.every(({ sourceIndex }) => ins.options[sourceIndex])
+          && saved.options.every(({ sourceIndex, origin }) => {
+            const opt = ins.options[sourceIndex];
+            return opt && (!origin || printInline(opt.content) === origin.source);
+          })
           ? saved : this.prepareChoice(ins, unit, at);
         if (!choice) {
           this.state.choice = null;
@@ -986,6 +1125,10 @@ export class Runtime {
           signal.addEventListener("abort", stopLimit, { once: true });
           chooseSignal = limit.signal;
           await this.host.present({ type: "command", name: "choice-timer", args: { time: timeout }, wait: false, stage: this.state.stage }, signal);
+          if (signal.aborted || this.halt) {
+            signal.removeEventListener("abort", stopLimit);
+            return;
+          }
           // 時間は描画側に計らせる（システム画面を開いている間は止める）。描画側が計らなければ実時間で
           const elapsed = this.host.countdown ? this.host.countdown(timeout, counting.signal) : realCountdown(timeout, counting.signal);
           void elapsed.then(() => {
@@ -1014,20 +1157,26 @@ export class Runtime {
         if (!calls) this.leaveScene();
         if (calls) {
           // call=true: 呼び出して、@return でこの選択肢へ戻る（もう一度出す。切り替えのボタンなど）
-          this.applyControl({
-            type: "call",
-            frame: { return: { unit: unit.id, index: this.state.position.index - 1 }, locals: this.state.locals },
-          });
-          return this.goto(option.target, unit.file, option.line);
+          const returnPos = { unit: unit.id, index: this.state.position.index - 1 };
+          const savedLocals = this.state.locals;
+          if (await this.goto(option.target, unit.file, option.line)) {
+            this.applyControl({ type: "call", frame: { return: returnPos, locals: savedLocals } });
+          }
+          return;
         }
         return this.moveTo(option.target, unit.file, option.line);
       }
       case "jump":
         this.leaveScene();
         return this.moveTo(ins.target, unit.file, ins.line);
-      case "call":
-        this.applyControl({ type: "call", frame: { return: this.state.position, locals: this.state.locals } });
-        return this.goto(ins.target, unit.file, ins.line);
+      case "call": {
+        const returnPos = this.state.position;
+        const savedLocals = this.state.locals;
+        if (await this.goto(ins.target, unit.file, ins.line)) {
+          this.applyControl({ type: "call", frame: { return: returnPos, locals: savedLocals } });
+        }
+        return;
+      }
       case "return": {
         // マクロの戻り値は、局所変数を戻す前に計算する
         const value = ins.value ? this.eval(ins.value) : undefined;
@@ -1165,9 +1314,12 @@ export class Runtime {
           if (this.halt || signal.aborted) return;
           this.state.dialogue = null;
           break;
-        case "command":
+        case "command": {
+          const wasHalted = this.halt;
           await this.command(node.name, node.args, unit, line);
+          if (!wasHalted && this.halt) return;
           break;
+        }
         case "style":
           push(node.children, { ...style, [node.style]: true });
           break;
@@ -1258,7 +1410,24 @@ export class Runtime {
     const origin = dialogue.page.origin;
     let content = origin ? this.translator?.line(origin.file, origin.source, origin.context, origin.id) ?? instruction.content : instruction.content;
     if (instruction.speaker !== null && this.stripQuotes()) content = stripSpeechQuotes(content);
-    if (textHash(printInline(content)) !== continuation.contentHash) throw new EvalError("The dialogue changed after it was saved");
+    if (textHash(printInline(content)) !== continuation.contentHash) {
+      // 言語切替や引用符設定変更でハッシュが変わった場合でも、{click} 前の命令を再実行せずに {click} 直後から継続する
+      const base: TextStyle = { bold: false, italic: false, color: null, perChar: null, size: null, mark: null };
+      const stack: (InlineFrame & { nodes: Inline[] })[] = [{ nodes: content, style: base, index: 0, alternate: null }];
+      while (stack.length > 0) {
+        const cur = stack.at(-1)!;
+        const node = cur.nodes[cur.index++];
+        if (!node) {
+          stack.pop();
+          continue;
+        }
+        if (node.kind === "click") return stack;
+        if ("children" in node && node.children.length > 0) {
+          stack.push({ nodes: node.children, style: cur.style, index: 0, alternate: null });
+        }
+      }
+      return [];
+    }
     const frames: (InlineFrame & { nodes: Inline[] })[] = [];
     for (const bookmark of continuation.frames) {
       const parent = frames.at(-1);
@@ -1998,7 +2167,7 @@ export class Runtime {
     if (fileOf(this.state.position.unit) !== currentFile) this.sceneBreak();
   }
 
-  private async goto(target: Target, currentFile: string, line = 0): Promise<void> {
+  private async goto(target: Target, currentFile: string, line = 0): Promise<boolean> {
     if (target.expr) {
       // 飛び先を実行時に決める式。値は `#ラベル`・`ファイル`・`ファイル#ラベル` の文字列
       const value = this.eval(target.expr);
@@ -2006,13 +2175,13 @@ export class Runtime {
       if (!resolved) {
         const unit = await this.unit(this.state.position.unit);
         this.fail(`ジャンプ先の式の値 ${JSON.stringify(value)} は \`#ラベル\`、\`ファイル\`、\`ファイル#ラベル\` のどの形でもありません`, unit, line);
-        return;
+        return false;
       }
       // to= の候補を書いたなら、その中のどれかでなければならない（検査と分岐の地図は候補だけを見ている）
       if (target.candidates && !target.candidates.includes(String(value).trim())) {
         const unit = await this.unit(this.state.position.unit);
         this.fail(`ジャンプ先の式の値 ${JSON.stringify(value)} は候補（to=${target.candidates.join(",")}）にありません`, unit, line);
-        return;
+        return false;
       }
       return this.goto(resolved, currentFile, line);
     }
@@ -2022,12 +2191,12 @@ export class Runtime {
     if (target.label === null) {
       this.applyControl({ type: "position", position: { unit: program.main.id, index: 0 }, resetLocals });
       this.visited(file);
-      return;
+      return true;
     }
     const index = program.main.labels[target.label];
     if (program.main.nestedLabels?.has(target.label)) {
       this.fail(`ラベル #${target.label} は @if の中にあるため、ジャンプできません`, program.main, line);
-      return;
+      return false;
     }
     if (index === undefined) {
       // @define・@with の中のラベルは別の実行単位にある（場面の名前に使う）ので、そこへは飛べない
@@ -2040,22 +2209,30 @@ export class Runtime {
         await this.unit(this.state.position.unit),
         line,
       );
-      return;
+      return false;
     }
     this.applyControl({ type: "position", position: { unit: program.main.id, index }, resetLocals });
+    return true;
   }
 
   /**
    * ファイルを読んで実行できる形にする（一度読んだものは持っておく）。quiet（先読み）なら、見つけた誤りはまだ知らせず、
    * そのファイルを本当に使うときに知らせる（通らない分岐の先の誤りを、遊んでいる途中に出さないため）。
    */
-  async program(file: string, quiet = false): Promise<Program> {
-    let program = this.programs.get(file);
-    if (!program) {
-      // 先読みと本当の読み込みが重なっても、読むのは一度
+  async program(file: string, quiet = false, ancestors = new Set<string>()): Promise<Program> {
+    let program: Program;
+    if (this.readyPrograms.has(file)) {
+      program = this.programs.get(file)!;
+    } else if (ancestors.has(file) && this.programs.has(file)) {
+      // 循環 @use のデッドロックを防ぐため、パース済みのプログラムをそのまま返す
+      program = this.programs.get(file)!;
+    } else {
+      // 先読みと本当の読み込みが重なっても、@use の解決完了まで待つ
       let loading = this.loadingPrograms.get(file);
       if (!loading) {
-        loading = this.readProgram(file).finally(() => this.loadingPrograms.delete(file));
+        const nextAncestors = new Set(ancestors);
+        nextAncestors.add(file);
+        loading = this.readProgram(file, nextAncestors).finally(() => this.loadingPrograms.delete(file));
         this.loadingPrograms.set(file, loading);
       }
       program = await loading;
@@ -2066,10 +2243,12 @@ export class Runtime {
 
   /** 読み込み中のファイル（先読みと重なったとき、同じ読み込みを待つ）。 */
   private readonly loadingPrograms = new Map<string, Promise<Program>>();
+  /** @use の解決まで含めて実行可能になったファイル。 */
+  private readonly readyPrograms = new Set<string>();
   /** 読んだが、まだ知らせていない誤り（ファイル → 診断）。使ったときに知らせる。 */
   private readonly pendingDiagnostics = new Map<string, Diagnostic[]>();
 
-  private async readProgram(file: string): Promise<Program> {
+  private async readProgram(file: string, ancestors: Set<string>): Promise<Program> {
     const source = await this.host.loadSource(file);
     const speakersKey = this.speakers.join("\n");
     const cached = this.options.programCache?.get(file);
@@ -2099,7 +2278,8 @@ export class Runtime {
     }
     this.programs.set(file, program);
     // @use したファイルも読んでおく（そこにある @define を呼ぶため）。互いに @use していても一度だけ読む。
-    for (const used of program.uses) await this.program(used, true);
+    for (const used of program.uses) await this.program(used, true, ancestors);
+    this.readyPrograms.add(file);
     return program;
   }
 
@@ -2414,6 +2594,90 @@ function instructionKey(ins: Instruction): string | undefined {
   if (ins.op === "say") return translationKey("", "line", `${ins.speaker ?? ""}${printInline(ins.content)}`);
   if (ins.op === "choice") return translationKey("", "option", ins.options.map((o) => printInline(o.content)).join("\n"));
   return undefined;
+}
+
+/** @if、@for、@while の分岐内部に入っていないトップレベルの命令位置だけ true にする。 */
+function topLevelMask(instructions: readonly Instruction[]): boolean[] {
+  const mask = new Array<boolean>(instructions.length).fill(true);
+  let guardedUntil = -1;
+  for (let i = 0; i < instructions.length; i++) {
+    if (i < guardedUntil) mask[i] = false;
+    const ins = instructions[i]!;
+    if (ins.op === "branch" && ins.otherwise > i) guardedUntil = Math.max(guardedUntil, ins.otherwise);
+    else if (ins.op === "goto" && ins.to > i) guardedUntil = Math.max(guardedUntil, ins.to);
+  }
+  return mask;
+}
+
+/** 行 ID（#line:ID）→ 本文または選択肢のハッシュ（key）の優先順で一致する命令を探す（同じラベル内を優先）。 */
+function matchAnchorInUnit(unit: Unit, anchor: NonNullable<Position["anchor"]>): { ins: Instruction; index: number } | null {
+  const all = unit.instructions.map((ins, index) => ({ ins, index }));
+  const isMain = unit.id === unit.file;
+  const pick = (candidates: { ins: Instruction; index: number }[]): { ins: Instruction; index: number } => {
+    let list = candidates;
+    if (isMain && anchor.label !== undefined) {
+      const inLabel = list.filter(({ index }) => unitContextAt(unit, index) === anchor.label);
+      if (inLabel.length > 0) list = inLabel;
+    }
+    return list.reduce((a, b) => (Math.abs(b.ins.line - anchor.line) < Math.abs(a.ins.line - anchor.line) ? b : a));
+  };
+  if (anchor.id) {
+    const byId = all.filter(({ ins }) => ins.op === "say" && ins.id === anchor.id);
+    if (byId.length > 0) return pick(byId);
+  }
+  if (anchor.key) {
+    const byKey = all.filter(({ ins }) => instructionKey(ins) === anchor.key);
+    if (byKey.length > 0) return pick(byKey);
+  }
+  return null;
+}
+
+/**
+ * 目印がどの命令とも一致しないときの安全な再開位置。
+ * 他のラベルや @if 分岐の中へ誤って飛び込まないよう、対象ラベル（または先頭区間）のトップレベル命令またはラベル先頭に限定する。
+ */
+function safeFallbackInUnit(unit: Unit, anchor: Position["anchor"] | undefined): { index: number; line: number } {
+  const len = unit.instructions.length;
+  if (len === 0) return { index: 0, line: 1 };
+  const mask = topLevelMask(unit.instructions);
+  const isMain = unit.id === unit.file;
+  const lineRef = anchor?.line ?? 1;
+  const topPlayable = unit.instructions
+    .map((ins, index) => ({ ins, index }))
+    .filter(({ ins, index }) => mask[index] && (ins.op === "say" || ins.op === "choice"));
+
+  if (isMain && anchor?.label && Object.hasOwn(unit.labels, anchor.label) && !unit.nestedLabels?.has(anchor.label)) {
+    const labelIdx = unit.labels[anchor.label]!;
+    const headIdx = Math.min(labelIdx + 1, len - 1);
+    const headLine = unit.instructions[headIdx]?.line ?? unit.instructions[labelIdx]?.line ?? 1;
+    if (anchor.migrated) return { index: headIdx, line: headLine };
+    const inSection = topPlayable.filter(({ index }) => unitContextAt(unit, index) === anchor.label);
+    if (inSection.length > 0) {
+      const best = inSection.reduce((a, b) => (Math.abs(b.ins.line - lineRef) < Math.abs(a.ins.line - lineRef) ? b : a));
+      return { index: best.index, line: best.ins.line };
+    }
+    return { index: headIdx, line: headLine };
+  }
+
+  if (isMain && anchor?.label !== undefined) {
+    if (anchor.label === "") {
+      if (anchor.migrated) return { index: 0, line: unit.instructions[0]!.line };
+      const inPreamble = topPlayable.filter(({ index }) => unitContextAt(unit, index) === "");
+      if (inPreamble.length > 0) {
+        const best = inPreamble.reduce((a, b) => (Math.abs(b.ins.line - lineRef) < Math.abs(a.ins.line - lineRef) ? b : a));
+        return { index: best.index, line: best.ins.line };
+      }
+      return { index: 0, line: unit.instructions[0]!.line };
+    }
+    // 元のラベル自体が消えている場合も、行番号だけで別ラベル（#bad_end 等）へ飛び込まないようファイル先頭に戻す
+    return { index: 0, line: unit.instructions[0]!.line };
+  }
+
+  if (topPlayable.length > 0) {
+    const best = topPlayable.reduce((a, b) => (Math.abs(b.ins.line - lineRef) < Math.abs(a.ins.line - lineRef) ? b : a));
+    return { index: best.index, line: best.ins.line };
+  }
+  return { index: 0, line: unit.instructions[0]!.line };
 }
 
 /**

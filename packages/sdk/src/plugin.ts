@@ -40,7 +40,7 @@ export interface CommandPlugin {
    */
   data?: readonly DataDeclaration[];
   /**
-   * このプラグインの命令が値を入れる変数（"game.x"。末尾を .* にすると、その下の名前すべて。"game.codex.*" など）。
+   * このプラグインの命令が値を入れる変数（"game.x"。末尾を .* にすると、その下の名前すべて。"game.archive.*" など）。
    * lim check と制作画面のチェックは、どこでも値を入れずに読むだけの変数を綴り違いとして知らせるので、プラグインが ctx.runtime.setVariable などで
    * 値を入れる変数はここに書く。
    */
@@ -73,7 +73,7 @@ export interface PluginCheckProject {
   registry: Registry;
   /** 作品のデータ（paths.data の .json。無ければ undefined）。 */
   data(name: string): unknown;
-  /** 素材のフォルダ（image・bgimage など）の中にあるか。 */
+  /** 素材のフォルダ（image・backgrounds など）の中にあるか。 */
   assetExists(folder: string, path: string): boolean;
   /** 作品のデータの文字（診断の行を求めるのに使う。無ければ 1 行目に出す）。 */
   dataText?(name: string): string | undefined;

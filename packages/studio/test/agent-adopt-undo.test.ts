@@ -64,7 +64,7 @@ describe("控えの置き場（AdoptUndoStore）", () => {
     plant("t1.abs.json", { files: [{ path: "/etc/hosts", before: "x", after: "y" }] });
     plant("t1.drive.json", { files: [{ path: "C:\\x.txt", before: "x", after: "y" }] });
     plant("t1.mid.json", { files: [{ path: "scenario/../../x.lim", before: null, after: "y" }] });
-    plant("t1.asset.json", { assets: [{ from: "bgimage/a.png", to: "../../a.png", overwrote: false, size: 1, stamp: 1 }] });
+    plant("t1.asset.json", { assets: [{ from: "backgrounds/a.png", to: "../../a.png", overwrote: false, size: 1, stamp: 1 }] });
     plant("t1.other.json", { task: "../t2", files: [{ path: "scenario/a.lim", before: "x", after: "y" }] });
     expect(s.list("t1").map((e) => e.id)).toEqual([good]);
     for (const p of ["scenario/start.lim", "cast.json", "ui/screens/title/index.html"]) expect(insideProject(p), p).toBe(true);
@@ -322,37 +322,37 @@ describe("反映して、元に戻す（記録の取りまとめと偽のエー�
 
   it("素材の反映を元に戻す: 足した素材はごみ箱へ入れ、上書きした素材は元の素材へ戻す。反映のあとで素材が変わっていたら断る", async () => {
     // 案が、新しい素材を一つ足し、いまある素材を一つ書き換える
-    const t = await task("素材: bgimage/cape_dawn.png\n素材: bgimage/hill_dusk.webp");
-    const original = readFileSync(join(dir, "assets", "bgimage", "hill_dusk.webp"));
+    const t = await task("素材: backgrounds/cape_dawn.png\n素材: backgrounds/hill_dusk.webp");
+    const original = readFileSync(join(dir, "assets", "backgrounds", "hill_dusk.webp"));
     const c = assetContext(agents, ws, data, t.id);
-    const body = { id: t.id, items: [{ path: "bgimage/cape_dawn.png" }, { path: "bgimage/hill_dusk.webp", conflict: "overwrite" as const }], scenario: false };
+    const body = { id: t.id, items: [{ path: "backgrounds/cape_dawn.png" }, { path: "backgrounds/hill_dusk.webp", conflict: "overwrite" as const }], scenario: false };
     const run = () => adoptWithUndo(agents, t.id, { record: false, assets: (r) => adoptedAssets(c.root, c.assets, r) }, () => adoptAssetChanges(c, body));
     const done = run();
-    expect(done.result.written.sort()).toEqual(["bgimage/cape_dawn.png", "bgimage/hill_dusk.webp"]);
-    expect(existsSync(join(dir, "assets", "bgimage", "cape_dawn.png"))).toBe(true);
-    expect(readFileSync(join(dir, "assets", "bgimage", "hill_dusk.webp")).equals(original)).toBe(false);
+    expect(done.result.written.sort()).toEqual(["backgrounds/cape_dawn.png", "backgrounds/hill_dusk.webp"]);
+    expect(existsSync(join(dir, "assets", "backgrounds", "cape_dawn.png"))).toBe(true);
+    expect(readFileSync(join(dir, "assets", "backgrounds", "hill_dusk.webp")).equals(original)).toBe(false);
     const kept = agents.adoptUndo.list(t.id)[0]!;
     expect(kept.files).toEqual([]);
     expect(kept.before).toBeNull();
-    expect(kept.assets.map((a) => [a.to, a.overwrote])).toEqual([["bgimage/cape_dawn.png", false], ["bgimage/hill_dusk.webp", true]]);
+    expect(kept.assets.map((a) => [a.to, a.overwrote])).toEqual([["backgrounds/cape_dawn.png", false], ["backgrounds/hill_dusk.webp", true]]);
 
-    const dawn = join(dir, "assets", "bgimage", "cape_dawn.png");
+    const dawn = join(dir, "assets", "backgrounds", "cape_dawn.png");
 
     const back = undoAdopt(agents, ws, data, t.id, done.undo);
-    expect(back.assets.sort()).toEqual(["bgimage/cape_dawn.png", "bgimage/hill_dusk.webp"]);
+    expect(back.assets.sort()).toEqual(["backgrounds/cape_dawn.png", "backgrounds/hill_dusk.webp"]);
     // 足した素材は、ごみ箱へ（ごみ箱から戻せる）。上書きした素材は、元の素材へ
     expect(existsSync(dawn)).toBe(false);
-    expect(listTrash(ws).some((e) => e.items.some((i) => i.kind === "bgimage" && i.path === "cape_dawn.png"))).toBe(true);
-    expect(readFileSync(join(dir, "assets", "bgimage", "hill_dusk.webp")).equals(original)).toBe(true);
+    expect(listTrash(ws).some((e) => e.items.some((i) => i.kind === "backgrounds" && i.path === "cape_dawn.png"))).toBe(true);
+    expect(readFileSync(join(dir, "assets", "backgrounds", "hill_dusk.webp")).equals(original)).toBe(true);
     // 反映の記録からも外れ、もう一度反映できる
     expect(readAdopted(t.workcopy!.path)).toEqual({});
     const again = run();
-    expect(again.result.written.sort()).toEqual(["bgimage/cape_dawn.png", "bgimage/hill_dusk.webp"]);
+    expect(again.result.written.sort()).toEqual(["backgrounds/cape_dawn.png", "backgrounds/hill_dusk.webp"]);
     // 反映のあとで素材が変わっていたら（大きさか更新の時刻が違う）、何も戻さずに断る
-    const adopted = readFileSync(join(dir, "assets", "bgimage", "hill_dusk.webp"));
+    const adopted = readFileSync(join(dir, "assets", "backgrounds", "hill_dusk.webp"));
     writeFileSync(dawn, Buffer.concat([readFileSync(dawn), Buffer.from("作者が描き足した")]));
-    expect(() => undoAdopt(agents, ws, data, t.id, again.undo)).toThrowError(expect.objectContaining({ status: 409, message: expect.stringContaining("bgimage/cape_dawn.png") }));
-    expect(readFileSync(join(dir, "assets", "bgimage", "hill_dusk.webp")).equals(adopted)).toBe(true);
+    expect(() => undoAdopt(agents, ws, data, t.id, again.undo)).toThrowError(expect.objectContaining({ status: 409, message: expect.stringContaining("backgrounds/cape_dawn.png") }));
+    expect(readFileSync(join(dir, "assets", "backgrounds", "hill_dusk.webp")).equals(adopted)).toBe(true);
     expect(existsSync(dawn)).toBe(true);
   });
 });

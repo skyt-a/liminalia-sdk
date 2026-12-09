@@ -75,7 +75,7 @@ function legacyAiSettings(project: Project): { references?: string[]; consult?: 
  * 前の版の studio.json に共有するものがあれば、shared.json へ移す（開いたときに一度。shared.json にある値を先にする）。
  * 公式プラグイン「AI 相談」の設定は、本体にまだ無い項目だけ、一度に限って移す（本体に値があれば、空の並びも含めて上書きしない。元のファイルは変えない）。
  */
-export function readStudioState(project: Project): StudioState {
+export function readStudioState(project: Project, { migrate = true }: { migrate?: boolean } = {}): StudioState {
   const personalPath = join(project.root, STUDIO_STATE_FILE);
   const sharedPath = join(project.root, STUDIO_SHARED_FILE);
   const rawPersonal = readObject(personalPath);
@@ -86,7 +86,7 @@ export function readStudioState(project: Project): StudioState {
   if (moveShared) shared = mergeShared(split0.shared, shared);
   let writeSharedNow = moveShared;
   let writePersonalNow = moveShared;
-  const old = legacyAiSettings(project);
+  const old = migrate ? legacyAiSettings(project) : {};
   if (old.references && shared.aiReferences === undefined) {
     shared = { ...shared, aiReferences: old.references };
     writeSharedNow = true;
@@ -95,7 +95,7 @@ export function readStudioState(project: Project): StudioState {
     personal = { ...personal, aiConsult: old.consult };
     writePersonalNow = true;
   }
-  if (writeSharedNow || writePersonalNow) {
+  if (migrate && (writeSharedNow || writePersonalNow)) {
     try {
       if (writeSharedNow) writeShared(sharedPath, shared);
       if (writePersonalNow) writeAtomic(personalPath, `${JSON.stringify(personal, null, 2)}\n`);

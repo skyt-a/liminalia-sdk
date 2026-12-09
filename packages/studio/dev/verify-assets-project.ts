@@ -12,7 +12,7 @@ const port = Number(process.argv[3] ?? 5638);
 const url = `http://localhost:${port}${STUDIO_PAGE}`;
 const project = mkdtempSync(join(tmpdir(), "liminalia-check-av-"));
 cpSync(resolve(import.meta.dirname, "../../../templates/default"), project, { recursive: true });
-for (const n of ["unused_a", "unused_b"]) cpSync(join(project, "assets/bgimage/hill_night.webp"), join(project, `assets/bgimage/${n}.webp`));
+for (const n of ["unused_a", "unused_b"]) cpSync(join(project, "assets/backgrounds/hill_night.webp"), join(project, `assets/backgrounds/${n}.webp`));
 const server = spawn(process.execPath, [resolve(import.meta.dirname, "../../cli/bin/lim.mjs"), "studio", project, "--port", String(port)], { stdio: "ignore", env: { ...process.env, LIMINALIA_EXIT_WITH_PARENT: "1" } });
 const errors: string[] = [];
 const ok = (label: string, cond: boolean, detail: unknown = "") => console.log(`${cond ? "ok  " : "NG  "} ${label}${cond ? "" : ` ${JSON.stringify(detail)}`}`);
@@ -43,7 +43,7 @@ try {
   await page.keyboard.type("dusk2");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(1500);
-  ok("Enter で名前を変え、変えた素材を選ぶ", existsSync(join(project, "assets/bgimage/dusk2.webp")) && (await v.locator(".asset-tile.on").getAttribute("data-path")) === "dusk2.webp");
+  ok("Enter で名前を変え、変えた素材を選ぶ", existsSync(join(project, "assets/backgrounds/dusk2.webp")) && (await v.locator(".asset-tile.on").getAttribute("data-path")) === "dusk2.webp");
   await v.locator(".assets-detail .assets-actions button", { hasText: "名前を変更" }).click();
   await page.keyboard.press("Escape");
   await page.waitForTimeout(300);
@@ -67,15 +67,15 @@ try {
   await page.keyboard.type("tmp_folder");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(1500);
-  ok("Enter で作って、そのフォルダに入る", existsSync(join(project, "assets/bgimage/tmp_folder")) && ((await v.locator(".assets-crumbs").textContent()) ?? "").includes("tmp_folder") && (await v.locator(".is-new").count()) === 0);
+  ok("Enter で作って、そのフォルダに入る", existsSync(join(project, "assets/backgrounds/tmp_folder")) && ((await v.locator(".assets-crumbs").textContent()) ?? "").includes("tmp_folder") && (await v.locator(".is-new").count()) === 0);
   ok("フォルダの詳しい欄", ((await v.locator(".assets-detail .assets-title").textContent()) ?? "") === "tmp_folder");
   // フォルダをごみ箱へ、元に戻す
   await v.locator(".assets-detail .assets-actions .danger").click();
   await page.waitForTimeout(1500);
-  ok("フォルダをごみ箱へ動かし、上のフォルダへ戻る", !existsSync(join(project, "assets/bgimage/tmp_folder")) && !(await v.locator(".assets-status").isHidden()) && ((await v.locator(".assets-crumbs").textContent()) ?? "") === "背景");
+  ok("フォルダをごみ箱へ動かし、上のフォルダへ戻る", !existsSync(join(project, "assets/backgrounds/tmp_folder")) && !(await v.locator(".assets-status").isHidden()) && ((await v.locator(".assets-crumbs").textContent()) ?? "") === "背景");
   await v.locator(".assets-status button").click();
   await page.waitForTimeout(1500);
-  ok("元に戻す", existsSync(join(project, "assets/bgimage/tmp_folder")) && (await v.locator(".assets-status").isHidden()));
+  ok("元に戻す", existsSync(join(project, "assets/backgrounds/tmp_folder")) && (await v.locator(".assets-status").isHidden()));
 
   // 未使用だけで絞り、まとめて選んでごみ箱へ
   await v.locator('.assets-filter[data-filter="unused"]').click();

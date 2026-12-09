@@ -12,7 +12,7 @@ import { STUDIO_PAGE } from "../protocol.ts";
  */
 
 /** 札を返す画像の種類と拡張子。 */
-const FOLDERS = new Set(["bgimage", "fgimage", "image"]);
+const FOLDERS = new Set(["backgrounds", "characters", "images"]);
 const IMAGE = /\.(png|jpe?g|webp|gif|avif|bmp)$/i;
 
 /** 頼みがプレイヤーからの無い画像なら札を返して true。 */
@@ -51,7 +51,7 @@ export function placeholderSvg(folder: string, path: string, screen: { width: nu
   const note = language === "en" ? "Missing asset" : "素材がありません";
   const name = `${folder}/${path}`;
   const font = "font-family=\"system-ui, -apple-system, 'Hiragino Sans', 'Yu Gothic', sans-serif\"";
-  if (folder === "fgimage") {
+  if (folder === "characters") {
     const h = Math.round(screen.height * 0.9);
     const w = Math.round(h * 0.5);
     const size = Math.max(14, Math.round(h / 36));
@@ -66,7 +66,7 @@ export function placeholderSvg(folder: string, path: string, screen: { width: nu
 </g>
 </svg>`;
   }
-  const [w, h] = folder === "bgimage" ? [screen.width, screen.height] : [480, 270];
+  const [w, h] = folder === "backgrounds" ? [screen.width, screen.height] : [480, 270];
   const size = Math.max(14, Math.round(h / 20));
   const inset = Math.round(size / 2);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">

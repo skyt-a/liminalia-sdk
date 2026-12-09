@@ -170,7 +170,7 @@ describe.skipIf(!e2e)("遊ぶ側の演出の命令（ブラウザ）", { timeout
     look = await startProject({
       scenario: { a: LOOK },
       config: { entry: "a" },
-      files: { "assets/image/ui/akari_name.png": `${FIXTURES}/stripes.png`, "assets/image/ui/akari_window.png": `${FIXTURES}/layer-top.png` },
+      files: { "assets/images/ui/akari_name.png": `${FIXTURES}/stripes.png`, "assets/images/ui/akari_window.png": `${FIXTURES}/layer-top.png` },
       before: (dir) => {
         const file = join(dir, "cast.json");
         const cast = JSON.parse(readFileSync(file, "utf8")) as { cast: Record<string, Record<string, unknown>> };
@@ -179,7 +179,7 @@ describe.skipIf(!e2e)("遊ぶ側の演出の命令（ブラウザ）", { timeout
       },
     });
     hud = await startProject({ scenario: { a: HUD }, config: { entry: "a" } });
-    cutin = await startProject({ scenario: { a: CUTIN }, config: { entry: "a" }, files: { "assets/image/key.png": `${FIXTURES}/stripes.png` } });
+    cutin = await startProject({ scenario: { a: CUTIN }, config: { entry: "a" }, files: { "assets/images/key.png": `${FIXTURES}/stripes.png` } });
     reveal = await startProject({ scenario: { a: REVEAL }, config: { entry: "a", ui: { text: { reveal: "rise", revealTime: 400 } } }, plugin: CHAR_PLUGIN });
   }, 180_000);
   afterAll(async () => {

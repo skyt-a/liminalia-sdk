@@ -15,7 +15,7 @@ const decl: DataDeclaration = {
         title: { kind: "string", translate: true },
         titleEn: { kind: "string" },
         body: { kind: "string", multiline: true, translate: true },
-        image: { kind: "asset", folder: "image" },
+        image: { kind: "asset", folder: "images" },
       },
     },
   },

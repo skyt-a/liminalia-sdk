@@ -46,7 +46,7 @@ export interface InvestigationView {
   id: string;
   label: string;
   labelEn?: string;
-  /** 背景（bgimage からのパス）。extra.cg の画像なら、出したときに CG として解放する。 */
+  /** 背景（backgrounds からのパス）。extra.cg の画像なら、出したときに CG として解放する。 */
   background: string;
   /** 視点を切り替える札の顔（image からのパス）。 */
   face?: string;
@@ -101,7 +101,7 @@ const MAPS_DATA = d.map(
       prompt: d.text(L("案内", "Prompt", "見出しの下に出す短い文", "A short line under the title"), { translate: true }),
       promptEn: d.text(L("案内（英語）", "Prompt (English)")),
       file: d.file(L("場面のファイル", "Scene file", "地点の飛び先に書いた #ラベル は、このファイルのラベルを指す", "#label targets are labels in this file")),
-      background: d.required(d.asset("bgimage", L("地図", "Map", "bgimage から探し、無ければ image から探す（図鑑の地図と同じ）", "Looked up in bgimage, then in image (the same as the codex map)"), { also: ["image"] })),
+      background: d.required(d.asset("backgrounds", L("地図", "Map", "backgrounds から探し、無ければ image から探す（図鑑の地図と同じ）", "Looked up in backgrounds, then in image (the same as the archive map)"), { also: ["images"] })),
       confirm: d.bool(L("決める前に確かめる", "Confirm", "地点を押すと説明を出し、決めるボタンで選ぶ（既定）。切ると押した地点にすぐ決める", "Pressing a spot shows its details and the Go button picks it (default). Off picks the spot at once")),
       panel: d.enum(["right", "left", "bottom"], L("説明の欄の位置", "Panel position")),
       hud: d.bool(L("常駐の文字を見せる", "Show HUD text", "出している間も @hud-text の文字を上に見せる（常駐のボタンは出さない）", "Keeps @hud-text visible on top while the map is shown (HUD buttons stay hidden)")),
@@ -115,7 +115,7 @@ const MAPS_DATA = d.map(
             target: d.scene(L("飛び先", "Target", "省くと @map-choice の次の行へ進む（選んだ地点は result の変数で分ける）", "Without it, play goes on after @map-choice (branch on the result variable)"), { base: "file" }),
             desc: d.text(L("説明", "Description"), { translate: true }),
             descEn: d.text(L("説明（英語）", "Description (English)")),
-            image: d.asset("image", L("説明の絵", "Picture")),
+            image: d.asset("images", L("説明の絵", "Picture")),
             if: d.expr(L("出す条件", "Show if")),
             locked: d.expr(L("押せない条件", "Locked if", "真なら出すが選べない", "Shown but can't be picked while true")),
             lockedDesc: d.text(L("押せない理由", "Locked reason", "押せないときに説明の欄に出す", "Shown in the panel while the spot is locked"), { translate: true }),
@@ -160,8 +160,8 @@ export const INVESTIGATION_DATA: DataDeclaration = {
                 id: d.required(d.string(L("ID", "Id"))),
                 label: d.required(d.string(L("見出し", "Label"), { translate: true })),
                 labelEn: d.string(L("見出し（英語）", "Label (English)")),
-                background: d.required(d.asset("bgimage", L("背景", "Background"), { cg: true })),
-                face: d.asset("image", L("札の顔", "Face", "視点を切り替える札に出す顔", "The face on the view's tab")),
+                background: d.required(d.asset("backgrounds", L("背景", "Background"), { cg: true })),
+                face: d.asset("images", L("札の顔", "Face", "視点を切り替える札に出す顔", "The face on the view's tab")),
                 enter: d.scene(L("初めて入るときの場面", "First entry scene", "札で初めて切り替えたときに呼び、次のラベルで戻る", "Called the first time the tab is used; returns at the next label"), { base: "file" }),
                 enterFlag: d.flag("set", L("入ったフラグ", "Entered flag")),
                 end: d.scene(L("終わりの飛び先", "End target", "調べ足りないまま、この視点で終えたとき", "When finishing in this view before everything is examined"), { base: "file" }),

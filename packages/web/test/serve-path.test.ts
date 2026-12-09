@@ -17,24 +17,24 @@ describe("開発サーバーの配る口", () => {
     root = join(work, "game");
     outside = join(work, "outside");
     mkdirSync(join(root, "lang", ".dot"), { recursive: true });
-    mkdirSync(join(root, "assets", "image"), { recursive: true });
+    mkdirSync(join(root, "assets", "images"), { recursive: true });
     mkdirSync(outside);
     writeFileSync(join(root, "lang", "en.json"), "{}");
     writeFileSync(join(root, "lang", "notes.txt"), "x");
     writeFileSync(join(root, "lang", ".dot", "secret"), "secret");
     writeFileSync(join(root, "lang", ".hidden.json"), "{}");
-    writeFileSync(join(root, "assets", "image", "a.png"), "");
+    writeFileSync(join(root, "assets", "images", "a.png"), "");
     writeFileSync(join(outside, "secret.json"), "{}");
     writeFileSync(join(outside, "b.png"), "");
     // 作品の中の名前で、作品の外を指すリンク
-    symlinkSync(outside, join(root, "assets", "image", "linked"));
+    symlinkSync(outside, join(root, "assets", "images", "linked"));
     symlinkSync(join(outside, "secret.json"), join(root, "lang", "fr.json"));
   });
   afterEach(() => rmSync(work, { recursive: true, force: true }));
 
   it("置き場の中のファイルを配る（? のあとは見ない）", () => {
     expect(servedFile("/en.json?t=1", join(root, "lang"), { exts: [".json"] })).toBe(join(root, "lang", "en.json"));
-    expect(servedFile("/image/a.png", join(root, "assets"))).toBe(join(root, "assets", "image", "a.png"));
+    expect(servedFile("/images/a.png", join(root, "assets"))).toBe(join(root, "assets", "images", "a.png"));
     expect(servedFile("/", join(root, "lang", "en.json"), { single: true })).toBe(join(root, "lang", "en.json"));
   });
 
@@ -51,10 +51,10 @@ describe("開発サーバーの配る口", () => {
   });
 
   it("制限付き（confine）では、リンクをたどった実体が作品の外のものを断る。制限なしは今までどおりリンクをたどる", () => {
-    expect(servedFile("/image/linked/b.png", join(root, "assets"), { confine: root })).toBeNull();
+    expect(servedFile("/images/linked/b.png", join(root, "assets"), { confine: root })).toBeNull();
     expect(servedFile("/fr.json", join(root, "lang"), { exts: [".json"], confine: root })).toBeNull();
-    expect(servedFile("/image/a.png", join(root, "assets"), { confine: root })).toBe(join(root, "assets", "image", "a.png"));
-    expect(servedFile("/image/linked/b.png", join(root, "assets"))).toBe(join(root, "assets", "image", "linked", "b.png"));
+    expect(servedFile("/images/a.png", join(root, "assets"), { confine: root })).toBe(join(root, "assets", "images", "a.png"));
+    expect(servedFile("/images/linked/b.png", join(root, "assets"))).toBe(join(root, "assets", "images", "linked", "b.png"));
   });
 
   it("制限付きで置き場そのものが作品の外へのリンクでも、中のファイルを配らない", () => {

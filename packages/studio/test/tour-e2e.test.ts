@@ -43,18 +43,18 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("はじめての案内（ブ
     return titles;
   }
 
-  it("はじめて開くと九段の案内が出て、AI の二段（相談と依頼、案の確認と反映）を含む。戻る、終了ができ、見たあとは出ない", async () => {
+  it("はじめて開くと八段の案内が出て、AI の二段（相談と依頼、案の確認と反映）を含む。戻る、終了ができ、見たあとは出ない", async () => {
     const { page, errors } = await first();
     try {
-      expect(await page.locator(".tour-count").textContent()).toBe("1 / 9");
-      expect(await page.locator(".tour-dots i").count()).toBe(9);
+      expect(await page.locator(".tour-count").textContent()).toBe("1 / 8");
+      expect(await page.locator(".tour-dots i").count()).toBe(8);
       // 次へ、戻る
       await page.locator(".tour-next").click();
-      await page.locator(".tour-count", { hasText: "2 / 9" }).waitFor();
+      await page.locator(".tour-count", { hasText: "2 / 8" }).waitFor();
       await page.locator(".tour-back").click();
-      await page.locator(".tour-count", { hasText: "1 / 9" }).waitFor();
+      await page.locator(".tour-count", { hasText: "1 / 8" }).waitFor();
       const titles = await walk(page);
-      expect(titles).toEqual(["ブロックとコード", "やりたいことで検索", "シナリオ", "プレビュー", "プレビューのコメント", "AI に相談、依頼", expect.stringContaining("確認"), expect.stringContaining("テストプレイ"), expect.any(String)]);
+      expect(titles).toEqual(["やりたいことで検索", "シナリオ", "プレビュー", "プレビューのコメント", "AI に相談、依頼", expect.stringContaining("確認"), expect.stringContaining("テストプレイ"), expect.any(String)]);
       expect(errors).toEqual([]);
       // 出した時点で、見たことを覚える。開き直しても、自動では出ない
       await page.reload();
@@ -64,7 +64,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("はじめての案内（ブ
       // 「…」のメニューの「はじめての案内」で、もう一度見られる。「終了」で、途中でやめられる
       await page.locator(".topbar-more").click();
       await page.locator(".ctx-menu [role=menuitem]", { hasText: "はじめての案内" }).click();
-      await page.locator(".tour-count", { hasText: "1 / 9" }).waitFor();
+      await page.locator(".tour-count", { hasText: "1 / 8" }).waitFor();
       await page.locator(".tour-skip").click();
       await page.locator(".tour").waitFor({ state: "detached" });
     } finally {
@@ -72,17 +72,17 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("はじめての案内（ブ
     }
   });
 
-  it("「AI を使う」が切のときは、AI の二段を省いて七段になる", async () => {
+  it("「AI を使う」が切のときは、AI の二段を省いて六段になる", async () => {
     mkdirSync(join(run.root, ".liminalia"), { recursive: true });
     const file = join(run.root, ".liminalia", "studio.json");
     writeFileSync(file, JSON.stringify({ ai: { enabled: false } }));
     try {
       const { page, errors } = await first();
-      expect(await page.locator(".tour-count").textContent()).toBe("1 / 7");
+      expect(await page.locator(".tour-count").textContent()).toBe("1 / 6");
       const titles = await walk(page);
-      expect(titles).toHaveLength(7);
+      expect(titles).toHaveLength(6);
       expect(titles).not.toContain("AI に相談、依頼");
-      expect(titles.slice(0, 5)).toEqual(["ブロックとコード", "やりたいことで検索", "シナリオ", "プレビュー", "プレビューのコメント"]);
+      expect(titles.slice(0, 4)).toEqual(["やりたいことで検索", "シナリオ", "プレビュー", "プレビューのコメント"]);
       expect(errors).toEqual([]);
       await page.close();
     } finally {

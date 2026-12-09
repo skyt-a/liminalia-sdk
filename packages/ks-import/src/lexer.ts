@@ -81,6 +81,7 @@ export function lex(source: string, file: string, options: LexOptions = {}): Lex
     let depth = 0;
     let quote = "";
     let escaped = false;
+    let tagEscaped = false;
 
     const flushText = () => {
       if (text !== "") {
@@ -93,7 +94,13 @@ export function lex(source: string, file: string, options: LexOptions = {}): Lex
       if (scriptMode) {
         text += c;
       } else if (scanningTag) {
-        if (c === "]") {
+        if (tagEscaped) {
+          tagBody += c;
+          tagEscaped = false;
+        } else if (quote !== "" && c === "\\") {
+          tagEscaped = true;
+          tagBody += c;
+        } else if (c === "]") {
           if (quote !== "") {
             tagBody += c;
           } else {
@@ -103,6 +110,7 @@ export function lex(source: string, file: string, options: LexOptions = {}): Lex
               commands.push(makeTag(tagBody, lineNo));
               tagBody = "";
               quote = "";
+              tagEscaped = false;
             } else {
               tagBody += c;
             }

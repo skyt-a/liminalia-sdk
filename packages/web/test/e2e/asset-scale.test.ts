@@ -30,8 +30,8 @@ const TEMPLATE = resolve(import.meta.dirname, "../../../../templates/default");
 const SCENARIO = `@window show
 @bg hill_dusk.webp
 @chara アカリ normal at=center
-@image akari/normal.webp folder=fgimage name=full x=10 y=10 wait=false
-@image akari/smile.webp folder=fgimage name=crop x=700 y=10 sx=150 sy=100 sw=300 sh=300 wait=false
+@image akari/normal.webp folder=characters name=full x=10 y=10 wait=false
+@image akari/smile.webp folder=characters name=crop x=700 y=10 sx=150 sy=100 sw=300 sh=300 wait=false
 はじまり。
 `;
 
@@ -88,9 +88,9 @@ describe.skipIf(!e2e || !hasCwebp)("解像度を下げて書き出した画像�
 
   it("書き出しは背景と立ち絵の縦横を半分にし、元の大きさを assets-scale.json に書く", () => {
     const table = JSON.parse(readFileSync(join(builds.half!, "project", "assets-scale.json"), "utf8")) as Record<string, number[]>;
-    expect(table["fgimage/akari/normal.webp"]).toEqual([600, 900, 300, 450]);
-    expect(table["bgimage/hill_dusk.webp"]).toEqual([1280, 720, 640, 360]);
-    expect(imageSize(readFileSync(join(builds.half!, "assets", "fgimage", "akari", "normal.webp")))).toEqual({ width: 300, height: 450 });
+    expect(table["characters/akari/normal.webp"]).toEqual([600, 900, 300, 450]);
+    expect(table["backgrounds/hill_dusk.webp"]).toEqual([1280, 720, 640, 360]);
+    expect(imageSize(readFileSync(join(builds.half!, "assets", "characters", "akari", "normal.webp")))).toEqual({ width: 300, height: 450 });
     expect(JSON.parse(readFileSync(join(builds.full!, "project", "assets-scale.json"), "utf8"))).toEqual({});
   });
 

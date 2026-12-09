@@ -77,7 +77,7 @@ const note = (where: string, items: string[]) => {
 const browser = await chromium.launch({ executablePath: findChromium(), args: ["--mute-audio"] });
 try {
   const context = await browser.newContext({ locale: "en-US", viewport: { width: 1440, height: 900 } });
-  await context.addInitScript(`localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "1")`);
+  await context.addInitScript(`localStorage.setItem("liminalia.studio.tourDone", "1")`);
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("dialog", (d) => void d.dismiss());
@@ -131,12 +131,12 @@ try {
   note("parts", await japanese(page, ".blk-palette, .blk-parts, body"));
   for (const label of await page.locator(".blk-part").allTextContents()) if (label.length > 18) console.log(`LONG PART ${label}`);
   await page.screenshot({ path: join(shots, "parts.png") });
-  // 地の文のパーツを足す
+  // 地の文のパーツを足す（コード表示のカーソルの行の後ろに入る）。足した行の中身を打ち直す
   await page.locator(".blk-part", { hasText: /^Narration$/ }).first().dblclick();
   await page.waitForTimeout(800);
+  await app("const v = s.debug.editor.view; const line = v.state.doc.lineAt(v.state.selection.main.head); v.dispatch({ selection: { anchor: line.from, head: line.to } }); v.focus()");
   await page.keyboard.type("Added narration.");
   await page.screenshot({ path: join(shots, "parts-typing.png") });
-  await page.keyboard.press("Enter");
   await page.waitForTimeout(800);
   const doc = await app<string>("return s.debug.editor.state.doc.toString()");
   console.log(`DOC ${JSON.stringify(doc)}`);

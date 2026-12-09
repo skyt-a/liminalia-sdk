@@ -160,7 +160,7 @@ function rewriteAssetReferences(ws: StudioWorkspace, kind: string, moves: Map<st
   followLineKeys(ws, before, (t) => rewriteInlineAssets(t, ws.commands, kind, moves, macros) ?? t, remember);
 
   let cast = false;
-  if (kind === "fgimage") {
+  if (kind === "characters") {
     cast = updateCastUndoable(ws, (c) => moveCastImages(c, moves), false, remember);
     // 頭の印（立ち絵の画像のパスで覚えている）
     updateStudioStateUndoable(ws, (s) => renameStateAssets(s, moves), remember);
@@ -199,8 +199,8 @@ function rewriteAssetReferences(ws: StudioWorkspace, kind: string, moves: Map<st
 }
 
 /**
- * 素材の名前を変える（フォルダごとでもよい）。参照している台本の行と、キャストの立ち絵（fgimage のとき）、
- * liminalia.json の ui・extra・items の素材の参照、頭の印（.liminalia/studio.json の heads。fgimage のとき）も書き換える。
+ * 素材の名前を変える（フォルダごとでもよい）。参照している台本の行と、キャストの立ち絵（characters のとき）、
+ * liminalia.json の ui・extra・items の素材の参照、頭の印（.liminalia/studio.json の heads。characters のとき）も書き換える。
  * 途中で書けなくなったら、書き終えたものを元に戻す（素材も元の名前に戻す）。
  */
 export function renameAsset(ws: StudioWorkspace, kind: string, from: string, to: string): AssetRenameResult {
@@ -1247,7 +1247,7 @@ export function applyThemeUndoable(ws: StudioWorkspace, id: string): { ui: UiCon
   // 用意されたテーマが写したままの、ほかで使われていない素材だけをごみ箱へ。
   // 作品が直した素材、独自テーマの素材、シナリオや別のテーマなどから参照される素材は残す。
   try {
-    const root = join(ws.project.paths.assets, "image", "themes");
+    const root = join(ws.project.paths.assets, "images", "themes");
     const usage = assetUsage(ws);
     const sourceLines = new Map<string, string[]>();
     const unused: { kind: string; path: string }[] = [];
@@ -1258,7 +1258,7 @@ export function applyThemeUndoable(ws: StudioWorkspace, id: string): { ui: UiCon
       for (const [name, content] of Object.entries(old.assets ?? {})) {
         const path = `themes/${old.id}/${name}`;
         const file = join(folder, name);
-        const used = (usage[`image/${path}`] ?? []).some((use) => {
+        const used = (usage[`images/${path}`] ?? []).some((use) => {
           if (use.in !== "text") return true;
           // 素材一覧用の曖昧な検索は @choice や JSON の "frame": にも一致する。
           // ここでは実際のパスか、名前そのものを値として書いた箇所だけを残す。
@@ -1275,16 +1275,16 @@ export function applyThemeUndoable(ws: StudioWorkspace, id: string): { ui: UiCon
           const stem = name.replace(/\.[^.]+$/, "");
           return [...line.matchAll(/(["'])(.*?)\1(?!\s*:)/g)].some((m) => m[2] === name || m[2] === stem);
         });
-        if (!used && existsSync(file) && lstatSync(file).isFile() && readFileSync(file, "utf8") === content) unused.push({ kind: "image", path });
+        if (!used && existsSync(file) && lstatSync(file).isFile() && readFileSync(file, "utf8") === content) unused.push({ kind: "images", path });
       }
     }
     if (unused.length) steps.push(trashAssetsStep(ws, unused));
     for (const old of UI_THEMES) {
       if (old.id === theme.id) continue;
-      const removed = removeEmptyDir(`image/themes/${old.id}`, join(root, old.id));
+      const removed = removeEmptyDir(`images/themes/${old.id}`, join(root, old.id));
       if (removed) steps.push(removed);
     }
-    const removedRoot = removeEmptyDir("image/themes", root);
+    const removedRoot = removeEmptyDir("images/themes", root);
     if (removedRoot) steps.push(removedRoot);
   } catch (e) {
     // 設定はすでに適用済み。整理に失敗しても、適用が失敗したようには見せない。
@@ -1297,9 +1297,9 @@ export function applyThemeUndoable(ws: StudioWorkspace, id: string): { ui: UiCon
 /** テーマの素材を置く image の中のフォルダ（@liminalia/project の copyUiThemeAssets と同じ）。 */
 const themeAssetDir = (id: string) => `themes/${id}`;
 
-/** テーマの素材を作品の assets/image/themes/<テーマ> へ写し（@liminalia/project の copyUiThemeAssets と同じ）、⌘Z で戻す手順を足す。 */
+/** テーマの素材を作品の assets/images/themes/<テーマ> へ写し（@liminalia/project の copyUiThemeAssets と同じ）、⌘Z で戻す手順を足す。 */
 function copyThemeAssets(ws: StudioWorkspace, theme: UiThemePreset, steps: Step[]): void {
-  const top = join(ws.project.paths.assets, "image");
+  const top = join(ws.project.paths.assets, "images");
   const to = join(top, themeAssetDir(theme.id));
   const puts: { name: string; dest: string; data: () => string | Uint8Array }[] = Object.entries(theme.assets ?? {}).map(([name, content]) => ({ name, dest: join(to, name), data: () => content }));
   const from = join(ws.project.root, "themes", theme.id, "assets");
@@ -1311,8 +1311,8 @@ function copyThemeAssets(ws: StudioWorkspace, theme: UiThemePreset, steps: Step[
   // 写す先が、リンクを通って素材のフォルダの外にならないか（image そのものがリンクのときも。書く前にすべて確かめる）
   const limit = outerLimit(ws.project.root, ws.project.paths.assets);
   const outside = puts.filter((p) => !containedPath(limit, p.dest));
-  if (outside.length > 0) throw new StudioError(409, `テーマの素材がフォルダの外を指すリンクを通るので写せません: ${outside.map((p) => `image/${themeAssetDir(theme.id)}/${p.name}`).join("、")}`);
-  for (const p of puts) steps.push(...putFile(ws.journals, `image/${themeAssetDir(theme.id)}/${p.name}`, p.dest, p.data(), top));
+  if (outside.length > 0) throw new StudioError(409, `テーマの素材がフォルダの外を指すリンクを通るので写せません: ${outside.map((p) => `images/${themeAssetDir(theme.id)}/${p.name}`).join("、")}`);
+  for (const p of puts) steps.push(...putFile(ws.journals, `images/${themeAssetDir(theme.id)}/${p.name}`, p.dest, p.data(), top));
 }
 
 // ---- 設定のファイルそのもの（元に戻すと変更履歴の欄。"@config" は liminalia.json、"@lang/<言語>" は訳） ----

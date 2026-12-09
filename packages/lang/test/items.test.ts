@@ -10,6 +10,6 @@ describe("持ち物", () => {
       ["unknown-item", 3, "持ち物 map は liminalia.json の items にありません"],
       ["unknown-item", 7, "持ち物 rope は liminalia.json の items にありません"],
     ]);
-    expect(itemAssetReferences({ key: { name: "鍵", image: "items/key.png" } })).toEqual([{ folder: "image", path: "items/key.png", where: "items.key.image" }]);
+    expect(itemAssetReferences({ key: { name: "鍵", image: "items/key.png" } })).toEqual([{ folder: "images", path: "items/key.png", where: "items.key.image" }]);
   });
 });

@@ -72,7 +72,7 @@ async function runTransition(ctx: RenderContext, a: Args, wait: boolean): Promis
   }
   // ルール（rule・pattern）があれば、暗いところから本物を出す
   if (str(a.rule) || str(a.pattern)) {
-    const levels = str(a.rule) ? ruleFromImage(ctx.camera, await ctx.image(ctx.asset("image", str(a.rule)))) : ruleFromPattern(ctx.camera, str(a.pattern) as RulePattern);
+    const levels = str(a.rule) ? ruleFromImage(ctx.camera, await ctx.image(ctx.asset("images", str(a.rule)))) : ruleFromPattern(ctx.camera, str(a.pattern) as RulePattern);
     const done = ruleTransition(ctx.camera, levels, time, "show", num(a.vague, 64)).then(() => snap.remove());
     transition = done;
     if (wait) await done;
@@ -111,7 +111,7 @@ function placeBackground(img: HTMLElement, p: C.BgPlace): void {
 /** 新しい背景を method の動きで出し、出し終えたら古い背景を消す（DomHost の @bg と同じ。位置と大きさだけ違う）。 */
 async function bgPlace(ctx: RenderContext, a: Args, wait: boolean, stage: StageState): Promise<void> {
   const place = C.bgPlace(stage.extra);
-  const img = await ctx.image(ctx.asset("bgimage", str(a.image)));
+  const img = await ctx.image(ctx.asset("backgrounds", str(a.image)));
   if (place) placeBackground(img, place);
   const previous = [...ctx.layers.background.children] as HTMLElement[];
   ctx.layers.background.append(img);

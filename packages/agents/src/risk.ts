@@ -380,13 +380,32 @@ function unrollLoops(segments: readonly Segment[], roots: readonly string[]): Se
   return loop ? null : out;
 }
 
-/** sed が表示だけ（-n で、p だけの台本、-i なし）か。 */
+/** sed が表示だけ（-n で、p だけの台本、-i/-f 等なし）か。 */
 function sedReadOnly(args: readonly string[]): boolean {
-  if (!args.some((a) => a === "-n" || a === "--quiet" || a === "--silent" || /^-[a-zA-Z]*n[a-zA-Z]*$/.test(a))) return false;
-  if (args.some((a) => a === "-i" || a.startsWith("-i") || a.startsWith("--in-place") || /^-[a-zA-Z]*i/.test(a))) return false;
-  const scripts = args.filter((a, i) => !a.startsWith("-") && (i === 0 || !["-e", "--expression"].includes(args[i - 1]!)));
-  const script = args.includes("-e") ? args[args.indexOf("-e") + 1] : scripts[0];
-  return script !== undefined && /^((\d+|\$)(,(\d+|\$))?|\/[^/]*\/(,\/[^/]*\/)?)p$/.test(script);
+  let quiet = false;
+  const scripts: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === "-n" || a === "--quiet" || a === "--silent") {
+      quiet = true;
+    } else if (a === "-E" || a === "-r" || a === "--regexp-extended") {
+      continue;
+    } else if (a === "-e" || a === "--expression") {
+      const next = args[++i];
+      if (next === undefined) return false;
+      scripts.push(next);
+    } else if (a.startsWith("--expression=")) {
+      scripts.push(a.slice("--expression=".length));
+    } else if (a === "--") {
+      break;
+    } else if (a.startsWith("-")) {
+      if (!/^-[nEr]+$/.test(a)) return false;
+      if (a.includes("n")) quiet = true;
+    } else if (scripts.length === 0) {
+      scripts.push(a);
+    }
+  }
+  return quiet && scripts.length > 0 && scripts.every((script) => /^((\d+|\$)(,(\d+|\$))?|\/[^/]*\/(,\/[^/]*\/)?)p$/.test(script));
 }
 
 /**
@@ -460,8 +479,8 @@ export function assessApproval(e: ApprovalInput, roots: string | readonly string
   }
   // ツール
   const key = toolKey(e);
-  if (isProjectMcpRead(key) && outside.length === 0) return { kind: "read", keys: [key], risk: { level: "inside", reasons: ["project-mcp-read"] } };
   if (WEB_TOOLS.test(key) || URL.test(text)) return { kind, keys: [key], risk: { level: "network", reasons: [`network:${key}`] } };
+  if (isProjectMcpRead(key) && outside.length === 0) return { kind: "read", keys: [key], risk: { level: "inside", reasons: ["project-mcp-read"] } };
   if (outside.length > 0) return { kind, keys: [key], risk: { level: "outside", reasons: outside.map((p) => `outside:${p}`).slice(0, 8) } };
   return { kind, keys: key ? [key] : [], risk: { level: "unknown", reasons: ["tool"] } };
 }

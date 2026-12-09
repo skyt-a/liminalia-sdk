@@ -11,11 +11,11 @@ const run = promisify(execFile);
 /**
  * 素材の再圧縮（liminalia.json の build.mobile・build.browser.compress・build.desktop.compress。劣化を伴うので既定は何もしない）。
  * - 音（bgm・sound・voice）: ffmpeg で AAC（.m4a）か Opus（.ogg）に。ビットレートを決める
- * - 画像（bgimage・fgimage・image）: cwebp で WebP に。品質を決める
+ * - 画像（backgrounds・characters・image）: cwebp で WebP に。品質を決める
  * 名前（拡張子）が変わるので、元の名前 → 新しい名前の表を返す（遊ぶ側は project/assets-renamed.json で引き直す）。
  * 縮めた結果が元より大きければ元のまま使う。作ったものは cacheDir に中身と設定の鍵で残し、次の書き出しで使い回す。
  *
- * 画像の解像度（images.scale）: 0 より大きく 1 より小さい数なら、scaleFolders（既定は背景と立ち絵の bgimage・fgimage）の画像の縦横をその倍率に
+ * 画像の解像度（images.scale）: 0 より大きく 1 より小さい数なら、scaleFolders（既定は背景と立ち絵の backgrounds・characters）の画像の縦横をその倍率に
  * 縮める（スマホは画面の画素が少ないので、背景と立ち絵を半分ほどにしても見た目はほとんど変わらず、容量と描画の重さが減る）。
  * 遊ぶ側は project/assets-scale.json（元の名前 → [元の幅, 元の高さ, 縮めた幅, 縮めた高さ]）を読み、元の大きさの絵として出す
  * （@liminalia/web の asset-scale.ts）。部品の画像（image）は、枠の角の大きさ（imageSlice）を画素で書くので既定では縮めない。
@@ -30,7 +30,7 @@ export interface MobileCompression {
 }
 
 /** 解像度を下げる画像の既定のフォルダ（背景と立ち絵）。 */
-export const SCALE_FOLDERS = ["bgimage", "fgimage"];
+export const SCALE_FOLDERS = ["backgrounds", "characters"];
 
 /** ループの位置（秒）。 */
 export interface LoopPoints {
@@ -45,7 +45,7 @@ export interface CompressResult {
   renamed: Record<string, string>;
   /** 縮めた音のうち、元の音にループの位置が埋め込まれていたもの（元の名前 "bgm/a.ogg" → 元の音から読んだ秒）。 */
   loops: Record<string, LoopPoints>;
-  /** 解像度を下げた画像（元の名前 "fgimage/a.png" → [元の幅, 元の高さ, 縮めた幅, 縮めた高さ]）。 */
+  /** 解像度を下げた画像（元の名前 "characters/a.png" → [元の幅, 元の高さ, 縮めた幅, 縮めた高さ]）。 */
   scaled: Record<string, [number, number, number, number]>;
   audio: { files: number; before: number; after: number };
   images: { files: number; before: number; after: number };
@@ -75,7 +75,7 @@ export async function compressAssets(assetsDir: string, o: MobileCompression, ca
     const bitrate = o.audio.bitrate ?? (format === "opus" ? "48k" : "64k");
     const ext = format === "opus" ? ".ogg" : ".m4a";
     const codec = format === "opus" ? "libopus" : "aac";
-    for (const folder of o.audio.folders ?? ["bgm", "sound", "voice"]) {
+    for (const folder of o.audio.folders ?? ["bgm", "se", "voice"]) {
       for (const file of walk(join(assetsDir, folder))) {
         if (!AUDIO_EXT.has(extname(file).toLowerCase())) continue;
         const loop = loopOf(file);
@@ -91,7 +91,7 @@ export async function compressAssets(assetsDir: string, o: MobileCompression, ca
     const scale = o.images.scale;
     if (scale !== undefined && !(scale > 0 && scale <= 1)) throw new Error(`画像の縮小倍率（scale）は 0 より大きく 1 以下の数値で指定してください: ${scale}`);
     const scaleFolders = new Set(o.images.scaleFolders ?? SCALE_FOLDERS);
-    for (const folder of o.images.folders ?? ["bgimage", "fgimage", "image"]) {
+    for (const folder of o.images.folders ?? ["backgrounds", "characters", "images"]) {
       for (const file of walk(join(assetsDir, folder))) {
         const ext = extname(file).toLowerCase();
         // WebP は解像度を下げるときだけ作り直す（縮めるだけなら、作り直しで画質が落ちるだけなので触らない）

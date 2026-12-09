@@ -185,7 +185,7 @@ export const ENGINE_VARIABLES: ReadonlySet<string> = new Set([
   "system.sprites_seen",
   "system.chapters_unlocked",
   "system.glossary_unlocked",
-  "system.codex_unlocked",
+  "system.archive_unlocked",
   "system.purchases",
   "system.content_filter",
   "system.variant",

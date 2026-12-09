@@ -96,6 +96,6 @@ describe("lim check の素材の名前", () => {
     writeFileSync(start, `${readFileSync(start, "utf8")}\n@bg Hill_Dusk.webp\n`);
     const { ok, lines } = await check({});
     expect(ok).toBe(false);
-    expect(lines.some((l) => l.includes("[asset-case-mismatch] 素材 bgimage/Hill_Dusk.webp は、ファイルの名前と大文字と小文字が違います（ファイルは hill_dusk.webp。"))).toBe(true);
+    expect(lines.some((l) => l.includes("[asset-case-mismatch] 素材 backgrounds/Hill_Dusk.webp は、ファイルの名前と大文字と小文字が違います（ファイルは hill_dusk.webp。"))).toBe(true);
   });
 });

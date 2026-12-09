@@ -61,6 +61,8 @@ export interface WalkOptions {
   present?(event: PresentEvent, walk: Walk): void;
   /** ページを出す直前に呼ぶ（runtime.save() はそのページから再開するセーブになる）。true を返すとそこで止める。key はページの鍵（既読を見るため）。 */
   page?(at: { file: string; line: number; key?: string }, walk: Walk): boolean | void;
+  /** ページの本文を出し終えてクリック待ちに入った時点で呼ぶ（dialogue が入った実プレイと同じ状態のセーブを採るときに使う）。 */
+  waitClick?(walk: Walk): void;
   /** 選択肢を出す直前（選ぶ前）に呼ぶ（runtime.save() はその選択肢から再開するセーブになる。targets は選択肢の飛び先）。true を返すとそこで止める。 */
   choice?(at: { file: string; line: number }, options: string[], walk: Walk, targets?: (string | null)[]): boolean | void;
   /** 一つの命令を実行する直前に呼ぶ（runtime.save() はその命令から再開するセーブ、つまり前の命令を実行した直後の状態）。 */
@@ -97,7 +99,9 @@ export async function walk(o: WalkOptions): Promise<{ result: RunResult; walk: W
       const paused = o.pause?.();
       if (paused) await paused;
     },
-    waitClick: async () => {},
+    waitClick: async () => {
+      o.waitClick?.(state);
+    },
     choose: async (texts, _signal, looks, targets) => {
       const paused = o.pause?.();
       if (paused) await paused;

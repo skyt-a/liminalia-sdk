@@ -56,8 +56,8 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("自動確認（命令の au
     writeFileSync(join(dir, "scenario/b.lim"), SHOT_SCENARIO);
     mkdirSync(join(dir, "assets/video"), { recursive: true });
     cpSync(join(FIXTURES, "test-movie.webm"), join(dir, "assets/video/m.webm"));
-    mkdirSync(join(dir, "assets/image/stamps"), { recursive: true });
-    for (const name of ["ok", "ng"]) cpSync(join(FIXTURES, "stripes.png"), join(dir, `assets/image/stamps/${name}.png`));
+    mkdirSync(join(dir, "assets/images/stamps"), { recursive: true });
+    for (const name of ["ok", "ng"]) cpSync(join(FIXTURES, "stripes.png"), join(dir, `assets/images/stamps/${name}.png`));
     mkdirSync(join(dir, "data"), { recursive: true });
     writeFileSync(join(dir, "data/investigation.json"), JSON.stringify({ places: { room: { file: "a", views: [{ id: "v", label: "部屋", background: "hill_night.webp", spots: [{ id: "desk", label: "机", rect: { x: 100, y: 100, width: 200, height: 200 }, target: "#desk" }] }] } } }));
     const cfg = JSON.parse(readFileSync(join(dir, "liminalia.json"), "utf8")) as Record<string, unknown>;

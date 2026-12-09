@@ -10,21 +10,21 @@ import { browsers, e2e } from "./harness.ts";
 
 /**
  * 書き出したエンジンに、作品が使わない標準の命令の描画（図鑑、調べる画面、地図、チャット、粒子など）を始めから読ませない。
- * 部品ごとに別のファイル（engine/<部品>-<鍵>.js）に分け、作品が使う部品（台本の命令、data/codex.json の図鑑）は始めに読み、
+ * 部品ごとに別のファイル（engine/<部品>-<鍵>.js）に分け、作品が使う部品（台本の命令、data/archive.json の図鑑）は始めに読み、
  * 書き出しのときに見えない使い方（パックで足した台本）の部品は、描くときに読む。
  */
 
 const TEMPLATE = resolve(import.meta.dirname, "../../../../templates/default");
 
-// 粒子は台本から、図鑑は data/codex.json から使う。図鑑は @open-screen で開く（メニューとおまけも同じ画面）
+// 粒子は台本から、図鑑は data/archive.json から使う。図鑑は @open-screen で開く（メニューとおまけも同じ画面）
 const SCENARIO = `@window show
 @bg hill_dusk.webp
 @particles snow
 はじまり。
-@open-screen codex
+@open-screen archive
 図鑑を閉じた。
 `;
-const CODEX = { categories: [{ id: "places", label: "場所" }], entries: [{ id: "hill", category: "places", title: "丘", sections: [{ text: "町の外れの丘。" }] }] };
+const ARCHIVE = { categories: [{ id: "places", label: "場所" }], entries: [{ id: "hill", category: "places", title: "丘", sections: [{ text: "町の外れの丘。" }] }] };
 // パックで足す台本（書き出しのときには無い）。集中線（manga）を描く
 const PACK_SCENARIO = `@window show
 @speedlines focus time=3000ms
@@ -54,7 +54,7 @@ describe.skipIf(!e2e)("書き出したエンジンの標準の命令の描画を
     cpSync(TEMPLATE, dir, { recursive: true });
     writeFileSync(join(dir, "scenario", "a.lim"), SCENARIO);
     mkdirSync(join(dir, "data"), { recursive: true });
-    writeFileSync(join(dir, "data", "codex.json"), JSON.stringify(CODEX));
+    writeFileSync(join(dir, "data", "archive.json"), JSON.stringify(ARCHIVE));
     const cfg = JSON.parse(readFileSync(join(dir, "liminalia.json"), "utf8")) as Record<string, unknown>;
     cfg.entry = "a";
     writeFileSync(join(dir, "liminalia.json"), JSON.stringify(cfg));
@@ -97,7 +97,7 @@ describe.skipIf(!e2e)("書き出したエンジンの標準の命令の描画を
         await page.goto(`${url}?autostart=1&start=a`);
         await page.waitForFunction(() => document.querySelector(".message .text")?.textContent?.includes("はじまり"), null, { timeout: 60_000 });
         expect(await page.locator("canvas.lim-particles").count(), name).toBe(1);
-        expect([...new Set(loaded.flatMap((f) => featureOf(f) ?? []))].sort(), name).toEqual(["codex", "particles"]);
+        expect([...new Set(loaded.flatMap((f) => featureOf(f) ?? []))].sort(), name).toEqual(["archive", "particles"]);
         // 入口と、ほかをまとめた束（core）は読み、読まなかったのは部品の束（と部品だけが使う小さな束）。始めに読んだ JS はすべてより小さい
         const size = (f: string) => statSync(join(web, "engine", f)).size;
         const all = readdirSync(join(web, "engine")).filter((f) => f.endsWith(".js"));
@@ -109,8 +109,8 @@ describe.skipIf(!e2e)("書き出したエンジンの標準の命令の描画を
         // 文字を出し終えてから送る（出している途中に押すと、出し切るだけで進まない）
         await page.waitForTimeout(800);
         await page.mouse.click(640, 300);
-        await page.waitForSelector(".lm-codex", { timeout: 10_000 });
-        expect(await page.evaluate("window.__liminalia.screen().screen"), name).toBe("codex");
+        await page.waitForSelector(".lm-archive", { timeout: 10_000 });
+        expect(await page.evaluate("window.__liminalia.screen().screen"), name).toBe("archive");
         expect(errors, name).toEqual([]);
         await page.close();
       }

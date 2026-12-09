@@ -5,11 +5,11 @@ describe("重さの計測", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("素材の種類は assets/ のフォルダか拡張子で決める", () => {
-    expect(resourceKind("http://localhost:5180/assets/bgimage/room.png")).toBe("image");
+    expect(resourceKind("http://localhost:5180/assets/backgrounds/room.png")).toBe("image");
     expect(resourceKind("/assets/voice/yui/001.ogg?v=abc")).toBe("audio");
     expect(resourceKind("/assets/others/fonts/a.woff2")).toBe("font");
     expect(resourceKind("/assets/video/op.webm")).toBe("video");
-    expect(resourceKind("/assets/image/%E7%B5%B5.webp")).toBe("image");
+    expect(resourceKind("/assets/images/%E7%B5%B5.webp")).toBe("image");
     expect(resourceKind("/data/notes.txt")).toBe("other");
     expect(formatBytes(512)).toBe("512 B");
     expect(formatBytes(2048)).toBe("2.0 KB");

@@ -159,7 +159,6 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("エディタに統合した
       ".right-tab-ai",
       ".right-ai-expand",
       ".stage-pick",
-      ".blk-selbar",
       ".open-reviews-fix",
       ".ai-col",
       ".ai-side",
@@ -178,9 +177,11 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("エディタに統合した
     const count = async (page: Page): Promise<Record<string, number>> => {
       const out: Record<string, number> = {};
       const here = () => page.locator(ENTRANCES).count();
-      // シナリオ: 行を選ぶ（AI を使うときは、ツールバーが出る）。未解決のコメントの並びも出ている
-      await page.locator('.blk-line-row[data-from="27"]').click({ position: { x: 300, y: 30 } });
-      await page.locator('.blk-line-row[data-from="28"]').click({ position: { x: 300, y: 10 }, modifiers: ["Shift"] });
+      // シナリオ: 行を選ぶ。未解決のコメントの並びも出ている
+      await page.evaluate(() => {
+        const ed = (window as any).__liminaliaStudioApp.debug.editor;
+        ed.view.dispatch({ selection: { anchor: ed.state.doc.line(27).from, head: ed.state.doc.line(28).to } });
+      });
       await page.locator(".open-reviews").waitFor();
       out.desk = await here();
       // チェック: 問題の行が出るまで待つ

@@ -96,6 +96,8 @@ export function rewriteCommand(source: string, spec: CommandSpec, edits: ArgEdit
     const def = spec.params[param]?.default;
     const drop = value === null || (def !== undefined && sameValue(value, def));
     if (isPositional) {
+      const at = keyed.findIndex((k) => k.key === param);
+      if (at >= 0) keyed.splice(at, 1);
       if (drop && !spec.params[param]?.required) positional.delete(param);
       else if (value !== null) positional.set(param, value);
       continue;
@@ -114,13 +116,19 @@ export function rewriteCommand(source: string, spec: CommandSpec, edits: ArgEdit
   const added = keyed.filter((k) => !original.has(k.key)).sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
 
   const parts: string[] = [];
+  const deferredKeyed: { key: string; text: string }[] = [];
+  let gap = false;
   for (const p of spec.positional) {
     const v = positional.get(p);
-    if (v === undefined) break;
-    parts.push(v);
+    if (v === undefined) {
+      gap = true;
+      continue;
+    }
+    if (gap) deferredKeyed.push({ key: p, text: v });
+    else parts.push(v);
   }
   parts.push(...extraPositional);
-  for (const k of [...kept, ...added]) parts.push(`${k.key}=${k.text}`);
+  for (const k of [...kept, ...deferredKeyed, ...added]) parts.push(`${k.key}=${k.text}`);
   return [name, ...parts].join(" ");
 }
 

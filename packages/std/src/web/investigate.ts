@@ -129,7 +129,7 @@ export function buildInvestigation(
     disarm();
     tip.hidden = true;
     const view = place.views.find((v) => v.id === viewId) ?? place.views[0]!;
-    bg.src = ctx.asset("bgimage", view.background);
+    bg.src = ctx.asset("backgrounds", view.background);
     finish.disabled = !(o.complete || unfinishedEnd(view.id));
     finish.dataset.complete = String(o.complete);
     for (const b of tabs.children) b.setAttribute("aria-pressed", String((b as HTMLElement).dataset.view === view.id));
@@ -195,7 +195,7 @@ export function buildInvestigation(
     if (v.face) {
       const face = el("img", "lm-investigate-face");
       face.alt = "";
-      face.src = ctx.asset("image", v.face);
+      face.src = ctx.asset("images", v.face);
       b.append(face);
       b.dataset.face = "true";
     }

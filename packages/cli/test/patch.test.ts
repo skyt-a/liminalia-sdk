@@ -69,12 +69,12 @@ describe.skipIf(!e2e)("lim patch", { timeout: 600_000 }, () => {
     edit(config(), (s) => s.replace('"version": "1.0.0"', '"version": "1.0.1"'));
     edit(join(dir, "scenario", "start.lim"), (s) => s.replace("小さな天文台がある。", "直した天文台がある。"));
     edit(join(dir, "cast.json"), (s) => s.replace('"アカリ": {', '"アカリ": {\n      "color": "#e05a7a",'));
-    cpSync(join(dir, "assets/bgimage/hill_morning.webp"), join(dir, "assets/bgimage/hill_dusk.webp"));
+    cpSync(join(dir, "assets/backgrounds/hill_morning.webp"), join(dir, "assets/backgrounds/hill_dusk.webp"));
     const r = lim(["patch", dir, "--base", base]);
     expect(r.code, r.out).toBe(0);
     const out = join(dir, "dist/patches/patch-1_0_1");
     const pack = JSON.parse(readFileSync(join(out, "pack.json"), "utf8"));
-    expect(pack).toMatchObject({ id: "patch-1_0_1", version: "1.0.1", requires: "1.0.0", files: { scenario: ["start"], data: [], assets: ["bgimage/hill_dusk.webp"], cast: true } });
+    expect(pack).toMatchObject({ id: "patch-1_0_1", version: "1.0.1", requires: "1.0.0", files: { scenario: ["start"], data: [], assets: ["backgrounds/hill_dusk.webp"], cast: true } });
     expect(readFileSync(join(out, "scenario/start.lim"), "utf8")).toContain("直した天文台");
     expect(existsSync(join(dir, "dist/patches/patch-1_0_1-browser.zip"))).toBe(true);
   });

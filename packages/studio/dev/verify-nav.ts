@@ -28,7 +28,7 @@ writeFileSync(join(scenario, "part1/chapter2.lim"), ["# chapter2", "@bg hill_mor
 appendFileSync(join(scenario, "start.lim"), "\n# sub\n@jump part1/chapter2#later\n");
 // ボイスの割り当てに使う素材
 mkdirSync(join(project, "assets/voice"), { recursive: true });
-cpSync(join(project, "assets/sound/chime.wav"), join(project, "assets/voice/akari_001.wav"));
+cpSync(join(project, "assets/se/chime.wav"), join(project, "assets/voice/akari_001.wav"));
 const disk = (file: string) => readFileSync(join(scenario, `${file}.lim`), "utf8");
 
 // 前の確かめのサーバーが残っていると、そちらの作品を直してしまう
@@ -56,9 +56,9 @@ const ok = (name: string, cond: boolean, detail: unknown = "") => {
 const errors: string[] = [];
 const browser = await chromium.launch({ executablePath: findChromium(), args: ["--mute-audio", "--autoplay-policy=no-user-gesture-required"] });
 
-async function open(blocks: boolean): Promise<{ context: BrowserContext; page: Page }> {
+async function open(): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({ locale: "ja-JP", viewport: { width: 1440, height: 900 } });
-  await context.addInitScript(`localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "${blocks ? "1" : "0"}")`);
+  await context.addInitScript(`localStorage.setItem("liminalia.studio.tourDone", "1")`);
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
   // ERR_FAILED は、保存の失敗を確かめるためにわざと切った書き込み
@@ -74,6 +74,11 @@ const goto = async (page: Page, line: number) => {
   await page.waitForTimeout(500);
 };
 const where = (page: Page) => app<{ file: string | null; line: number }>(page, "return { file: s.debug.file, line: ed.cursorLine() }");
+/** 行番号の欄のその行を右クリックして、行のメニューを開く（その行が見えている所へ先に移っておく）。 */
+const lineMenu = async (page: Page, line: number) => {
+  await page.locator(".cm-lineNumbers .cm-gutterElement", { hasText: new RegExp(`^${line}$`) }).click({ button: "right" });
+  await page.locator(".ctx-menu").waitFor();
+};
 /** 開いているメニューの項目を押す。 */
 const pick = async (page: Page, label: string) => {
   await page.locator(".ctx-menu .ctx-item", { hasText: label }).first().click();
@@ -129,23 +134,21 @@ async function playVia(context: BrowserContext, name: string, action: () => Prom
 }
 
 {
-  const { context, page } = await open(true);
-  // ブロック表示: シーンの見出し（# midnight）の右クリック
+  const { context, page } = await open();
+  // 行のメニュー: シーンの見出し（# midnight）の行番号の右クリック
   await goto(page, 97);
-  const label = page.locator('.blk-line-row.blk-label[data-from="97"]');
-  await label.scrollIntoViewIfNeeded();
-  await label.click({ button: "right" });
+  await lineMenu(page, 97);
   await page.waitForTimeout(200);
-  await page.screenshot({ path: join(shots, "play-block-menu.png") });
-  const midnight = await playVia(context, "play-block-midnight", () => pick(page, "ここからテストプレイ"));
-  ok("ここから遊ぶ（ブロック表示のシーンの見出し）: 前のシーンの背景・BGM・立ち絵のまま始める", midnight?.background === "hill_night.webp" && midnight.bgm === "quiet_night.wav" && midnight.sprites.join(",") === "アカリ,ソウ", midnight);
+  await page.screenshot({ path: join(shots, "play-line-menu.png") });
+  const midnight = await playVia(context, "play-line-midnight", () => pick(page, "ここからテストプレイ"));
+  ok("ここから遊ぶ（シーンの見出しの行のメニュー）: 前のシーンの背景・BGM・立ち絵のまま始める", midnight?.background === "hill_night.webp" && midnight.bgm === "quiet_night.wav" && midnight.sprites.join(",") === "アカリ,ソウ", midnight);
   ok("ここから遊ぶ: 前のシーンで決めた変数を持つ", midnight?.game.looked === true, midnight?.game);
   ok("ここから遊ぶ: シーンの頭のコマンドから流す（@call した部品のページ）", midnight?.at?.line === 159 && /from=/.test(midnight.url) && /start=start%23midnight/.test(midnight.url), midnight);
 
-  // ブロック表示: コマンドの行（26 行 @chara アカリ）の右クリック
+  // 行のメニュー: コマンドの行（26 行 @chara アカリ）の行番号の右クリック
   await goto(page, 26);
-  await page.locator('.blk-cue-row[data-from="26"]').click({ button: "right" });
-  const chara = await playVia(context, "play-block-command", () => pick(page, "ここからテストプレイ"));
+  await lineMenu(page, 26);
+  const chara = await playVia(context, "play-line-command", () => pick(page, "ここからテストプレイ"));
   ok("ここから遊ぶ（コマンドの行）: その行を実行してから最初のページへ", chara?.at?.line === 27 && chara.sprites.join(",") === "アカリ" && chara.background === "hill_dusk.webp", chara);
 
   // シーン一覧: サブフォルダのファイルのシーン
@@ -171,7 +174,6 @@ async function playVia(context: BrowserContext, name: string, action: () => Prom
 
   // コード表示: ⌘⌥P（カーソルの行から）
   await page.locator(".tab", { hasText: "シナリオ" }).first().click();
-  await page.locator(".segmented .seg", { hasText: "コード" }).click();
   await goto(page, 135);
   const watch = await playVia(context, "play-code-key", () => page.keyboard.press(`${process.platform === "darwin" ? "Meta" : "Control"}+Alt+KeyP`));
   ok("ここから遊ぶ（コード表示で ⌘⌥P）: カーソルの本文の行のページから", watch?.at?.line === 135 && watch.game.wished === false, watch);
@@ -181,7 +183,7 @@ async function playVia(context: BrowserContext, name: string, action: () => Prom
 // ---- 離れる前の確かめ ----
 
 {
-  const { context, page } = await open(false);
+  const { context, page } = await open();
   const saveStatus = () => page.locator(".save-status").textContent();
   /** 閉じようとして（beforeunload を走らせて）、確かめが出たか。出たら取りやめる（ページは残る）。 */
   const tryClose = async (): Promise<boolean> => {
@@ -240,7 +242,7 @@ async function playVia(context: BrowserContext, name: string, action: () => Prom
 
 const MOD = process.platform === "darwin" ? "Meta" : "Control";
 {
-  const { context, page } = await open(false);
+  const { context, page } = await open();
   // コード表示: ⌘ を押しながら乗せると下線、押すとそこへ
   await app(page, "return s.open('start', 50)");
   await page.waitForTimeout(800);
@@ -309,41 +311,28 @@ const MOD = process.platform === "darwin" ? "Meta" : "Control";
   await context.close();
 }
 {
-  // ブロック表示
-  const { context, page } = await open(true);
+  // 行のジャンプ先へ F12 で移る（@jump と @call）
+  const { context, page } = await open();
   // 前の確かめで最後に開いたファイル（覚えている）ではなく、start を開く
   await app(page, "return s.open('start', 52)");
   await page.waitForTimeout(800);
-  const target = page.locator('.blk-option[data-edit-line="54"] .blk-option-target');
-  await target.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: join(shots, "goto-block-choice.png") });
-  await target.click();
+  await goto(page, 72);
+  await page.locator(".cm-content").focus();
+  await page.keyboard.press("F12");
   await page.waitForTimeout(800);
-  ok("ジャンプ先へ移動（ブロック表示）: 選択肢の「→ ジャンプ先」を押すとそこへ", (await where(page)).line === 74, await where(page));
-  await goto(page, 70);
-  await page.locator('.blk-line-row[data-from="72"]').click({ modifiers: [MOD] });
-  await page.waitForTimeout(800);
-  ok("ジャンプ先へ移動（ブロック表示）: @jump の行を ⌘クリック", (await where(page)).line === 51, await where(page));
+  ok("ジャンプ先へ移動（F12）: @jump の行からジャンプ先へ", (await where(page)).line === 51, await where(page));
   await goto(page, 76);
-  await page.locator('.blk-line-row[data-from="76"]').click({ button: "right" });
-  await page.screenshot({ path: join(shots, "goto-block-menu.png") });
-  await pick(page, "ジャンプ先へ移動");
+  await page.locator(".cm-content").focus();
+  await page.keyboard.press("F12");
   await page.waitForTimeout(800);
-  ok("ジャンプ先へ移動（ブロック表示）: 行の右クリックのメニュー（@call）", (await where(page)).line === 156, await where(page));
-  await goto(page, 97);
-  await page.locator('.blk-line-row.blk-label[data-from="97"]').click({ button: "right" });
-  await pick(page, "このシーンへ来る行");
-  await page.waitForTimeout(1200);
-  const mid = await page.locator(".ctx-menu .ctx-item").allTextContents();
-  ok("このシーンへ来る行（ブロック表示のシーンの見出し）", mid.length === 1 && mid[0]!.includes("前のシーンから続く"), mid);
-  await page.keyboard.press("Escape");
+  ok("ジャンプ先へ移動（F12）: @call の行から呼ぶ先へ", (await where(page)).line === 156, await where(page));
   await context.close();
 }
 
 // ---- タイムライン・ボイス・BGM のループの画面の ⌘Z ----
 
 {
-  const { context, page } = await open(false);
+  const { context, page } = await open();
   const editorText = () => app<string>(page, "return ed.text()");
   const press = async (keys: string) => {
     // 入力欄で打っているときは入力欄の取り消しなので、画面の見出しへ入力を移してから

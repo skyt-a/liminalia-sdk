@@ -46,7 +46,7 @@ describe.skipIf(!e2e)("被写界深度（ブラウザ）", { timeout: 180_000 },
     project = await startProject({
       scenario: { a: scenario },
       config: { entry: "a" },
-      files: { "assets/fgimage/yui.png": BODY },
+      files: { "assets/characters/yui.png": BODY },
       before: (dir) => writeFileSync(join(dir, "cast.json"), JSON.stringify(cast)),
     });
   });

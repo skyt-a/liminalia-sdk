@@ -36,7 +36,7 @@ export interface SplitterHandle {
  * 見た目は制作画面の入力欄と同じで、.plugin-asset-field・.plugin-asset-field-preview で変えられる。
  */
 export interface AssetFieldOptions {
-  /** 素材のフォルダ（bgimage・fgimage・image・bgm・sound・video・others など）。 */
+  /** 素材のフォルダ（backgrounds・characters・image・bgm・sound・video・others など）。 */
   kind: string;
   value?: string;
   /** 値を確かめたとき（候補から選んだ・入れ終えた）。 */

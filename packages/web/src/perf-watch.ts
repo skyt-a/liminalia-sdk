@@ -54,8 +54,8 @@ export function resourceKind(url: string): ResourceKind {
     // そのまま
   }
   const folder = /\/assets\/([^/]+)\//.exec(path)?.[1];
-  if (folder === "bgimage" || folder === "fgimage" || folder === "image") return "image";
-  if (folder === "bgm" || folder === "sound" || folder === "voice") return "audio";
+  if (folder === "backgrounds" || folder === "characters" || folder === "images") return "image";
+  if (folder === "bgm" || folder === "se" || folder === "voice") return "audio";
   if (folder === "video") return "video";
   if (IMAGE.test(path)) return "image";
   if (AUDIO.test(path)) return "audio";

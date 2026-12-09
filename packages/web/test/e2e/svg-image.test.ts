@@ -34,7 +34,7 @@ describe.skipIf(!e2e)("SVG の画像（ブラウザ）", { timeout: 120_000 }, (
       scenario: { a: scenario },
       config: { entry: "a" },
       before: (dir) => {
-        const folder = join(dir, "assets", "fgimage");
+        const folder = join(dir, "assets", "characters");
         mkdirSync(folder, { recursive: true });
         writeFileSync(join(folder, "sized.svg"), SIZED);
         writeFileSync(join(folder, "viewbox.svg"), VIEWBOX);
@@ -80,10 +80,10 @@ describe.skipIf(!e2e)("SVG の画像（ブラウザ）", { timeout: 120_000 }, (
   });
 
   it("開発サーバーは .svg にスクリプトを止める Content-Security-Policy を付ける", async () => {
-    const r = await fetch(`${project.url}assets/fgimage/scripted.svg`);
+    const r = await fetch(`${project.url}assets/characters/scripted.svg`);
     expect(r.headers.get("content-type")).toContain("image/svg+xml");
     expect(r.headers.get("content-security-policy")).toBe("default-src 'none'; style-src 'unsafe-inline'; sandbox");
-    const ranged = await fetch(`${project.url}assets/fgimage/scripted.svg`, { headers: { range: "bytes=0-9" } });
+    const ranged = await fetch(`${project.url}assets/characters/scripted.svg`, { headers: { range: "bytes=0-9" } });
     expect(ranged.status).toBe(206);
     expect(ranged.headers.get("content-security-policy")).toContain("sandbox");
   });

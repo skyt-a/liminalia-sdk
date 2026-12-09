@@ -134,9 +134,9 @@ if (project.title) document.title = project.title;
 const savesReady = prepareSaveStore([project.id, ...Object.keys(project.saves?.carryFrom ?? {})]);
 /**
  * 起動したときに読む小さなものは、一度に取りに行く（一つずつ待つと、遠い配信元ほど始まるのが遅くなる）:
- * - 書き出しが作る素材の中身の鍵（"fgimage/a.png" → 短いハッシュ）。URL に付けて、差し替えた素材を古いキャッシュで出さない。開発中は無い
+ * - 書き出しが作る素材の中身の鍵（"characters/a.png" → 短いハッシュ）。URL に付けて、差し替えた素材を古いキャッシュで出さない。開発中は無い
  * - スマホ版で縮めて名前（拡張子）が変わった素材（"voice/a.ogg" → "voice/a.m4a"。build.mobile）
- * - 解像度を下げて書き出した画像（"fgimage/a.png" → [元の幅, 元の高さ, 縮めた幅, 縮めた高さ]。images.scale）。元の大きさで出す
+ * - 解像度を下げて書き出した画像（"characters/a.png" → [元の幅, 元の高さ, 縮めた幅, 縮めた高さ]。images.scale）。元の大きさで出す
  * - スマホ版で縮めた音の、元の音に埋め込まれていたループの位置（"bgm/a.ogg" → 秒。縮めるとタグが消えるかずれるため、書き出しが読んでおく）
  * - 書き出したときの作品の版（project/build.json。版を上げただけでプログラムが変わらないよう、プログラムには埋めない）
  * - 追加の中身・修正（パック）の一覧と、作品のキャスト
@@ -236,7 +236,7 @@ let studioBeforeStep: ((at: { file: string; line: number }) => Promise<void> | v
 /**
  * 制作画面の「ゲームの設定」の見本（?ui-preview=page・choice・title・menu・save・load・config・log・ending・nvl）。開発サーバーのときだけ。
  * nvl は NVL の段落を二つ出す（?nvl-style= で ui.nvlStyles の名前を付けた見た目にする）。
- * 見本の台本（PREVIEW_FILE）を流すか、その画面を開く。?bg= で見本の背景（bgimage からのパス）を決める。
+ * 見本の台本（PREVIEW_FILE）を流すか、その画面を開く。?bg= で見本の背景（backgrounds からのパス）を決める。
  * ?ui-preview=command&cmd=<命令名> はパーツの欄の動く見本（command-meta.ts の preview を繰り返し流す。
  * ?bg2=・?who=・?speaker=・?bgm=・?se=・?voice= も使う）。?sample-lang=en なら見本の文を英語にする（制作画面が自分の言語を渡す）。
  */
@@ -446,7 +446,7 @@ const hostOptions: DomHostOptions = {
     const url = `assets/${(assetRenamed[key] ?? key).split("/").map(encodeURIComponent).join("/")}`;
     const hash = assetHashes[key];
     const base = hash ? `${url}?v=${hash}` : url;
-    const full = previewImages && (kind === "bgimage" || kind === "fgimage" || kind === "image") ? previewImageUrl(base) : base;
+    const full = previewImages && (kind === "backgrounds" || kind === "characters" || kind === "images") ? previewImageUrl(base) : base;
     const scaled = assetScale[key];
     if (scaled) registerScaledAsset(full, scaled);
     return full;
@@ -688,7 +688,7 @@ if (import.meta.hot && !studio && !uiPreview) {
       stage: host.stage,
       system,
       // 選択肢を出している間はその選択肢の行、ほかは最後に出したページ
-      page: () => (host.choosing ? (system.runtime?.at ?? null) : null) ?? lastPage,
+      page: () => (host.choosing && system.runtime?.at ? system.runtime.at : lastPage),
       hot,
       corner: params.get("autostart") !== "1",
       belowStatus: !play,
@@ -1023,7 +1023,7 @@ function connectStudio(timers: TimerGate): void {
       });
     } else if (m?.type === "liminalia:stage-images") {
       updateImageRevisions(previewImages ??= {}, m.paths);
-      host.refreshPreviewImages(previewImageUrl, !m.paths || m.paths.some(path => path.startsWith("fgimage/")));
+      host.refreshPreviewImages(previewImageUrl, !m.paths || m.paths.some(path => path.startsWith("characters/")));
     } else if (m?.type === "liminalia:stage-cast") {
       void host.replaceCast(m.cast, system.runtime?.state.stage ?? null);
     } else if (m?.type === "liminalia:stage-pause") {

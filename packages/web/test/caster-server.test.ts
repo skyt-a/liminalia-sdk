@@ -14,7 +14,7 @@ function importedProject(): string {
   mkdirSync(join(dir, "scenario"));
   writeFileSync(join(dir, "scenario/start.lim"), "一行目\n");
   writeFileSync(join(dir, "cast.json"), JSON.stringify({ speakers: [], cast: {} }));
-  mkdirSync(join(dir, "assets/bgimage/room"), { recursive: true });
+  mkdirSync(join(dir, "assets/backgrounds/room"), { recursive: true });
   return dir;
 }
 

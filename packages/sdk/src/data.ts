@@ -3,7 +3,7 @@ import type { DataField } from "@liminalia/lang";
 /**
  * データの形の宣言を短く書く部品。プラグインの data に並べる。
  * ```ts
- * data: [{ file: "stamps.json", title: "スタンプ帳", root: d.map(d.record({ image: d.asset("image", "画像", { cg: true }), memo: d.text("メモ") })) }]
+ * data: [{ file: "stamps.json", title: "スタンプ帳", root: d.map(d.record({ image: d.asset("images", "画像", { cg: true }), memo: d.text("メモ") })) }]
  * ```
  */
 type Label = { label?: string; labelEn?: string; doc?: string; docEn?: string; required?: boolean };

@@ -37,7 +37,7 @@ describe.skipIf(!e2e)("JS なしの HTML（ブラウザ）", { timeout: 180_000 
   let project: TestProject;
   let list: { name: string; browser: Browser }[];
   beforeAll(async () => {
-    project = await startProject({ scenario: { a: SCENARIO, b: UNSAFE }, config: { entry: "a" }, files: { "assets/image/icons/sun.png": ICON } });
+    project = await startProject({ scenario: { a: SCENARIO, b: UNSAFE }, config: { entry: "a" }, files: { "assets/images/icons/sun.png": ICON } });
     list = await browsers();
   });
   afterAll(async () => {

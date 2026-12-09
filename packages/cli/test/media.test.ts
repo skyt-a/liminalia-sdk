@@ -16,7 +16,7 @@ describe("書き出しに入れる素材の種類", () => {
   it("制作画面が受ける音・動画（.aac .opus .mov .ogv）と、AVIF・シェーダーも入れ、表に無いものは入れない", () => {
     const dir = mkdtempSync(join(tmpdir(), "liminalia-media-"));
     dirs.push(dir);
-    const files = ["bgm/a.aac", "voice/b.OPUS", "video/c.mov", "video/d.ogv", "image/e.avif", "others/shaders/f.frag", "others/g.eot", "bgimage/h.png", "others/notes.md", "fgimage/i.psd"];
+    const files = ["bgm/a.aac", "voice/b.OPUS", "video/c.mov", "video/d.ogv", "image/e.avif", "others/shaders/f.frag", "others/g.eot", "backgrounds/h.png", "others/notes.md", "characters/i.psd"];
     for (const f of files) {
       mkdirSync(join(dir, "assets", f, ".."), { recursive: true });
       writeFileSync(join(dir, "assets", f), "x");

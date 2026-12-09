@@ -15,7 +15,7 @@ describe.skipIf(!e2e)("操作説明（ブラウザ）", { timeout: 180_000 }, ()
       before: async (dir) => {
         const { cpSync } = await import("node:fs");
         const { join } = await import("node:path");
-        cpSync(join(dir, "assets/bgimage/hill_dusk.webp"), join(dir, "assets/image/hill.png"));
+        cpSync(join(dir, "assets/backgrounds/hill_dusk.webp"), join(dir, "assets/images/hill.png"));
       },
     });
   });

@@ -37,7 +37,7 @@ describe.skipIf(!e2e)("テーマの適用", { timeout: 120_000 }, () => {
     const original = readFileSync(configPath, "utf8");
     const config = () => JSON.parse(readFileSync(configPath, "utf8"));
     const before = JSON.stringify(config().ui ?? {});
-    const themes = join(project.dir, "assets/image/themes");
+    const themes = join(project.dir, "assets/images/themes");
     const mansion = dialog.locator('.game-theme[data-theme-id="mansion"]');
     const schoolBadge = dialog.locator('.game-theme[data-theme-id="school"] .game-theme-badge');
     await mansion.click();

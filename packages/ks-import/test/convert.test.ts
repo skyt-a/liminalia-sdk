@@ -174,7 +174,7 @@ describe("TyranoScript 標準の立ち絵", () => {
 
   it("[voconfig] は設定だけの @voice-auto（話者は名前欄の名前、{number} は {n}）、[vostart] / [vostop] は再開と停止", () => {
     const ks = '[voconfig sebuf="2" name="yuika" vostorage="yuika_{number}.ogg" number="1"]\n[vostart]\n[vostop]';
-    expect(text(ks)).toBe("@voice-auto ユイ pattern=yuika_{n}.ogg next=1 folder=sound start=false\n@voice-auto\n@voice-auto-off\n");
+    expect(text(ks)).toBe("@voice-auto ユイ pattern=yuika_{n}.ogg next=1 folder=se start=false\n@voice-auto\n@voice-auto-off\n");
     expect(warnings(ks)).toEqual(["lossy-param"]);
     expect(parse(text(ks), "t.lim", { speakers: ["ユイ"] }).diagnostics).toEqual([]);
   });

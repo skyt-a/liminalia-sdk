@@ -670,7 +670,7 @@ export function renameStateCast(st: StudioState, from: string, to: string): Stud
   return { ...st, ...(faces ? { faces } : {}), ...(notes ? { castNotes: notes } : {}) };
 }
 
-/** 覚え書きの、立ち絵の画像のパス（頭の印）を替えたもの（fgimage の素材の名前を変えたとき）。変わらなければ null。 */
+/** 覚え書きの、立ち絵の画像のパス（頭の印）を替えたもの（characters の素材の名前を変えたとき）。変わらなければ null。 */
 export function renameStateAssets(st: StudioState, moves: ReadonlyMap<string, string>): StudioState | null {
   if (!st.heads || !Object.keys(st.heads).some((k) => moves.has(k))) return null;
   return { ...st, heads: Object.fromEntries(Object.entries(st.heads).map(([k, v]) => [moves.get(k) ?? k, v])) };

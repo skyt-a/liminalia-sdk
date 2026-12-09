@@ -133,3 +133,186 @@ describe("状態の写し（clonePlain）", () => {
     expect(c.g.getTime()).toBe(0);
   });
 });
+
+describe("saves.migrations のファイル分割・ラベル改名と安全なフォールバック", () => {
+  const loader = (files: Record<string, string>) => async (file: string) => {
+    if (!Object.hasOwn(files, file)) throw new Error(`ENOENT: ${file}`);
+    return files[file]!;
+  };
+  const pageTexts = (host: HeadlessHost) => host.trace.flatMap((t) => (t.type === "page" ? [t.text] : []));
+
+  it("ファイル分割（scenes）で対象ラベルのセーブだけを新ファイルへ移し、残ったシーンのセーブと visits を正しく保つ", async () => {
+    const v1Files = {
+      ep4: [
+        "# office",
+        "事務所の一行目。",
+        "事務所の二行目。",
+        "@jump #overpass",
+        "# overpass",
+        "雨の歩道橋に着いた。",
+        "傘をたたむ。",
+      ].join("\n"),
+    };
+    let officeSave!: SaveData;
+    let overpassSave!: SaveData;
+    const host1 = new HeadlessHost({ loadSource: loader(v1Files) });
+    const rt1 = new Runtime(host1, { gameVersion: "1.0.0" });
+    let clicks = 0;
+    host1.waitClick = async () => {
+      clicks++;
+      if (clicks === 2) officeSave = JSON.parse(JSON.stringify(rt1.save())) as SaveData;
+      if (clicks === 3) overpassSave = JSON.parse(JSON.stringify(rt1.save())) as SaveData;
+    };
+    await rt1.start("ep4");
+    expect(officeSave.position.anchor?.label).toBe("office");
+    expect(overpassSave.position.anchor?.label).toBe("overpass");
+
+    const v2Files = {
+      ep4: ["# office", "追加された導入。", "事務所の一行目。", "事務所の二行目。", "@jump ep4_2#overpass"].join("\n"),
+      ep4_2: ["# overpass", "前置きが追加された。", "雨の歩道橋に着いた。", "傘をたたむ。"].join("\n"),
+    };
+    const migrations = [{ from: "1.0.0", to: "1.1.0", scenes: { "ep4#overpass": "ep4_2#overpass" } }];
+
+    const hostOverpass = new HeadlessHost({ loadSource: loader(v2Files) });
+    const rtOverpass = new Runtime(hostOverpass, { gameVersion: "1.1.0", saveMigrations: migrations });
+    expect(await rtOverpass.load(overpassSave)).toMatchObject({ reason: "end" });
+    expect(pageTexts(hostOverpass)).toEqual(["雨の歩道橋に着いた。", "傘をたたむ。"]);
+    expect(rtOverpass.state.visits?.["ep4_2#overpass"]).toBe(1);
+    expect(rtOverpass.state.visits?.["ep4#overpass"]).toBeUndefined();
+
+    const hostOffice = new HeadlessHost({ loadSource: loader(v2Files) });
+    const rtOffice = new Runtime(hostOffice, { gameVersion: "1.1.0", saveMigrations: migrations });
+    expect(await rtOffice.load(officeSave)).toMatchObject({ reason: "end" });
+    expect(pageTexts(hostOffice)).toEqual(["事務所の二行目。", "前置きが追加された。", "雨の歩道橋に着いた。", "傘をたたむ。"]);
+  });
+
+  it("anchor.label を持たない旧セーブでも、旧ファイル削除後の分割先から該当行やラベル先頭を探して再開する", async () => {
+    const v1Files = {
+      old_ep: ["# part1", "前半。", "# part2", "後半の重要な一行。", "結び。"].join("\n"),
+    };
+    let legacySave!: SaveData;
+    const host1 = new HeadlessHost({ loadSource: loader(v1Files) });
+    const rt1 = new Runtime(host1, { gameVersion: "1.0.0" });
+    let clicks = 0;
+    host1.waitClick = async () => {
+      if (++clicks === 2) {
+        legacySave = JSON.parse(JSON.stringify(rt1.save())) as SaveData;
+        // 旧版セーブを模して label を消す
+        if (legacySave.position.anchor) delete legacySave.position.anchor.label;
+      }
+    };
+    await rt1.start("old_ep");
+
+    const v2Files = {
+      ep_a: ["# part1", "前半。"].join("\n"),
+      ep_b: ["# part2", "追加行。", "後半の重要な一行。", "結び。"].join("\n"),
+    };
+    const host2 = new HeadlessHost({ loadSource: loader(v2Files) });
+    const rt2 = new Runtime(host2, {
+      gameVersion: "1.2.0",
+      saveMigrations: [
+        { from: "1.0.0", to: "1.1.0", scenes: { "old_ep#part1": "ep_a#part1", "old_ep#part2": "ep_b#old_part2" } },
+        { from: "1.1.0", to: "1.2.0", scenes: { "ep_b#old_part2": "ep_b#part2" } },
+      ],
+    });
+    expect(await rt2.load(legacySave)).toMatchObject({ reason: "end" });
+    expect(pageTexts(host2)).toEqual(["後半の重要な一行。", "結び。"]);
+  });
+
+  it("ファイル全体改名とラベル改名後に本文がすべて書き換わっても、移動先ラベルの先頭へ安全にフォールバックする", async () => {
+    const v1Files = { ch1: ["# old_intro", "書き換え前の古い一文。", "古い二文目。"].join("\n") };
+    let saved!: SaveData;
+    const host1 = new HeadlessHost({ loadSource: loader(v1Files) });
+    const rt1 = new Runtime(host1, { gameVersion: "1.0.0" });
+    host1.waitClick = async () => {
+      if (!saved) saved = JSON.parse(JSON.stringify(rt1.save())) as SaveData;
+    };
+    await rt1.start("ch1");
+
+    const v2Files = {
+      prologue: [
+        "# unrelated",
+        "ここは別シーン。",
+        "@stop",
+        "# new_intro",
+        "@set game.entered = true",
+        "まったく新しく書き直された導入。",
+        "二行目。",
+      ].join("\n"),
+    };
+    const host2 = new HeadlessHost({ loadSource: loader(v2Files) });
+    const rt2 = new Runtime(host2, {
+      gameVersion: "1.1.0",
+      saveMigrations: [{ from: "1.0.0", to: "1.1.0", scenes: { ch1: "prologue", "prologue#old_intro": "prologue#new_intro" } }],
+    });
+    expect(await rt2.load(saved)).toMatchObject({ reason: "end" });
+    expect(rt2.state.game.entered).toBe(true);
+    expect(pageTexts(host2)).toEqual(["まったく新しく書き直された導入。", "二行目。"]);
+    expect(host2.trace.some((t) => t.type === "diagnostic" && t.diagnostic.code === "save-relocated")).toBe(true);
+  });
+
+  it("#line:ID がある行は、行番号がずれて本文が全面改稿されても同じ ID の行から再開する", async () => {
+    const v1 = ["# scene", "元の台詞です。 #line:hero_1", "次の台詞。 #line:hero_2"].join("\n");
+    let saved!: SaveData;
+    const host1 = new HeadlessHost({ loadSource: async () => v1 });
+    const rt1 = new Runtime(host1);
+    host1.waitClick = async () => {
+      if (!saved) saved = JSON.parse(JSON.stringify(rt1.save())) as SaveData;
+    };
+    await rt1.start("a");
+    expect(saved.position.anchor?.id).toBe("hero_1");
+
+    const v2 = ["# scene", "前に足した行。", "全面的に推敲した新しい台詞！ #line:hero_1", "次の台詞。 #line:hero_2"].join("\n");
+    const host2 = new HeadlessHost({ loadSource: async () => v2 });
+    const rt2 = new Runtime(host2);
+    await rt2.load(saved);
+    expect(pageTexts(host2)).toEqual(["全面的に推敲した新しい台詞！", "次の台詞。"]);
+  });
+
+  it("アンカー不一致時に隣接する別ラベル（#bad_end）や偽の @if 分岐の中へ誤って飛び込まない", async () => {
+    const v1 = [
+      "# main_scene",
+      "残る一行目。",
+      "削除される二行目。",
+      "# bad_end",
+      "バッドエンドの台詞。",
+    ].join("\n");
+    let saved!: SaveData;
+    const host1 = new HeadlessHost({ loadSource: async () => v1 });
+    const rt1 = new Runtime(host1);
+    let clicks = 0;
+    host1.waitClick = async () => {
+      if (++clicks === 2) {
+        saved = JSON.parse(JSON.stringify(rt1.save())) as SaveData;
+        rt1.stop();
+      }
+    };
+    await rt1.start("a");
+
+    // 二行目が消え、すぐ下に偽条件の @if と #bad_end が並んでいる（行番号だけなら @if 内や #bad_end のほうが近い）
+    const v2 = [
+      "# main_scene",
+      "残る一行目。",
+      "@if false",
+      "絶対に通らない秘密の台詞。",
+      "@end",
+      "@jump #safe_clear",
+      "# bad_end",
+      "バッドエンドの台詞。",
+      "@stop",
+      "# safe_clear",
+      "安全に合流した。",
+    ].join("\n");
+    const host2 = new HeadlessHost({ loadSource: async () => v2 });
+    const rt2 = new Runtime(host2);
+    await rt2.load(saved);
+    expect(pageTexts(host2)).toEqual(["残る一行目。", "安全に合流した。"]);
+  });
+
+  it("不正な scenes 指定は readSaveMigrations で拒否する", async () => {
+    const { readSaveMigrations } = await import("../src/save.ts");
+    expect(() => readSaveMigrations([{ from: "1.0", to: "1.1", scenes: { "#no_file": "a#b" } }])).toThrow(/scenes/);
+    expect(() => readSaveMigrations([{ from: "1.0", to: "1.1", scenes: { "a#": "b" } }])).toThrow(/scenes/);
+    expect(() => readSaveMigrations([{ from: "1.0", to: "1.1", scenes: { "a::macro": "b" } }])).toThrow(/scenes/);
+  });
+});

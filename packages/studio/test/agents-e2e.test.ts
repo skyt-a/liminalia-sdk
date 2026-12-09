@@ -35,7 +35,10 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI の会話（ブラウザ
     await run?.close();
   });
   const scenario = () => readFileSync(join(run.root, "scenario", "start.lim"), "utf8");
-  type App = { open(f: string, line: number): Promise<void>; debug: { file: string | null } };
+  type Editor = { view: { posAtDOM(node: Node): number }; state: { doc: { lineAt(pos: number): { number: number } } }; cursorLine(): number };
+  type App = { open(f: string, line: number): Promise<void>; debug: { file: string | null; editor: Editor } };
+  /** シナリオのカーソルの行。 */
+  const cursorLine = (page: Page) => page.evaluate(() => (window as unknown as { __liminaliaStudioApp: App }).__liminaliaStudioApp.debug.editor.cursorLine());
   const goto = (page: Page, file: string, line: number) => page.evaluate(([f, l]) => (window as unknown as { __liminaliaStudioApp: App }).__liminaliaStudioApp.open(f, l), [file, line] as const);
   /** 依頼の一覧（「AI」のタブの左）。 */
   const list = (page: Page) => page.locator(".desk.ai-wide .agents-pane.list");
@@ -44,6 +47,81 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI の会話（ブラウザ
     await list(page).locator(".agents-new").click();
     await mid.locator(".agents-new-request .agents-prompt").waitFor();
   };
+
+  it("シナリオで折りたたんだプレビューも、AI のプレビュータブでは選んだ台詞を表示する", async () => {
+    const { page, errors } = await run.open();
+    try {
+      const stage = page.locator(".desk > .right .stage-frame");
+      const message = stage.contentFrame().locator(".message .text");
+      const fold = page.locator(".desk > .right .stage-fold");
+      const line = scenario().split("\n").indexOf(BEFORE) + 1;
+      await goto(page, "start", line);
+      await message.getByText("着いた……っ。この坂、こんなに長かったっけ").waitFor();
+      const timeOrigin = await message.evaluate(() => performance.timeOrigin);
+      await fold.click();
+      await stage.waitFor({ state: "hidden" });
+
+      const dock = page.locator(".script-tools").getByRole("button", { name: "AI", exact: true });
+      if ((await dock.getAttribute("aria-pressed")) !== "true") await dock.click();
+      await page.locator(".ai-dock-head").getByRole("button", { name: "AI のタブで広げる" }).click();
+      const side = page.locator(".desk.ai-wide .agents-pane.side");
+      await side.locator('button[data-side="scenario"]').click();
+      await side.locator('button[data-side="preview"]').click();
+      await stage.waitFor();
+      await message.getByText("着いた……っ。この坂、こんなに長かったっけ").waitFor();
+      expect(await message.evaluate(() => performance.timeOrigin)).toBe(timeOrigin);
+
+      await side.locator(".agents-open-editor").click();
+      expect(await fold.getAttribute("aria-expanded")).toBe("false");
+      await stage.waitFor({ state: "hidden" });
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("コマンドの詳細を開いたまま、右のシナリオとプレビューへ切り替えられる", async () => {
+    const { page, errors } = await run.open();
+    try {
+      const dock = page.locator(".script-tools").getByRole("button", { name: "AI", exact: true });
+      if ((await dock.getAttribute("aria-pressed")) !== "true") await dock.click();
+      await page.locator(".ai-dock-head").getByRole("button", { name: "AI のタブで広げる" }).click();
+      const desk = page.locator(".desk.ai-wide");
+      const tab = (name: string) => desk.locator(`.agents-pane.side button[data-side="${name}"]`);
+      const active = (name: string) => expect.poll(() => tab(name).getAttribute("aria-pressed")).toBe("true");
+      const stage = desk.locator(".stage-frame");
+      const inspector = desk.locator(".inspector");
+      const commandLine = scenario().split("\n").findIndex((line) => line.startsWith("@bg ")) + 1;
+
+      await goto(page, "start", commandLine);
+      await inspector.waitFor();
+      await active("detail");
+      const frame = await stage.elementHandle();
+
+      await tab("scenario").click();
+      await active("scenario");
+      await desk.locator(".script .cm-content").waitFor();
+      await inspector.waitFor({ state: "hidden" });
+
+      await tab("preview").click();
+      await active("preview");
+      await stage.waitFor();
+      await inspector.waitFor({ state: "hidden" });
+      expect(await stage.evaluate((el, original) => el === original, frame)).toBe(true);
+
+      await tab("detail").click();
+      await active("detail");
+      await inspector.waitFor();
+      expect(await inspector.locator("header .muted").textContent()).toBe("@bg");
+      await inspector.locator("header button").click();
+      await tab("detail").waitFor({ state: "detached" });
+      await active("preview");
+      await stage.waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
 
   it("プラグインなしで、並べて依頼し、承認に答え、チェックの結果とシナリオの中の差分を見て、案を比べ、反映する", async () => {
     const { page, errors } = await run.open();
@@ -126,10 +204,18 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI の会話（ブラウザ
     await gamma.locator(".agent-gate .agents-pill.ok", { hasText: "チェック通過" }).waitFor({ timeout: 60_000 });
     const bar = page.locator(".desk .script .review-bar");
     await bar.locator(".review-bar-count", { hasText: "変更 1 か所" }).waitFor({ timeout: 30_000 });
-    const hunk = page.locator(".desk .script .blk-hunk");
+    const hunk = page.locator(".desk .script .cm-draft-hunk");
     await hunk.waitFor();
-    expect(await hunk.locator(".blk-text").textContent()).toBe("「やっと着いた。坂の上は、星がよく見える」");
-    expect(await page.locator(".blk-line-row.blk-draft-del").getAttribute("data-from")).toBe(String(scenario().split("\n").indexOf(BEFORE) + 1));
+    expect(await hunk.locator(".cm-draft-add").allTextContents()).toEqual([AFTER]);
+    // 削除される行は、いまのシナリオの BEFORE の行（文書の行に印が付く）
+    const del = page.locator(".desk .script .cm-line.cm-draft-del");
+    expect(await del.count()).toBe(1);
+    expect(await del.textContent()).toBe(BEFORE);
+    const delLine = await del.evaluate((el) => {
+      const ed = (window as unknown as { __liminaliaStudioApp: App }).__liminaliaStudioApp.debug.editor;
+      return ed.state.doc.lineAt(ed.view.posAtDOM(el)).number;
+    });
+    expect(delLine).toBe(scenario().split("\n").indexOf(BEFORE) + 1);
     expect(await gamma.locator(".agent-inline-show").getAttribute("aria-pressed")).toBe("true");
     // 右の面をプレビューに替えると、「今のプロジェクト｜案」の切り替えが出る（案を入れた中身でプレビューする）
     await page.locator('.agents-pane.side .agents-seg[data-side="preview"]').click();
@@ -260,7 +346,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI の会話（ブラウザ
     expect(await mid.locator(".consult-issues li.is-info .consult-line").count()).toBe(0);
     await goto(page, "start", 60);
     await mid.locator(".consult-issues li.is-warning .consult-line").click();
-    await expect.poll(() => page.locator('.blk-line-row[aria-selected="true"]').first().getAttribute("data-from"), { timeout: 10_000 }).toBe("23");
+    await expect.poll(() => cursorLine(page), { timeout: 10_000 }).toBe(23);
     // 中止: 答えないエージェントを中止すると、中止の記録になる（失敗の理由は出さない）
     await openAiTab(page);
     await fresh(page, mid);
@@ -389,7 +475,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI の会話（ブラウザ
       await mid.locator(".agents-prompt").fill("");
       await mid.locator(".agents-mention-chip").click();
       await pop.locator(".agents-thumb").first().waitFor();
-      expect(await pop.locator('[data-mention^="bgimage/"]').count()).toBeGreaterThan(0);
+      expect(await pop.locator('[data-mention^="backgrounds/"]').count()).toBeGreaterThan(0);
       expect(errors).toEqual([]);
     } finally {
       rmSync(extra, { force: true });

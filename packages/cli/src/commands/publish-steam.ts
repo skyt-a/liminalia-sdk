@@ -41,8 +41,17 @@ function shown(p: string): string {
   return r.startsWith("..") ? p : r || ".";
 }
 
-/** VDF の値（" と \ を逃がす）。 */
-const q = (v: string | number) => `"${String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+/** VDF の値（改行を除き、" と \ を逃がす）。 */
+const q = (v: string | number) => `"${String(v).replace(/[\r\n]/g, "").replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+
+const isDir = (p: string): boolean => {
+  try {
+    return statSync(p).isDirectory();
+  } catch {
+    // 無いパスはフォルダではないとみなす
+    return false;
+  }
+};
 
 /** デポに上げる VDF（ContentRoot の中をすべて。書き出しの確かめの写真と、配る形の zip・dmg・tar.gz は入れない）。 */
 export function depotBuildVdf(depot: number, contentRoot: string): string {
@@ -95,15 +104,15 @@ export function findSteamcmd(env: Record<string, string | undefined> = process.e
 /** <out>/<OS>/ の一番新しい書き出しの、デポに上げるフォルダ。 */
 export function latestDesktopBuild(out: string, os: SteamOs): string | null {
   const dir = join(out, os);
-  if (!existsSync(dir)) return null;
+  if (!isDir(dir)) return null;
   const stamped = readdirSync(dir)
-    .filter((n) => /_\d{8}_\d{6}$/.test(n) && statSync(join(dir, n)).isDirectory())
+    .filter((n) => /_\d{8}_\d{6}$/.test(n) && isDir(join(dir, n)))
     .sort((a, b) => b.slice(-15).localeCompare(a.slice(-15)));
   if (stamped.length === 0) return null;
   const folder = join(dir, stamped[0]!);
   if (os === "mac") return folder;
   // Windows・Linux は日時のフォルダの中のゲームのフォルダ（zip・tar.gz と並ぶもの）
-  const inner = readdirSync(folder).filter((n) => statSync(join(folder, n)).isDirectory());
+  const inner = readdirSync(folder).filter((n) => isDir(join(folder, n)));
   return inner.length === 1 ? join(folder, inner[0]!) : folder;
 }
 
@@ -154,6 +163,10 @@ export function planSteamPublish(project: Project, o: SteamPublishOptions): Stea
     const root = given ? resolve(given) : latestDesktopBuild(project.paths.out, os);
     if (!root || !existsSync(root)) {
       problems.push(given ? `${os} の書き出し ${given} がありません` : `${os} の書き出しがありません（lim build ${os} --steam で書き出すか、--build ${os}=フォルダ）`);
+      continue;
+    }
+    if (!isDir(root)) {
+      problems.push(`${shown(root)} はフォルダではありません`);
       continue;
     }
     const game = builtGameJson(root);

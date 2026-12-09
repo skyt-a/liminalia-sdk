@@ -3,7 +3,7 @@ import type { Browser, Page } from "playwright-core";
 import { join, resolve } from "node:path";
 import { browsers, e2e, startProject, type TestProject } from "./harness.ts";
 
-const TEMPLATE_BG = resolve(import.meta.dirname, "../../../../templates/default/assets/bgimage");
+const TEMPLATE_BG = resolve(import.meta.dirname, "../../../../templates/default/assets/backgrounds");
 
 /**
  * 標準のシステム画面の上で、作品が見た目と演出だけを差し替える口（作品の独自システムを使わずに済ませるためのもの）。
@@ -64,7 +64,7 @@ describe.skipIf(!e2e)("標準のシステム画面の差し替えの口（ブラ
     project = await startProject({
       scenario: { a: SCENARIO, b: "@window hide\n@wait 60s\n", c: "@bg stills/one.png\n@window show\n見た。\n" },
       plugin: PLUGIN,
-      files: { "assets/bgimage/stills/one.png": join(TEMPLATE_BG, "hill_night.webp") },
+      files: { "assets/backgrounds/stills/one.png": join(TEMPLATE_BG, "hill_night.webp") },
       config: { titleScreen: true, entry: "a", extra: { cgAuto: { folder: "stills" } }, ui: { input: { rightClick: "hide" }, settings: { textSpeedMin: 5, textSpeedMax: 100, textSpeedStep: 1, autoWaitMin: 300, autoPerChar: 30 } } },
     });
     list = await browsers();

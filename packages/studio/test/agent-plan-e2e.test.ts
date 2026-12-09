@@ -62,7 +62,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("計画（ブラウザ）", 
     // 一つ目のサブタスクは、承認を毎回確認する設定で、素材も書く（画面の外から計画を直す。画面は記録に追いつく）
     const listed = (await (await run.get("agents")).json()) as { tasks: { id: string; plan?: { jobs: { prompt: string; agent?: unknown }[] } }[] };
     const parent = listed.tasks.find((t) => t.plan)!;
-    const edited = parent.plan!.jobs.map((j, i) => (i === 0 ? { ...j, agent: { id: "local:child", options: { approvals: "ask" } }, prompt: `${j.prompt}\n素材: bgimage/plan_dawn.png` } : j));
+    const edited = parent.plan!.jobs.map((j, i) => (i === 0 ? { ...j, agent: { id: "local:child", options: { approvals: "ask" } }, prompt: `${j.prompt}\n素材: backgrounds/plan_dawn.png` } : j));
     expect((await run.post("agents/plan/update", { id: parent.id, jobs: edited })).status).toBe(200);
 
     // 計画を編集: 担当を重ねると、始める操作が押せなくなり、重なりを知らせる
@@ -123,7 +123,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("計画（ブラウザ）", 
     expect((await bar.locator(".agents-chip").textContent())?.trim()).toBe("計画");
     await page.locator('.view-surface[data-view="assets"] .asset-tile.is-draft[data-path="plan_dawn.png"]').waitFor();
     await bar.locator('[data-act="adopt-assets"]').click();
-    await vi.waitFor(() => expect(existsSync(join(run.root, "assets", "bgimage", "plan_dawn.png"))).toBe(true), { timeout: 30_000 });
+    await vi.waitFor(() => expect(existsSync(join(run.root, "assets", "backgrounds", "plan_dawn.png"))).toBe(true), { timeout: 30_000 });
     await page.locator('.view-surface[data-view="assets"] .asset-tile.is-draft[data-draft="adopted"]').waitFor();
 
     // まとめて反映: 作者のシナリオが四つとも変わり、依頼は反映済みになる

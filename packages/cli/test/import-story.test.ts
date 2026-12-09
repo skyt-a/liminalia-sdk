@@ -34,7 +34,7 @@ describe("lim import-ink / import-yarn / import-renpy / import-twine", { timeout
     expect(existsSync(join(dir, "scenario/lighthouse.lim"))).toBe(true);
     expect(existsSync(join(dir, "ink-import-report.md"))).toBe(true);
     expect(checkDiagnostics(dir)).toEqual([
-      "lighthouse:3 missing-asset 素材 bgimage/shore_evening.png がありません",
+      "lighthouse:3 missing-asset 素材 backgrounds/shore_evening.png がありません",
       "lighthouse:8 missing-asset 素材 bgm/waves.ogg がありません",
       "lighthouse:9 missing-asset 素材 voice/keeper/001.ogg がありません",
     ]);
@@ -50,7 +50,7 @@ describe("lim import-ink / import-yarn / import-renpy / import-twine", { timeout
     expect(r.out).toContain("| generic | 1 |");
     expect(readFileSync(join(dir, "scenario/ending.lim"), "utf8")).toContain("@stop");
     // 背景のある market から移る ending の初めに背景が無いのは、書き方の提案（情報）
-    expect(checkDiagnostics(dir)).toEqual(["ending:3 scene-start-no-bg シーン Ending の初めに背景を決めるコマンドがありません（ほかのファイル market から飛んできます）。前のファイルの画面のまま始まり、途中から再生したときと画面が変わります", "market:4 missing-asset 素材 bgimage/market.png がありません"]);
+    expect(checkDiagnostics(dir)).toEqual(["ending:3 scene-start-no-bg シーン Ending の初めに背景を決めるコマンドがありません（ほかのファイル market から飛んできます）。前のファイルの画面のまま始まり、途中から再生したときと画面が変わります", "market:4 missing-asset 素材 backgrounds/market.png がありません"]);
   });
 
   it("Ren'Py を取り込み、lim check で出るのは無い素材だけ", () => {
@@ -78,11 +78,11 @@ describe("lim import-ink / import-yarn / import-renpy / import-twine", { timeout
     expect(lim0).toContain('@bg "bg room.png" time=1s');
     expect(lim0).toContain('@bgm "main theme.ogg" time=1s');
     expect(lim0).toContain("@se bell.ogg");
-    for (const f of ["bgimage/bg room.png", "fgimage/eileen happy.png", "bgm/main theme.ogg", "sound/bell.ogg"]) expect(existsSync(join(dir, "assets", f)), f).toBe(true);
+    for (const f of ["backgrounds/bg room.png", "characters/eileen happy.png", "bgm/main theme.ogg", "se/bell.ogg"]) expect(existsSync(join(dir, "assets", f)), f).toBe(true);
     // 使っていない画像は写さない
-    expect(existsSync(join(dir, "assets/bgimage/unused picture.png"))).toBe(false);
+    expect(existsSync(join(dir, "assets/backgrounds/unused picture.png"))).toBe(false);
     const report = readFileSync(join(dir, "renpy-import-report.md"), "utf8");
-    expect(report).toContain("| eileen happy | fgimage/eileen happy.png |");
+    expect(report).toContain("| eileen happy | characters/eileen happy.png |");
     expect(report).toContain("english → lang/en.json");
     // 訳: 台詞と地の文、選択肢、話者の名前。選択肢の問いかけの {noclick} も残す
     const en = JSON.parse(readFileSync(join(dir, "lang/en.json"), "utf8")) as { speakers?: Record<string, string>; lines: Record<string, { source: string; text: string }> };
@@ -111,8 +111,8 @@ describe("lim import-ink / import-yarn / import-renpy / import-twine", { timeout
     cpSync(TEMPLATE, dir, { recursive: true });
     const r = lim(["import-renpy", dir, join(FIXTURES, "renpy-game/game"), "--no-assets"]);
     expect(r.code, r.out + r.err).toBe(0);
-    expect(existsSync(join(dir, "assets/fgimage/eileen happy.png"))).toBe(false);
-    expect(readFileSync(join(dir, "renpy-import-report.md"), "utf8")).toContain("eileen happy → fgimage/eileen happy.png");
+    expect(existsSync(join(dir, "assets/characters/eileen happy.png"))).toBe(false);
+    expect(readFileSync(join(dir, "renpy-import-report.md"), "utf8")).toContain("eileen happy → characters/eileen happy.png");
   });
 
   it("Twine（Twee 3）を取り込み、lim check のエラーも警告も無い", () => {
@@ -151,7 +151,7 @@ describe("lim new --from-renpy", { timeout: 60_000 }, () => {
     // 白紙の台本は残さない（Ren'Py のラベルはファイルをまたいで共通なので、# start が重なる）
     expect(existsSync(join(dir, "scenario/start.lim"))).toBe(false);
     expect(existsSync(join(dir, "scenario/prologue.lim"))).toBe(true);
-    expect(existsSync(join(dir, "assets/bgimage/bg room.png"))).toBe(true);
+    expect(existsSync(join(dir, "assets/backgrounds/bg room.png"))).toBe(true);
     expect(existsSync(join(dir, "lang/en.json"))).toBe(true);
     expect(readFileSync(join(dir, "renpy-import-report.md"), "utf8")).toContain("## 新しいプロジェクト");
     expect(checkDiagnostics(dir).filter((d) => !d.includes("untranslated"))).toEqual([]);

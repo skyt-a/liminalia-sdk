@@ -39,7 +39,7 @@ describe("立ち絵の色調", () => {
     expect(checkUi({ backgroundTones: { "room.webp": "night" } })).toEqual([]);
     expect(checkUi({ backgroundTones: { "room.webp": 1 } })[0]?.code).toBe("bad-ui");
     expect(checkTones(new Map(), { tones: { bar: { color: "#ffb080" } }, backgroundTones: { "a.webp": "bar", "b.webp": "none", "c.webp": "nite" } })).toEqual([expect.objectContaining({ code: "unknown-tone", file: "liminalia.json", message: "ui.backgroundTones の c.webp の色調 nite はありません" })]);
-    expect(uiAssetReferences({ backgroundTones: { "bg/room.webp": "night" } })).toEqual([{ folder: "bgimage", path: "bg/room.webp", where: "ui.backgroundTones.bg/room.webp" }]);
+    expect(uiAssetReferences({ backgroundTones: { "bg/room.webp": "night" } })).toEqual([{ folder: "backgrounds", path: "bg/room.webp", where: "ui.backgroundTones.bg/room.webp" }]);
   });
 
   it("シナリオの色調の名前を、組み込みと ui.tones から確かめる", () => {

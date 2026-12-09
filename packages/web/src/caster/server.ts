@@ -13,7 +13,7 @@ import type { Plugin, ViteDevServer } from "vite";
  *   GET  /__liminalia/cast          画面（packages/web/caster.html）
  *   GET  /__liminalia/api/cast      cast.json と、画面サイズ・背景の一覧・取り込み元への書き戻し先
  *   POST /__liminalia/api/cast      { cast, speakers?, version, force? } を cast.json の cast（と speakers）に書く（ほかの項目は保つ）
- *   POST /__liminalia/api/fgimage?path=…&overwrite=1   本文の画像を assets/fgimage/ 以下に書く
+ *   POST /__liminalia/api/characters?path=…&overwrite=1   本文の画像を assets/characters/ 以下に書く
  *
  * cast.json は書く前に castProblems で検査し、前の版をプロジェクトの .liminalia/backups/ に日時付きで残して
  * （最新 BACKUP_KEEP 件まで）、一時ファイルから rename して書く。読んだ後にほかで書き換えられていたら、force が無ければ書かない。
@@ -36,7 +36,7 @@ export interface CasterState {
   /** cast.json の版（中身のハッシュ。無ければ空文字）。 */
   version: string;
   project: { title: string; screen: { width: number; height: number } };
-  /** assets/bgimage/ 以下の画像。 */
+  /** assets/backgrounds/ 以下の画像。 */
   backgrounds: string[];
   /** 取り込みで作る cast.json でなければ null。 */
   writeBack: WriteBack | null;
@@ -88,7 +88,7 @@ export function casterServer(project: Project, webRoot: string, options: CasterS
             server.ws.send({ type: "custom", event: CAST_EVENT, data: { version: result.version } });
             return json(res, 200, result);
           }
-          if (route === "POST /__liminalia/api/fgimage") {
+          if (route === "POST /__liminalia/api/characters") {
             if (req.headers["x-liminalia"] !== "1") return json(res, 400, { error: "X-Liminalia ヘッダーがありません" });
             const rel = url.searchParams.get("path") ?? "";
             const file = fgimagePath(project, rel);
@@ -109,7 +109,7 @@ export function casterServer(project: Project, webRoot: string, options: CasterS
 async function readState(project: Project, server: ViteDevServer, options: CasterServerOptions): Promise<CasterState> {
   const text = existsSync(project.paths.cast) ? readFileSync(project.paths.cast, "utf8") : "";
   const parsed = (text ? JSON.parse(text) : {}) as Partial<CasterState["file"]>;
-  const bgDir = join(project.paths.assets, "bgimage");
+  const bgDir = join(project.paths.assets, "backgrounds");
   return {
     file: { ...parsed, speakers: parsed.speakers ?? [], cast: parsed.cast ?? {} },
     version: text ? hash(text) : "",
@@ -203,10 +203,10 @@ export function currentVersion(project: Project): string {
   return existsSync(project.paths.cast) ? hash(readFileSync(project.paths.cast, "utf8")) : "";
 }
 
-/** assets/fgimage/ の中の画像のパス。外に出るもの・画像でないものは null。 */
+/** assets/characters/ の中の画像のパス。外に出るもの・画像でないものは null。 */
 function fgimagePath(project: Project, rel: string): string | null {
   if (rel === "" || isAbsolute(rel) || !IMAGE_EXTENSIONS.has(extname(rel).toLowerCase())) return null;
-  const dir = join(project.paths.assets, "fgimage");
+  const dir = join(project.paths.assets, "characters");
   const file = normalize(join(dir, rel));
   const r = relative(dir, file);
   return r === "" || r.startsWith("..") || isAbsolute(r) ? null : file;

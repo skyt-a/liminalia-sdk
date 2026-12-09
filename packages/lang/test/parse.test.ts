@@ -627,6 +627,16 @@ describe("本文の中の画像の素材", () => {
   it("台詞、地の文、選択肢の文の {img …} を image の素材として集める", async () => {
     const { assetReferences, createRegistry, CORE_COMMANDS } = await import("../src/index.ts");
     const script = parse("ユイ「{img a.png}」\n地の文{b {img b.png 24}}\n@choice\n- {img c.png}行く -> #x\n@end\n# x", "t");
-    expect(assetReferences(script, createRegistry(CORE_COMMANDS)).map((r) => `${r.folder}/${r.path}`)).toEqual(["image/a.png", "image/b.png", "image/c.png"]);
+    expect(assetReferences(script, createRegistry(CORE_COMMANDS)).map((r) => `${r.folder}/${r.path}`)).toEqual(["images/a.png", "images/b.png", "images/c.png"]);
+  });
+});
+
+describe("下書きの印（setDraftSource）", () => {
+  it("LF と CRLF が混在するファイルから下書きを解除しても末尾を失わない", async () => {
+    const { isDraftSource, setDraftSource } = await import("../src/parser.ts");
+    const mixed = "// lim: draft\nfirst\r\nlast";
+    expect(isDraftSource(mixed)).toBe(true);
+    expect(setDraftSource(mixed, false)).toBe("first\r\nlast");
+    expect(isDraftSource(setDraftSource(mixed, false))).toBe(false);
   });
 });

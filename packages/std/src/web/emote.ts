@@ -65,7 +65,7 @@ function glyph(e: Emote, ctx: RenderContext): HTMLElement {
   const box = document.createElement("div");
   box.className = `lim-emote-glyph lim-emote--${e.type}`;
   if (e.type === "image" && e.image) {
-    box.style.backgroundImage = `url("${ctx.asset("image", e.image)}")`;
+    box.style.backgroundImage = `url("${ctx.asset("images", e.image)}")`;
     return box;
   }
   const text = { surprise: "！", question: "？", music: "♪" }[e.type as "surprise" | "question" | "music"];

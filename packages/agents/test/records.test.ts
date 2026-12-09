@@ -166,7 +166,7 @@ describe("対象の並び（TaskRecord.targets）", () => {
     { kind: "lines" as const, file: "start", line: 3, to: 4, text: "窓の外では雨が上がりかけていた。" },
     { kind: "scene" as const, file: "start", label: "night" },
     { kind: "character" as const, id: "akari", name: "アカリ" },
-    { kind: "asset" as const, path: "bgimage/hill_night.webp" },
+    { kind: "asset" as const, path: "backgrounds/hill_night.webp" },
     { kind: "comment" as const, id: "c-1", file: "start", line: 9 },
   ];
 

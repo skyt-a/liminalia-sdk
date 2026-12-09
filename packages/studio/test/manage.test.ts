@@ -49,12 +49,12 @@ describe("台本・素材のファイルを選んで表示", () => {
   });
 
   it("素材の正しいファイルを返し、欠けた素材・外へのパス・リンクは拒否する", () => {
-    expect(assetFileToReveal(ws, "bgimage", "hill_dusk.webp")).toBe(join(dir, "assets/bgimage/hill_dusk.webp"));
-    expect(() => assetFileToReveal(ws, "bgimage", "missing.webp")).toThrow();
-    expect(() => assetFileToReveal(ws, "bgimage", "../outside")).toThrow();
+    expect(assetFileToReveal(ws, "backgrounds", "hill_dusk.webp")).toBe(join(dir, "assets/backgrounds/hill_dusk.webp"));
+    expect(() => assetFileToReveal(ws, "backgrounds", "missing.webp")).toThrow();
+    expect(() => assetFileToReveal(ws, "backgrounds", "../outside")).toThrow();
     expect(() => assetFileToReveal(ws, "../outside", "file")).toThrow();
-    symlinkSync(join(dir, "scenario"), join(dir, "assets/bgimage/link"));
-    expect(() => assetFileToReveal(ws, "bgimage", "link/start.lim")).toThrow();
+    symlinkSync(join(dir, "scenario"), join(dir, "assets/backgrounds/link"));
+    expect(() => assetFileToReveal(ws, "backgrounds", "link/start.lim")).toThrow();
   });
 
   it("Mac と Windows は対象ファイルを選び、Linux は親フォルダを開く", () => {
@@ -76,7 +76,7 @@ describe("引数の値の書き換え", () => {
 
 describe("素材", () => {
   it("一覧はフォルダごとのファイルと大きさ、中のフォルダ", () => {
-    const fg = listAssets(ws).find((f) => f.kind === "fgimage")!;
+    const fg = listAssets(ws).find((f) => f.kind === "characters")!;
     expect(fg.dirs).toEqual(["akari", "sou"]);
     expect(fg.files.map((f) => f.path)).toContain("akari/normal.webp");
     expect(fg.files.every((f) => f.bytes > 0)).toBe(true);
@@ -84,18 +84,18 @@ describe("素材", () => {
 
   it("使っている場所: 台本の行とキャスト", () => {
     const usage = assetUsage(ws);
-    expect(usage["bgimage/hill_dusk.webp"]).toContainEqual({ in: "script", file: "start", line: 19 });
-    expect(usage["fgimage/akari/normal.webp"]).toEqual([{ in: "cast", who: "アカリ" }]);
+    expect(usage["backgrounds/hill_dusk.webp"]).toContainEqual({ in: "script", file: "start", line: 19 });
+    expect(usage["characters/akari/normal.webp"]).toEqual([{ in: "cast", who: "アカリ" }]);
   });
 
   it("名前を変えると、台本の行とキャストも書き換え、台本の前の版は履歴に残る", () => {
-    const r = renameAsset(ws, "bgimage", "hill_dusk.webp", "dusk/hill.png");
+    const r = renameAsset(ws, "backgrounds", "hill_dusk.webp", "dusk/hill.png");
     expect(r).toMatchObject({ moved: ["dusk/hill.png"], files: ["start"], cast: false, left: [] });
-    expect(existsSync(join(dir, "assets", "bgimage", "dusk", "hill.png"))).toBe(true);
+    expect(existsSync(join(dir, "assets", "backgrounds", "dusk", "hill.png"))).toBe(true);
     expect(scenario("start").split("\n")[18]).toBe("@bg dusk/hill.png");
     expect(ws.history("start")).toHaveLength(1);
 
-    const f = renameAsset(ws, "fgimage", "akari", "akari2");
+    const f = renameAsset(ws, "characters", "akari", "akari2");
     expect(f.cast).toBe(true);
     expect(f.moved).toContain("akari2/normal.webp");
     expect(castJson().cast["アカリ"]!.appearances.default!.variants.normal!.image).toBe("akari2/normal.webp");
@@ -103,32 +103,32 @@ describe("素材", () => {
   });
 
   it("ごみ箱へ動かし、戻せる。戻す先が埋まっていれば戻さない", () => {
-    const t = trashAsset(ws, "fgimage", "sou");
+    const t = trashAsset(ws, "characters", "sou");
     expect(t.moved).toContain("sou/normal.webp");
-    expect(existsSync(join(dir, "assets", "fgimage", "sou"))).toBe(false);
-    expect(restoreTrash(ws, t.id).restored).toEqual(["fgimage/sou"]);
-    expect(existsSync(join(dir, "assets", "fgimage", "sou", "normal.webp"))).toBe(true);
+    expect(existsSync(join(dir, "assets", "characters", "sou"))).toBe(false);
+    expect(restoreTrash(ws, t.id).restored).toEqual(["characters/sou"]);
+    expect(existsSync(join(dir, "assets", "characters", "sou", "normal.webp"))).toBe(true);
 
-    const one = trashAsset(ws, "bgimage", "hill_night.webp");
-    makeAssetFolder(ws, "bgimage", "hill_night.webp");
+    const one = trashAsset(ws, "backgrounds", "hill_night.webp");
+    makeAssetFolder(ws, "backgrounds", "hill_night.webp");
     expect(() => restoreTrash(ws, one.id)).toThrow(/同じ名前/);
   });
 
   it("外を指すパスは受けない", () => {
-    expect(() => trashAsset(ws, "bgimage", "../cast.json")).toThrow();
-    expect(() => renameAsset(ws, "bgimage", "hill_dusk.webp", "../x.png")).toThrow();
+    expect(() => trashAsset(ws, "backgrounds", "../cast.json")).toThrow();
+    expect(() => renameAsset(ws, "backgrounds", "hill_dusk.webp", "../x.png")).toThrow();
     expect(() => makeAssetFolder(ws, "../x", "a")).toThrow();
   });
 
   it("開くフォルダは素材の中に用意し、外へのパスやリンクを拒む", () => {
-    expect(assetFolderToReveal(ws, "fgimage", "akari")).toBe(join(dir, "assets", "fgimage", "akari"));
-    const created = assetFolderToReveal(ws, "fgimage", "new/nested");
+    expect(assetFolderToReveal(ws, "characters", "akari")).toBe(join(dir, "assets", "characters", "akari"));
+    const created = assetFolderToReveal(ws, "characters", "new/nested");
     expect(existsSync(created)).toBe(true);
-    expect(assetFolderToReveal(ws, "fgimage", "")).toBe(join(dir, "assets", "fgimage"));
-    expect(() => assetFolderToReveal(ws, "fgimage", "../outside")).toThrow();
+    expect(assetFolderToReveal(ws, "characters", "")).toBe(join(dir, "assets", "characters"));
+    expect(() => assetFolderToReveal(ws, "characters", "../outside")).toThrow();
     expect(() => assetFolderToReveal(ws, "../outside", "")).toThrow();
-    symlinkSync(dir, join(dir, "assets", "fgimage", "link"), "dir");
-    expect(() => assetFolderToReveal(ws, "fgimage", "link/nested")).toThrow();
+    symlinkSync(dir, join(dir, "assets", "characters", "link"), "dir");
+    expect(() => assetFolderToReveal(ws, "characters", "link/nested")).toThrow();
   });
 });
 
@@ -296,21 +296,21 @@ describe("シナリオのファイル", () => {
   it("ごみ箱の一覧: 何を、いつ入れたかを新しい順に出し、戻したものは消える", () => {
     expect(listTrash(ws)).toEqual([]);
     const file = trashScenario(ws, "epilogue");
-    const folder = trashAsset(ws, "fgimage", "sou");
+    const folder = trashAsset(ws, "characters", "sou");
     const many = trashAssets(ws, [
-      { kind: "bgimage", path: "hill_night.webp" },
-      { kind: "bgimage", path: "hill_dusk.webp" },
+      { kind: "backgrounds", path: "hill_night.webp" },
+      { kind: "backgrounds", path: "hill_dusk.webp" },
     ]);
     // 一覧を書く前に入れた（.items.json の無い）ものも、中のいちばん上を出す
     rmSync(join(dir, ".liminalia/trash", folder.id, ".items.json"));
     const list = listTrash(ws);
     expect(list.map((e) => e.id)).toEqual([many.id, folder.id, file.id]);
-    expect(list[0]).toMatchObject({ items: [{ kind: "bgimage", path: "hill_night.webp" }, { kind: "bgimage", path: "hill_dusk.webp" }], total: 2 });
-    expect(list[1]).toMatchObject({ items: [{ kind: "fgimage", path: "sou", folder: true }], total: 1 });
+    expect(list[0]).toMatchObject({ items: [{ kind: "backgrounds", path: "hill_night.webp" }, { kind: "backgrounds", path: "hill_dusk.webp" }], total: 2 });
+    expect(list[1]).toMatchObject({ items: [{ kind: "characters", path: "sou", folder: true }], total: 1 });
     expect(list[2]).toMatchObject({ items: [{ kind: "@scenario", path: "epilogue.lim" }], total: 1 });
     expect(Date.parse(list[2]!.time)).toBeGreaterThan(Date.now() - 60_000);
     // 一覧のファイルは戻すものに数えない
-    expect(restoreTrash(ws, many.id).restored.sort()).toEqual(["bgimage/hill_dusk.webp", "bgimage/hill_night.webp"]);
+    expect(restoreTrash(ws, many.id).restored.sort()).toEqual(["backgrounds/hill_dusk.webp", "backgrounds/hill_night.webp"]);
     expect(listTrash(ws).map((e) => e.id)).toEqual([folder.id, file.id]);
   });
 });
@@ -465,12 +465,12 @@ describe("作品（おまけ・翻訳・プラグイン）", () => {
     setLanguages(ws, ["ja", "en", "ko"]);
     const before = translationStatus(ws).status.ko!.total;
     mkdirSync(join(dir, "data"), { recursive: true });
-    writeFileSync(join(dir, "data", "codex.json"), JSON.stringify({ categories: [{ id: "people", label: "人物" }], entries: [{ id: "a", category: "people", title: "アカリ", titleEn: "Akari", summary: "丘の上に住む。" }] }));
+    writeFileSync(join(dir, "data", "archive.json"), JSON.stringify({ categories: [{ id: "people", label: "人物" }], entries: [{ id: "a", category: "people", title: "アカリ", titleEn: "Akari", summary: "丘の上に住む。" }] }));
     expect(translationStatus(ws).status.ko!.total).toBe(before + 3);
     const view = readTranslation(ws, "ko");
-    const data = Object.entries(view.file.lines ?? {}).filter(([k]) => k.startsWith("data/codex.json:"));
+    const data = Object.entries(view.file.lines ?? {}).filter(([k]) => k.startsWith("data/archive.json:"));
     expect(data.map(([, e]) => e.source).sort()).toEqual(["アカリ", "丘の上に住む。", "人物"].sort());
-    expect(data.find(([, e]) => e.source === "アカリ")![1].note).toBe("data/codex.json /entries/0/title");
+    expect(data.find(([, e]) => e.source === "アカリ")![1].note).toBe("data/archive.json /entries/0/title");
     const [key, entry] = data.find(([, e]) => e.source === "アカリ")!;
     writeTranslation(ws, "ko", { ...view.file, lines: { ...view.file.lines, [key]: { ...entry, text: "아카리" } } }, view.hash);
     expect(readTranslation(ws, "ko").file.lines![key]!.text).toBe("아카리");
@@ -698,15 +698,15 @@ describe("作品の外の素材のフォルダ（paths.assets）", () => {
       const cfg = JSON.parse(readFileSync(join(dir, "liminalia.json"), "utf8")) as Record<string, unknown>;
       writeFileSync(join(dir, "liminalia.json"), JSON.stringify({ ...cfg, paths: { ...(cfg.paths as object), assets: shared } }));
       const outside = await StudioWorkspace.open(loadProject(dir));
-      expect(assetFileToReveal(outside, "bgimage", "hill_dusk.webp")).toBe(join(shared, "bgimage/hill_dusk.webp"));
-      expect(listAssets(outside).find((f) => f.kind === "bgimage")!.files.map((f) => f.path)).toContain("hill_dusk.webp");
+      expect(assetFileToReveal(outside, "backgrounds", "hill_dusk.webp")).toBe(join(shared, "backgrounds/hill_dusk.webp"));
+      expect(listAssets(outside).find((f) => f.kind === "backgrounds")!.files.map((f) => f.path)).toContain("hill_dusk.webp");
       expect(outside.check().diagnostics.filter((d) => d.code === "missing-asset")).toEqual([]);
-      const t = trashAsset(outside, "bgimage", "hill_dusk.webp");
-      expect(existsSync(join(shared, "bgimage", "hill_dusk.webp"))).toBe(false);
-      expect(existsSync(join(dir, ".liminalia", "trash", t.id, "bgimage", "hill_dusk.webp"))).toBe(true);
-      expect(restoreTrash(outside, t.id).restored).toEqual(["bgimage/hill_dusk.webp"]);
-      expect(existsSync(join(shared, "bgimage", "hill_dusk.webp"))).toBe(true);
-      expect(assetFolderToReveal(outside, "bgimage", "")).toBe(join(shared, "bgimage"));
+      const t = trashAsset(outside, "backgrounds", "hill_dusk.webp");
+      expect(existsSync(join(shared, "backgrounds", "hill_dusk.webp"))).toBe(false);
+      expect(existsSync(join(dir, ".liminalia", "trash", t.id, "backgrounds", "hill_dusk.webp"))).toBe(true);
+      expect(restoreTrash(outside, t.id).restored).toEqual(["backgrounds/hill_dusk.webp"]);
+      expect(existsSync(join(shared, "backgrounds", "hill_dusk.webp"))).toBe(true);
+      expect(assetFolderToReveal(outside, "backgrounds", "")).toBe(join(shared, "backgrounds"));
     } finally {
       rmSync(shared, { recursive: true, force: true });
     }

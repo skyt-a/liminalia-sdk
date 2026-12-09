@@ -12,7 +12,6 @@ import { browsers, e2e } from "../../web/test/e2e/harness.ts";
  * 次の行の札の欄の下に隠れて押せなかった。
  * - 札の欄は自分の行の中に収まる
  * - どの札も、真ん中と端（角丸の内側の上下の端と、左右の端。1px 内側）に当たるのは自分（ほかの行の札に覆われない）。
- *   コード表示の札には×とつまみが無いので、ブロック表示の札の×とつまみの当たり（blocks-grip-e2e.test.ts）と同じ趣旨で札の端を見る
  * - 隠れていた札（二つ目の札）を押すと、その命令のフォームが開く
  * 台本の欄が狭いとき（札の列が 9rem）と広いとき（12.5rem）の両方で見る。
  * Chrome が要るので、LIMINALIA_E2E_BROWSER=1 のときだけ動かす。
@@ -101,7 +100,7 @@ describe.skipIf(!e2e)("コード表示の札", { timeout: 180_000 }, () => {
         const page = await browser.newPage({ locale: "ja-JP", viewport });
         await page.addInitScript(() => {
           localStorage.setItem("liminalia.studio.tourDone", "1");
-          localStorage.setItem("liminalia.studio.blocks", "0");
+         
           localStorage.setItem("liminalia.studio.fold", "1");
         });
         await page.goto(url);

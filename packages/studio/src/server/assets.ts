@@ -137,7 +137,7 @@ function directReferences(ws: StudioWorkspace, listing: AssetFolderListing[], co
   for (const [file, script] of scripts) for (const r of assetReferences(script, ws.commands, macros)) add(r.folder, r.path, { in: "script", file, line: r.line });
   const seen = new Set<string>();
   for (const r of castAssetReferences(cast.cast)) {
-    const folder = r.folder ?? "fgimage";
+    const folder = r.folder ?? "characters";
     if (seen.has(`${r.who}\0${folder}/${r.path}`)) continue;
     seen.add(`${r.who}\0${folder}/${r.path}`);
     add(folder, r.path, { in: "cast", who: r.who });
@@ -148,9 +148,9 @@ function directReferences(ws: StudioWorkspace, listing: AssetFolderListing[], co
   for (const r of uiAssetReferences(ui)) add(r.folder, r.path, { in: "config", where: r.where });
   for (const r of moreAssetUses(ws, parsedScripts)) add(r.folder, r.path, r.use);
   // 選んだテーマが写した素材（image/themes/<id>/）はそのテーマが読む（lim unused と同じ）
-  const imageFolder = listing.find((f) => f.kind === "image");
+  const imageFolder = listing.find((f) => f.kind === "images");
   if (imageFolder) {
-    for (const file of imageFolder.files) if (assetAlwaysUsed("image", file.path, ui)) add("image", file.path, { in: "config", where: "ui.system.preset" });
+    for (const file of imageFolder.files) if (assetAlwaysUsed("images", file.path, ui)) add("images", file.path, { in: "config", where: "ui.system.preset" });
   }
   return out;
 }

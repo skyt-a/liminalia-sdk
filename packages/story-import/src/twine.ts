@@ -144,24 +144,30 @@ export function importTwine(source: string, o: TwineImportOptions = {}): StoryIm
       const branches: { cond: string | null; body: Seg[] }[] = [];
       const negs: string[] = [];
       for (;;) {
-        const m = /^\((if|else-if|elseif|unless|else):\s*([^)]*)\)\s*\[/.exec(text.slice(i));
-        if (!m || (branches.length === 0 && !["if", "unless"].includes(m[1]!)) || (branches.length > 0 && ["if", "unless"].includes(m[1]!))) break;
-        const hookAt = i + m[0].length - 1;
+        const head = /^\((if|else-if|elseif|unless|else):/i.exec(text.slice(i));
+        if (!head) break;
+        const kind = head[1]!.toLowerCase();
+        if ((branches.length === 0 && !["if", "unless"].includes(kind)) || (branches.length > 0 && ["if", "unless"].includes(kind))) break;
+        const parenEnd = matchClose(i, "(", ")");
+        if (parenEnd < 0) break;
+        const wsHook = /^\s*\[/.exec(text.slice(parenEnd + 1));
+        if (!wsHook) break;
+        const hookAt = parenEnd + wsHook[0].length;
         const end = matchClose(hookAt, "[", "]");
         if (end < 0) break;
         let cond: string | null = null;
-        if (m[1] !== "else") {
-          const c = expr(m[2]!, line);
-          cond = c === null ? "false" : m[1] === "unless" ? `!(${c})` : c;
+        if (kind !== "else") {
+          const c = expr(text.slice(i + head[0].length, parenEnd).trim(), line);
+          cond = c === null ? "false" : kind === "unless" ? `!(${c})` : c;
         }
         branches.push({ cond, body: segments(text.slice(hookAt + 1, end), line) });
         negs.push(cond ?? "");
         line += countLines(text.slice(i, end + 1));
         i = end + 1;
-        if (m[1] === "else") break;
+        if (kind === "else") break;
         // (else:) などは空白か改行を挟んでも続く
         const ws = /^\s*/.exec(text.slice(i))![0];
-        if (/^\((else-if|elseif|else):/.test(text.slice(i + ws.length))) {
+        if (/^\((else-if|elseif|else):/i.test(text.slice(i + ws.length))) {
           line += countLines(ws);
           i += ws.length;
         } else break;
@@ -405,7 +411,9 @@ export function importTwine(source: string, o: TwineImportOptions = {}): StoryIm
 
   let flagCount = 0;
   /** 部品を Node の並びに。リンクは options に（条件分岐の中なら、その枝を通ったかの印を条件にして）集める。 */
-  const toNodes = (segs: readonly Seg[], options: ChoiceNode[], cond: string | null, line: number): Node[] => {
+  const toNodes = (segs: readonly Seg[], options: ChoiceNode[], cond: string | null, line: number, hoistedFlags?: string[]): Node[] => {
+    const isTop = hoistedFlags === undefined;
+    const allFlags = hoistedFlags ?? [];
     const out: Node[] = [];
     let buf = "";
     const flush = () => {
@@ -446,24 +454,27 @@ export function importTwine(source: string, o: TwineImportOptions = {}): StoryIm
         case "if": {
           flush();
           // 枝の中のリンクは、その枝を通ったかの印（temp.twine_l…）で出し分ける（枝の中で条件の変数が変わっても、通った枝のリンクを出す）
-          const flags: string[] = [];
           const branches = seg.branches.map((b) => {
             const flag = `temp.twine_l${++flagCount}`;
+            const branchCond = cond ? `${cond} && ${flag}` : flag;
             const before = options.length;
-            const body = toNodes(b.body, options, flag, line);
+            const insertAt = allFlags.length;
+            const body = toNodes(b.body, options, branchCond, line, allFlags);
             if (options.length > before) {
-              flags.push(flag);
+              allFlags.splice(insertAt, 0, flag);
               body.unshift({ k: "set", target: flag, op: "=", value: "true" });
             }
             return { cond: b.cond, body };
           });
-          for (const f of flags) out.push({ k: "set", target: f, op: "=", value: "false" });
           if (branches.some((b) => b.body.length > 0)) out.push({ k: "if", branches });
           break;
         }
       }
     }
     flush();
+    if (isTop && allFlags.length > 0) {
+      out.unshift(...allFlags.map((f): Node => ({ k: "set", target: f, op: "=", value: "false" })));
+    }
     return out;
   };
 

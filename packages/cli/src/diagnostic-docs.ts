@@ -56,7 +56,7 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "bad-auto-layout": {
     "severity": "エラー",
-    "summary": "liminalia.json の `autoLayout` の形の誤り（人数と立ち位置の数が合わない、知らない `enter` と `exit`、`byCount` のキーが人数でない・名前が空）と、どの立ち絵の枠にも無い立ち位置の名前（`byCount` の書いた側も。6章）",
+    "summary": "liminalia.json の `autoLayout` の形の誤り（人数と立ち位置の数が合わない、知らない `enter` と `exit`、`byCount` のキーが人数でない、または名前が空）と、どの立ち絵の枠にもない立ち位置名（`byCount` の記述側も含む。6章）",
     "section": "9. 構文チェック / 確かめること / 素材とプロジェクトの設定",
     "related": []
   },
@@ -154,13 +154,13 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "bad-for": {
     "severity": "エラー",
-    "summary": "`@for 名前 in 式` の形でない、`game` など変数の頭に付く名前を `@for` の名前にした、配列でも辞書でもない値（数や文字列をそのまま書いたものなど）で繰り返そうとした（8 章）",
+    "summary": "`@for 名前 in 式` の形でない、`game` など変数の先頭に付く名前を `@for` の名前にした、配列でも辞書でもない値（数や文字列をそのまま書いたものなど）で繰り返そうとした（8 章）",
     "section": "9. 構文チェック / 確かめること / 構文",
     "related": []
   },
   "bad-function": {
     "severity": "エラー",
-    "summary": "`@function 名前(引数, …) = 式` の形でない（`@end` で閉じるブロックの形で書いたものは、まとめて一件の誤りとして知らせ、中身が `@return` 一つなら一行の形を修正案にする）、ファイルの一番外側に書いていない、組み込みの関数か別の `@function` と同じ名前にした（8 章）",
+    "summary": "`@function 名前(引数, …) = 式` の形でない（`@end` で閉じるブロックの形で書いたものは、まとめて一件のエラーとして報告し、中身が `@return` 一つなら一行の形を修正案にする）、ファイルの一番外側に書いていない、組み込みの関数か別の `@function` と同じ名前にした（8 章）",
     "section": "9. 構文チェック / 確かめること / 構文",
     "related": [
       "nested-function",
@@ -398,7 +398,7 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "call-without-return": {
     "severity": "警告",
-    "summary": "`@call` の先から `@return` まで到達しない（ファイルの終わりで止まり、呼んだ所へ戻らない）。途中で `@jump` や選択肢で別の場所へ移るものは知らせない",
+    "summary": "`@call` の先から `@return` まで到達しない（ファイルの終わりで止まり、呼んだ所へ戻らない）。途中で `@jump` や選択肢で別の場所へ移るものは警告しない",
     "section": "9. 構文チェック / 確かめること / ジャンプ先",
     "related": []
   },
@@ -410,7 +410,7 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "chapter-card-empty": {
     "severity": "警告",
-    "summary": "番号も題も書かない `@chapter-card` と `@chapter-end` が、どの章にも入らないシナリオにある（何も書かれていない扉が出る。10 章）",
+    "summary": "番号も題も書かない `@chapter-card` と `@chapter-end` が、どの章にも入らないシナリオにある（何も書かれていない章タイトル画面が出る。10 章）",
     "section": "9. 構文チェック / 確かめること / 素材とプロジェクトの設定",
     "related": []
   },
@@ -448,13 +448,13 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "chara-reshow": {
     "severity": "警告",
-    "summary": "立ち絵を消して、本文をはさまずに同じキャラクターを出し直している（消えてまた出るのでちらつく）。全消しと直後の表示を、同じ演出の `@chara … clear=…` にまとめられる場合は、その修正案を付ける。単独の消去など、条件によっては消す行を削除する修正案も付ける。立ち絵セットを替えるもの、`enter` `exit` で動いて出入りするもの、消してから出し直すまでの間に背景の切り替え、暗転、動画、`@wait` を挟むものは知らせない（6 章）",
+    "summary": "立ち絵を消して、本文をはさまずに同じキャラクターを出し直している（消えてまた出るのでちらつく）。全消しと直後の表示を、同じ演出の `@chara … clear=…` にまとめられる場合は、その修正案を付ける。単独の消去など、条件によっては消す行を削除する修正案も付ける。立ち絵セットを替えるもの、`enter` `exit` で動いて出入りするもの、消してから出し直すまでの間に背景の切り替え、暗転、動画、`@wait` を挟むものは警告しない（6 章）",
     "section": "9. 構文チェック / 確かめること / キャラクター",
     "related": []
   },
   "chara-solo": {
     "severity": "情報",
-    "summary": "立ち絵が出ているときの `@chara-hide-all` のすぐ次の行に、`@chara` を書いている。`@chara … solo=true` の一行にまとめる修正案を付ける（一人ずつ見せる書き方をまとめて直すには `lim check --fix chara-solo`）。続けて複数人を出すもの、全消しに `time` 以外を書いたもの、動いて入るもの、表示中の人物の見た目を変えるもの、出す人物が表示中か分からないものは知らせない（6 章）",
+    "summary": "立ち絵が出ているときの `@chara-hide-all` のすぐ次の行に、`@chara` を書いている。`@chara … solo=true` の一行にまとめる修正案を付ける（一人ずつ見せる書き方をまとめて直すには `lim check --fix chara-solo`）。続けて複数人を出すもの、全消しに `time` 以外を書いたもの、動いて入るもの、表示中の人物の見た目を変えるもの、出す人物が表示中か分からないものは報告しない（6 章）",
     "section": "9. 構文チェック / 確かめること / キャラクター",
     "related": []
   },
@@ -603,7 +603,7 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "duplicate-function": {
     "severity": "エラー",
-    "summary": "`@function 名前(引数, …) = 式` の形でない（`@end` で閉じるブロックの形で書いたものは、まとめて一件の誤りとして知らせ、中身が `@return` 一つなら一行の形を修正案にする）、ファイルの一番外側に書いていない、組み込みの関数か別の `@function` と同じ名前にした（8 章）",
+    "summary": "`@function 名前(引数, …) = 式` の形でない（`@end` で閉じるブロックの形で書いたものは、まとめて一件のエラーとして報告し、中身が `@return` 一つなら一行の形を修正案にする）、ファイルの一番外側に書いていない、組み込みの関数か別の `@function` と同じ名前にした（8 章）",
     "section": "9. 構文チェック / 確かめること / 構文",
     "related": [
       "bad-function",
@@ -718,7 +718,7 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "font-no-vertical-metrics": {
     "severity": "警告",
-    "summary": "縦書きの本文のフォントが、縦書きの字送り幅（vmtx）を持たない",
+    "summary": "縦書きの本文フォントに、縦書きの字送り幅（vmtx）がない",
     "section": "9. 構文チェック / 確かめること / 素材とプロジェクトの設定",
     "related": []
   },
@@ -772,7 +772,7 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "html-empty": {
     "severity": "警告",
-    "summary": "中身の無い `@html`、押すとジャンプする要素の無い `wait=true`、`wait=true` の無い `data-jump`",
+    "summary": "中身のない `@html`、クリックでジャンプする要素がない `wait=true`、`wait=true` のない `data-jump`",
     "section": "9. 構文チェック / 確かめること / コマンドとパラメータ",
     "related": [
       "html-wait-without-jump",
@@ -813,7 +813,7 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "html-jump-without-wait": {
     "severity": "警告",
-    "summary": "中身の無い `@html`、押すとジャンプする要素の無い `wait=true`、`wait=true` の無い `data-jump`",
+    "summary": "中身のない `@html`、クリックでジャンプする要素がない `wait=true`、`wait=true` のない `data-jump`",
     "section": "9. 構文チェック / 確かめること / コマンドとパラメータ",
     "related": [
       "html-empty",
@@ -840,7 +840,7 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "html-wait-without-jump": {
     "severity": "警告",
-    "summary": "中身の無い `@html`、押すとジャンプする要素の無い `wait=true`、`wait=true` の無い `data-jump`",
+    "summary": "中身のない `@html`、クリックでジャンプする要素がない `wait=true`、`wait=true` のない `data-jump`",
     "section": "9. 構文チェック / 確かめること / コマンドとパラメータ",
     "related": [
       "html-empty",
@@ -891,7 +891,7 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "map-spot-hidden": {
     "severity": "警告",
-    "summary": "地図で選ぶ画面（`@map-choice`）で、地点の押す範囲のまん中が説明の欄（`panel`）の下に入り、押せない。地点を欄の外へ動かすか、`panel` を地点と重ならない側にする",
+    "summary": "地図で選ぶ画面（`@map-choice`）で、地点のクリック領域の中央が説明パネル（`panel`）の下に入り、クリックできない。地点をパネルの外へ動かすか、`panel` を地点と重ならない側にする",
     "section": "9. 構文チェック / 確かめること / 作品のデータ（プラグインのデータの宣言）",
     "related": []
   },
@@ -942,7 +942,7 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "model-plugin-missing": {
     "severity": "警告",
-    "summary": "cast.json の `model` の種類（`live2d`、`spine`）を描くプラグインを読み込んでおらず、liminalia.json の `plugins` にも無い。綴りの近い種類（`Live2D`）も知らせる。ゲームの画面では画像の立ち絵で表示される（[live2d-spine.md](../live2d-spine.md)）",
+    "summary": "cast.json の `model` の種類（`live2d`、`spine`）を描くプラグインを読み込んでおらず、liminalia.json の `plugins` にもない。綴りの近い種類（`Live2D`）も報告する。ゲームの画面では画像の立ち絵で表示される（[live2d-spine.md](../live2d-spine.md)）",
     "section": "9. 構文チェック / 確かめること / キャラクター",
     "related": []
   },
@@ -956,7 +956,7 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "nested-function": {
     "severity": "エラー",
-    "summary": "`@function 名前(引数, …) = 式` の形でない（`@end` で閉じるブロックの形で書いたものは、まとめて一件の誤りとして知らせ、中身が `@return` 一つなら一行の形を修正案にする）、ファイルの一番外側に書いていない、組み込みの関数か別の `@function` と同じ名前にした（8 章）",
+    "summary": "`@function 名前(引数, …) = 式` の形でない（`@end` で閉じるブロックの形で書いたものは、まとめて一件のエラーとして報告し、中身が `@return` 一つなら一行の形を修正案にする）、ファイルの一番外側に書いていない、組み込みの関数か別の `@function` と同じ名前にした（8 章）",
     "section": "9. 構文チェック / 確かめること / 構文",
     "related": [
       "bad-function",
@@ -1123,13 +1123,13 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "renamed-command": {
     "severity": "エラー",
-    "summary": "名前が変わる前の古い名前で書いたコマンド（`@scene` は今の `@scene-change`）。今の名前に置き換える修正案を出す。プロジェクト全体は `lim migrate` で直す（10 章の「シナリオのフォーマットバージョン」）。同じ名前のマクロがあれば知らせない",
+    "summary": "名前が変わる前の古い名前で書いたコマンド（`@scene` は今の `@scene-change`）。今の名前に置き換える修正案を出す。プロジェクト全体は `lim migrate` で直す（10 章の「シナリオのフォーマットバージョン」）。同じ名前のマクロがあれば報告しない",
     "section": "9. 構文チェック / 確かめること / コマンドとパラメータ",
     "related": []
   },
   "renamed-param": {
     "severity": "警告",
-    "summary": "名前が変わる前の古い名前で書いたパラメータ（`@bg x.jpg fade=1s` は今の `time=1s`）。古い名前のままでも動く。今の名前に置き換える修正案を出す。プロジェクト全体は `lim migrate` で直す（10 章の「シナリオのフォーマットバージョン」）。同じ名前のマクロのパラメータは知らせない",
+    "summary": "名前が変わる前の古い名前で書いたパラメータ（`@bg x.jpg fade=1s` は今の `time=1s`）。古い名前のままでも動く。今の名前に置き換える修正案を出す。プロジェクト全体は `lim migrate` で直す（10 章の「シナリオのフォーマットバージョン」）。同じ名前のマクロのパラメータは報告しない",
     "section": "9. 構文チェック / 確かめること / コマンドとパラメータ",
     "related": []
   },
@@ -1171,7 +1171,7 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "same-as-default": {
     "severity": "情報",
-    "summary": "プロジェクトの既定値（liminalia.json の `commandDefaults`）と同じ値のパラメータ（`500ms` と `0.5s` は同じ）。外す修正案を付ける。コマンドの組み込みの既定値と同じ値は知らせない",
+    "summary": "プロジェクトの既定値（liminalia.json の `commandDefaults`）と同じ値のパラメータ（`500ms` と `0.5s` は同じ）。外す修正案を付ける。コマンド組み込みの既定値と同じ値は報告しない",
     "section": "9. 構文チェック / 確かめること / コマンドとパラメータ",
     "related": []
   },
@@ -1211,13 +1211,13 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "scene-start-no-bg": {
     "severity": "情報",
-    "summary": "ほかのファイルから `@jump` か選択肢で飛んでくるシーン（ラベルかファイルの先頭）の初めに、最初の本文までに背景を決める命令（背景の画像を書いた `@scene-change` や `@bg`、単色の背景）が無い。前のファイルの画面のまま始まり、途中から再生したときと画面が変わる。画像を書かない `@scene-change`（制作画面で作ったシーンの雛形）は背景を決めたと数えない。飛んでくる所がすべて飛ぶ直前（`@if` の中から飛ぶなら `@if` の前も）に背景を決めているときと、`@call`、`call=true` の選択肢、式の飛び先、`@if` やマクロで始まるシーン、下書きのファイル、背景を使わない作品は知らせない",
+    "summary": "ほかのファイルから `@jump` か選択肢で飛んでくるシーン（ラベルかファイルの先頭）の初めに、最初の本文までに背景を決めるコマンド（背景画像を指定した `@scene-change` や `@bg`、単色の背景）がない。前のファイルの画面のまま始まり、途中から再生したときと画面が変わる。画像を書かない `@scene-change`（制作画面で作ったシーンの雛形）は背景を決めたと数えない。飛んでくる所がすべて飛ぶ直前（`@if` の中から飛ぶなら `@if` の前も）に背景を決めているときと、`@call`、`call=true` の選択肢、式のジャンプ先、`@if` やマクロで始まるシーン、下書きのファイル、背景を使わない作品は報告しない",
     "section": "9. 構文チェック / 確かめること / ジャンプ先",
     "related": []
   },
   "script-not-allowed": {
     "severity": "エラー",
-    "summary": "廃止済みの `@script`。台本の式かプラグインのコマンドに書き換える",
+    "summary": "廃止済みの `@script`。シナリオの式かプラグインのコマンドに書き換える",
     "section": "9. 構文チェック / 確かめること / コマンドとパラメータ",
     "related": []
   },
@@ -1245,7 +1245,7 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "space-after-exclamation": {
     "severity": "情報",
-    "summary": "文の途中の `！` `？` の後に全角の空白が無い。閉じ括弧、続く `！？`、`…` `―`、行の終わりの前では空白は要らず、「と」「って」などで受けるとき（`都会！ってこと`）も要らない。半角の空白は全角にそろえる。一行の中の一つずつを知らせ、「まとめて修正」で全部直せる",
+    "summary": "文の途中の `！` `？` の後に全角の空白が無い。閉じ括弧、続く `！？`、`…` `―`、行の終わりの前では空白は要らず、「と」「って」などで受けるとき（`都会！ってこと`）も要らない。半角の空白は全角にそろえる。行内の該当箇所ごとに報告し、「まとめて修正」で一括修正できる",
     "section": "9. 構文チェック / 約物（括弧、句読点、記号）",
     "related": []
   },
@@ -1474,7 +1474,7 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "uninitialized-variable": {
     "severity": "警告",
-    "summary": "初期値が無く、`+=` などで前の値から計算するだけの変数を読んでいる（その計算より前にその行へ来ると、値の無いまま読む。8 章）。直すには `variables` に初期値を書く（`temp.` は先に `=` で値を入れる）。前の行で値を入れていないローカル変数を `@let x += 1` などで計算する行も知らせる（直すには前の行に `@let x = 0` を書く）",
+    "summary": "初期値がなく、`+=` などで前の値から計算するだけの変数を読んでいる（その計算より前にその行へ来ると、値のないまま読む。8 章）。直すには `variables` に初期値を書く（`temp.` は先に `=` で値を入れる）。前の行で値を入れていないローカル変数を `@let x += 1` などで計算する行も警告する（直すには前の行に `@let x = 0` を書く）",
     "section": "9. 構文チェック / 確かめること / コマンドとパラメータ",
     "related": []
   },
@@ -1488,6 +1488,14 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
       "unknown-position"
     ]
   },
+  "unknown-archive-entry": {
+    "severity": "エラー",
+    "summary": "標準の調べる場所（`@investigate`）と図鑑（`@archive-unlock` など）の名前が、作品のデータ（`data/investigation.json`、`data/archive.json`）にない。視点や段の名前がないときも報告する。実行中に見つけたものは実行時診断として報告する（図鑑は警告）",
+    "section": "9. 構文チェック / 確かめること / 作品のデータ（プラグインのデータの宣言）",
+    "related": [
+      "unknown-investigation"
+    ]
+  },
   "unknown-cast": {
     "severity": "エラー",
     "summary": "cast.json に無いキャラクター、立ち絵セット、差分、立ち位置",
@@ -1496,14 +1504,6 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
       "unknown-appearance",
       "unknown-variant",
       "unknown-position"
-    ]
-  },
-  "unknown-codex-entry": {
-    "severity": "エラー",
-    "summary": "標準の調べる場所（`@investigate`）と図鑑（`@codex-unlock` など）の名前が、作品のデータ（`data/investigation.json`、`data/codex.json`）に無い。視点や段の名前が無いときも知らせる。実行中に見つけたものは実行時の診断として知らせる（図鑑は警告）",
-    "section": "9. 構文チェック / 確かめること / 作品のデータ（プラグインのデータの宣言）",
-    "related": [
-      "unknown-investigation"
     ]
   },
   "unknown-command": {
@@ -1560,10 +1560,10 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "unknown-investigation": {
     "severity": "エラー",
-    "summary": "標準の調べる場所（`@investigate`）と図鑑（`@codex-unlock` など）の名前が、作品のデータ（`data/investigation.json`、`data/codex.json`）に無い。視点や段の名前が無いときも知らせる。実行中に見つけたものは実行時の診断として知らせる（図鑑は警告）",
+    "summary": "標準の調べる場所（`@investigate`）と図鑑（`@archive-unlock` など）の名前が、作品のデータ（`data/investigation.json`、`data/archive.json`）にない。視点や段の名前がないときも報告する。実行中に見つけたものは実行時診断として報告する（図鑑は警告）",
     "section": "9. 構文チェック / 確かめること / 作品のデータ（プラグインのデータの宣言）",
     "related": [
-      "unknown-codex-entry"
+      "unknown-archive-entry"
     ]
   },
   "unknown-item": {
@@ -1715,7 +1715,7 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "unused-ignore": {
     "severity": "情報",
-    "summary": "何も黙らせなかった `lim-ignore`（次の行かファイルに、その code の警告と情報が無い。code の綴り違いや、エラーを黙らせようとしたものも含む）。行を消す修正案を付ける。`lim check` と Studio のチェックのように、プロジェクト全体を見るときだけ知らせる",
+    "summary": "何も黙らせなかった `lim-ignore`（次の行かファイルに、その code の警告と情報が無い。code の綴り違いや、エラーを黙らせようとしたものも含む）。行を消す修正案を付ける。`lim check` と Studio のチェックのように、プロジェクト全体を見るときだけ報告する",
     "section": "9. 構文チェック / 診断を黙らせる（`lim-ignore` と `check.severity`）",
     "related": []
   },
@@ -1744,7 +1744,7 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "voice-lock-duplicate": {
     "severity": "警告、エラー",
-    "summary": "ボイスの番号の固定の誤り。番号が決まっていない台詞（再生されない）、今のシナリオに無い台詞の番号、複数の台詞に振られた同じ番号（10 章）",
+    "summary": "ボイス番号固定の誤り。番号が決まっていない台詞（再生されない）、今のシナリオにない台詞の番号、複数の台詞に振られた同じ番号（10 章）",
     "section": "9. 構文チェック / 確かめること / 素材とプロジェクトの設定",
     "related": [
       "voice-unlocked",
@@ -1753,7 +1753,7 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "voice-lock-outdated": {
     "severity": "警告、エラー",
-    "summary": "ボイスの番号の固定の誤り。番号が決まっていない台詞（再生されない）、今のシナリオに無い台詞の番号、複数の台詞に振られた同じ番号（10 章）",
+    "summary": "ボイス番号固定の誤り。番号が決まっていない台詞（再生されない）、今のシナリオにない台詞の番号、複数の台詞に振られた同じ番号（10 章）",
     "section": "9. 構文チェック / 確かめること / 素材とプロジェクトの設定",
     "related": [
       "voice-unlocked",
@@ -1762,7 +1762,7 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
   },
   "voice-unlocked": {
     "severity": "警告、エラー",
-    "summary": "ボイスの番号の固定の誤り。番号が決まっていない台詞（再生されない）、今のシナリオに無い台詞の番号、複数の台詞に振られた同じ番号（10 章）",
+    "summary": "ボイス番号固定の誤り。番号が決まっていない台詞（再生されない）、今のシナリオにない台詞の番号、複数の台詞に振られた同じ番号（10 章）",
     "section": "9. 構文チェック / 確かめること / 素材とプロジェクトの設定",
     "related": [
       "voice-lock-outdated",

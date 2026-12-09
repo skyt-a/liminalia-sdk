@@ -824,20 +824,20 @@ export const STD_COMMANDS_EN: Readonly<Record<string, CommandEnglish>> = {
     params: { id: "Name of the investigation" },
     keywords: ["investigate again", "clear investigated marks"],
   },
-  // ---- 図鑑（codex.ts） ----
-  "codex-unlock": {
-    summary: "Unlock a codex entry (or one of its sections). Not needed for entries that unlock through a condition (if)",
+  // ---- 図鑑（archive.ts） ----
+  "archive-unlock": {
+    summary: "Unlock an archive entry (or one of its sections). Not needed for entries that unlock through a condition (if)",
     params: {
-      id: "Entry name (an id from entries in data/codex.json)",
+      id: "Entry name (an id from entries in data/archive.json)",
       section: "Section name (an id from sections, or its number). Only the entry is unlocked if omitted",
       notify: "Show a notice at the edge of the screen that it was unlocked",
     },
-    keywords: ["codex", "records", "notebook", "term", "unlock", "add entry"],
+    keywords: ["archive", "records", "notebook", "term", "unlock", "add entry"],
   },
-  codex: {
-    summary: "Open the codex screen and wait until it closes. With an entry name, it opens to that entry",
+  archive: {
+    summary: "Open the archive screen and wait until it closes. With an entry name, it opens to that entry",
     params: { id: "Name of the entry to show first (the list if omitted)" },
-    keywords: ["codex", "records", "notebook", "glossary", "open"],
+    keywords: ["archive", "records", "notebook", "glossary", "open"],
   },
 };
 

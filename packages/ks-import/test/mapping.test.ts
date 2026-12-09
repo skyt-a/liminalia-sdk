@@ -9,7 +9,7 @@ const stamp: CommandSpec = {
   summary: "スタンプ",
   positional: ["image"],
   params: {
-    image: { type: { kind: "asset", folder: "image" }, required: true, doc: "画像" },
+    image: { type: { kind: "asset", folder: "images" }, required: true, doc: "画像" },
     x: { type: { kind: "number" }, default: "640", doc: "横" },
     "fade-in": { type: { kind: "duration" }, default: "0ms", doc: "出す時間" },
     secret: { type: { kind: "string" }, doc: ".ks に対応なし" },

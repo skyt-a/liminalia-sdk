@@ -1,55 +1,98 @@
 /*
  * 立ち絵の位置調整画面（開発サーバーの /__liminalia/cast。制作画面では「キャラクター」のタブの「位置」に ?embed=1 で入る）。
- * 制作画面と同じ決まり: 色は Radix Colors（sage・teal）、文字の大きさは 12・14・16px、線は 0.5px、角丸は 4・6・10px。
+ * 制作画面（Liminalia Studio — Atmospheric Glass、DESIGN.md）と色・角丸・ボタン・入力欄・境界線をそろえる。
  * 立ち絵を置く舞台だけは、ゲームの画面に近づけるため、配色にかかわらず暗い。暗い配色は html の dark-theme（main.ts が付ける）。
  * 左右の欄の幅は、境目をドラッグして変えられる（--left・--right。main.ts が覚える）。
  */
-@import "@radix-ui/colors/sage.css";
-@import "@radix-ui/colors/sage-dark.css";
-@import "@radix-ui/colors/teal.css";
-@import "@radix-ui/colors/teal-dark.css";
-@import "@radix-ui/colors/red.css";
-@import "@radix-ui/colors/red-dark.css";
-@import "@radix-ui/colors/amber.css";
-@import "@radix-ui/colors/amber-dark.css";
-@import "@radix-ui/colors/grass.css";
-@import "@radix-ui/colors/grass-dark.css";
 @import "@radix-ui/colors/black-alpha.css";
 @import "@radix-ui/colors/white-alpha.css";
 
 :root {
-  --sheet: var(--sage-1);
-  --paper: var(--sage-2);
-  --el-hover: var(--sage-4);
-  --rule: var(--sage-6);
-  --rule-strong: var(--sage-7);
-  --rule-hover: var(--sage-8);
-  --ink: var(--sage-12);
-  --ink-soft: var(--sage-11);
-  --cue: var(--teal-11);
-  --cue-wash: var(--teal-3);
-  --cue-focus: var(--teal-8);
-  --cue-solid: var(--teal-9);
-  --cue-solid-hover: var(--teal-10);
-  --mark: var(--red-11);
-  --warn: var(--amber-11);
-  --warn-wash: var(--amber-3);
-  --ok: var(--grass-11);
-  --stage: var(--black-a12);
-  --stage-line: var(--white-a7);
+  /* Atmospheric Glass — Morning Prism (Light) */
+  --canvas-bg: #f5f4fb;
+  --bg0: rgb(252 251 255 / 0.76);
+  --bg1: rgb(255 255 255 / 0.90);
+  --bg2: rgb(243 241 251 / 0.80);
+  --bg3: rgb(233 230 245 / 0.86);
+  --glass-pane: rgb(255 255 255 / 0.88);
+  --glass-surface: rgb(255 255 255 / 0.94);
+  --bg-glass-strong: rgb(255 255 255 / 0.94);
+  --glass-specular: rgb(255 255 255 / 0.96);
+  --ln: rgb(28 25 58 / 0.09);
+  --ln2: rgb(28 25 58 / 0.15);
+  --ln-hover: rgb(28 25 58 / 0.26);
+  --ink: #16172a;
+  --ink2: #565874;
+  --ac: #4c62e6;
+  --ac-solid: #5b76f5;
+  --ac-solid-hover: #4c64e6;
+  --ac-prism: #b878ae;
+  --ac-soft: rgb(91 118 245 / 0.12);
+  --ac-sel: rgb(91 118 245 / 0.21);
+  --ac-line: rgb(91 118 245 / 0.34);
+  --mark: #dc2626;
+  --warn: #b45309;
+  --warn-wash: rgb(245 158 11 / 0.16);
+  --ok: #047857;
+  --on-solid: #fff;
+  --stage: #090d16;
+  --stage-line: rgb(255 255 255 / 0.18);
+  --stage-window: rgb(9 13 22 / 0.84);
+  --shadow-primary: 0 4px 16px -2px rgb(91 118 245 / 0.36), inset 0 1px 0 rgb(255 255 255 / 0.34);
+  --shadow-dialog: 0 32px 80px -16px rgb(15 23 42 / 0.28), 0 8px 24px -4px rgb(15 23 42 / 0.10), inset 0 1px 0 var(--glass-specular);
+  --backdrop-bg: rgb(18 16 38 / 0.36);
+  --blur-glass: blur(12px) saturate(1.3);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --body: "Zen Kaku Gothic New", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --fs-s: 12px;
   --fs-m: 14px;
   --fs-l: 16px;
   --line: 0.5px;
-  --r-s: 4px;
-  --r-m: 6px;
-  --r-l: 10px;
-  --left: 288px;
-  --right: 256px;
+  --r-s: 8px;
+  --r-m: 10px;
+  --r-l: 14px;
+  --left: 304px;
+  --right: 264px;
   color-scheme: light;
 }
+
 :root.dark-theme {
   color-scheme: dark;
+  /* Atmospheric Glass — Deep Obsidian Aurora (Dark) */
+  --canvas-bg: #0c0d18;
+  --bg0: rgb(17 18 32 / 0.62);
+  --bg1: rgb(24 25 43 / 0.74);
+  --bg2: rgb(35 36 60 / 0.70);
+  --bg3: rgb(47 48 76 / 0.82);
+  --glass-pane: rgb(20 21 37 / 0.84);
+  --glass-surface: rgb(25 26 45 / 0.90);
+  --bg-glass-strong: rgb(29 30 53 / 0.90);
+  --glass-specular: rgb(255 255 255 / 0.14);
+  --ln: rgb(232 230 250 / 0.11);
+  --ln2: rgb(232 230 250 / 0.18);
+  --ln-hover: rgb(232 230 250 / 0.30);
+  --ink: #f4f3fc;
+  --ink2: #9fa0be;
+  --ac: #a5b4fc;
+  --ac-solid: #6c84ff;
+  --ac-solid-hover: #8196ff;
+  --ac-prism: #c986be;
+  --ac-soft: rgb(108 132 255 / 0.20);
+  --ac-sel: rgb(138 156 255 / 0.28);
+  --ac-line: rgb(138 156 255 / 0.42);
+  --mark: #fca5a5;
+  --warn: #fcd34d;
+  --warn-wash: rgb(245 158 11 / 0.18);
+  --ok: #6ee7b7;
+  --stage: #0c0d18;
+  --shadow-primary: 0 4px 20px -2px rgb(108 132 255 / 0.48), inset 0 1px 0 rgb(255 255 255 / 0.28);
+  --shadow-dialog: 0 36px 90px -14px rgb(0 0 0 / 0.82), 0 10px 28px rgb(0 0 0 / 0.52), inset 0 1px 0 rgb(255 255 255 / 0.20);
+  --backdrop-bg: rgb(3 6 14 / 0.64);
+}
+
+* {
+  box-sizing: border-box;
 }
 
 [hidden] {
@@ -60,9 +103,41 @@ html,
 body {
   margin: 0;
   height: 100%;
-  background: var(--sheet);
+  background: var(--canvas-bg);
   color: var(--ink);
-  font: var(--fs-m) / 1.5 "Zen Kaku Gothic New", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", system-ui, sans-serif;
+  font-family: var(--body);
+  font-size: var(--fs-m);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.embedded body {
+  background: transparent;
+}
+
+::selection {
+  background: var(--ac-sel);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--ln2);
+  border-radius: var(--r-l);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--ln2) transparent;
+  }
 }
 
 .caster {
@@ -83,14 +158,14 @@ body {
   align-items: center;
   gap: 8px;
   min-height: 44px;
-  padding: 0 8px 0 16px;
-  background: var(--paper);
-  border-bottom: var(--line) solid var(--rule);
+  padding: 0 16px;
+  background: var(--glass-surface);
+  border-bottom: var(--line) solid var(--ln);
 }
 .bar h1 {
   margin: 0;
   font-size: var(--fs-l);
-  font-weight: 600;
+  font-weight: 700;
 }
 /* 制作画面の中では、題と遊ぶ画面への入口は制作画面が持つ */
 .embedded .bar h1,
@@ -102,20 +177,28 @@ body {
   flex: 1;
 }
 .muted {
-  color: var(--ink-soft);
+  color: var(--ink2);
   font-size: var(--fs-s);
 }
+#scale {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
 .dirty {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--warn-wash);
   color: var(--warn);
   font-size: var(--fs-s);
-  font-weight: 600;
+  font-weight: 700;
 }
 .writeback {
   grid-area: note;
   padding: 8px 16px;
-  background: var(--cue-wash);
-  color: var(--cue);
-  border-bottom: var(--line) solid var(--rule);
+  background: var(--ac-soft);
+  color: var(--ac);
+  border-bottom: var(--line) solid var(--ln);
+  font-size: var(--fs-s);
 }
 .writeback.warn {
   background: var(--warn-wash);
@@ -125,17 +208,18 @@ body {
 .panel {
   position: relative;
   overflow: auto;
-  padding: 12px 16px 16px;
-  background: var(--sheet);
+  padding: 14px 16px 20px;
+  background: var(--glass-pane);
 }
 .panel:first-of-type {
   grid-area: left;
-  border-right: var(--line) solid var(--rule);
+  border-right: var(--line) solid var(--ln);
 }
 .panel:last-of-type {
   grid-area: right;
-  border-left: var(--line) solid var(--rule);
+  border-left: var(--line) solid var(--ln);
 }
+
 /* 欄の幅を変えるつまみ（境目の上に細く重ねる。欄と同じ格子の区画に置く） */
 .splitter {
   position: relative;
@@ -169,20 +253,24 @@ body {
   bottom: 0;
   left: -1px;
   width: 2px;
-  background: var(--cue-solid);
+  background: var(--ac-solid);
 }
+
 .panel h2,
 .dialog h2 {
-  margin: 0 0 8px;
-  font-size: var(--fs-m);
-  font-weight: 600;
+  margin: 0 0 10px;
+  font-size: var(--fs-s);
+  font-weight: 700;
+  color: var(--ink2);
 }
 .panel h2:not(:first-child) {
-  margin-top: 24px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: var(--line) solid var(--ln);
 }
 .row {
   display: grid;
-  grid-template-columns: 6em minmax(0, 1fr) auto;
+  grid-template-columns: 5.5em minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
   margin: 8px 0;
@@ -192,7 +280,8 @@ body {
 }
 .row > span:first-child,
 .row > label:first-child {
-  color: var(--ink-soft);
+  color: var(--ink2);
+  font-size: var(--fs-s);
 }
 .buttons {
   display: flex;
@@ -202,58 +291,97 @@ body {
 select,
 input[type="text"],
 input[type="number"] {
-  box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  height: 28px;
+  height: 30px;
   padding: 0 8px;
-  border: var(--line) solid var(--rule-strong);
+  border: var(--line) solid var(--ln2);
   border-radius: var(--r-m);
-  background: var(--sheet);
+  background: var(--bg1);
   color: var(--ink);
   font: inherit;
+  font-size: var(--fs-s);
+  transition: border-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out), background-color 140ms var(--ease-out);
+}
+select:hover,
+input[type="text"]:hover,
+input[type="number"]:hover {
+  border-color: var(--ln-hover);
+}
+select:focus,
+input[type="text"]:focus,
+input[type="number"]:focus {
+  border-color: var(--ac-solid);
+  box-shadow: 0 0 0 3px var(--ac-soft);
+  outline: none;
 }
 input[type="number"] {
   text-align: right;
+  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
 }
 input[type="range"],
 input[type="checkbox"] {
-  accent-color: var(--cue-solid);
+  accent-color: var(--ac-solid);
 }
+
 button {
-  height: 28px;
-  padding: 0 10px;
-  border: var(--line) solid var(--rule-strong);
+  height: 30px;
+  padding: 0 12px;
+  border: var(--line) solid var(--ln2);
   border-radius: var(--r-m);
-  background: var(--sheet);
+  background: var(--bg1);
   color: var(--ink);
   font: inherit;
+  font-size: var(--fs-s);
+  font-weight: 500;
+  line-height: 1;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color 120ms var(--ease-out), border-color 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+.row > button,
+.row .buttons > button {
+  width: 30px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  color: var(--ink2);
+}
+.row > button:hover:not(:disabled),
+.row .buttons > button:hover:not(:disabled) {
+  color: var(--ink);
 }
 button:hover:not(:disabled) {
-  background: var(--el-hover);
-  border-color: var(--rule-hover);
+  background: var(--bg2);
+  border-color: var(--ln-hover);
 }
 button:disabled {
-  color: var(--ink-soft);
-  border-color: var(--rule);
+  color: var(--ink2);
+  background: var(--bg1);
+  border-color: var(--ln);
+  opacity: 0.52;
   cursor: default;
+  box-shadow: none;
 }
 button.primary {
-  background: var(--cue-solid);
-  border-color: var(--cue-solid);
-  color: #fff;
+  background: linear-gradient(135deg, var(--ac-solid), var(--ac-prism));
+  border-color: transparent;
+  color: var(--on-solid);
+  font-weight: 700;
+  box-shadow: var(--shadow-primary);
 }
 button.primary:hover:not(:disabled) {
-  background: var(--cue-solid-hover);
-  border-color: var(--cue-solid-hover);
+  background: linear-gradient(135deg, var(--ac-solid-hover), var(--ac-prism));
+  border-color: transparent;
+  filter: brightness(1.06);
 }
 button.primary:disabled {
-  background: var(--el-hover);
-  border-color: var(--rule);
-  color: var(--ink-soft);
+  background: var(--bg2);
+  border-color: var(--ln);
+  color: var(--ink2);
+  box-shadow: none;
+  filter: none;
 }
 button.wide {
   display: block;
@@ -261,18 +389,23 @@ button.wide {
   margin-top: 8px;
 }
 button:focus-visible,
-input:focus-visible,
-select:focus-visible {
-  outline: 2px solid var(--cue-focus);
-  outline-offset: 1px;
+input[type="checkbox"]:focus-visible,
+input[type="range"]:focus-visible {
+  outline: 2px solid var(--ac-solid);
+  outline-offset: 2px;
 }
 .link {
-  color: var(--cue);
+  color: var(--ac);
   font-size: var(--fs-s);
+  text-decoration: none;
 }
+.link:hover {
+  text-decoration: underline;
+}
+
 .range {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 64px;
+  grid-template-columns: minmax(0, 1fr) 62px;
   gap: 8px;
   align-items: center;
   min-width: 0;
@@ -290,18 +423,26 @@ select:focus-visible {
 }
 .numbers label span {
   display: block;
-  margin-bottom: 2px;
-  color: var(--ink-soft);
+  margin-bottom: 4px;
+  color: var(--ink2);
   font-size: var(--fs-s);
 }
 .check {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: flex-start;
+  gap: 8px;
   margin-top: 8px;
+  font-size: var(--fs-s);
+  line-height: 1.45;
+  cursor: pointer;
+}
+.check input[type="checkbox"] {
+  flex: none;
+  margin: 2px 0 0;
 }
 .check.disabled {
-  color: var(--ink-soft);
+  color: var(--ink2);
+  cursor: default;
 }
 .note {
   margin: 8px 0;
@@ -329,15 +470,17 @@ select:focus-visible {
 .stage-frame {
   position: relative;
   flex: none;
-  box-shadow: 0 0 0 var(--line) var(--stage-line);
+  box-shadow: 0 0 0 var(--line) var(--stage-line), 0 12px 40px rgb(0 0 0 / 0.45);
 }
-.stage-frame.clip-game { overflow: hidden; }
+.stage-frame.clip-game {
+  overflow: hidden;
+}
 .stage {
   --s: 1;
   position: absolute;
   left: 0;
   top: 0;
-  background: var(--black-a12);
+  background: var(--stage);
   transform-origin: 0 0;
   transform: scale(var(--s));
   user-select: none;
@@ -350,7 +493,7 @@ select:focus-visible {
   z-index: 5;
   pointer-events: none;
   outline: calc(1px / var(--s)) solid var(--white-a7);
-  box-shadow: 0 0 0 100000px var(--black-a9);
+  box-shadow: 0 0 0 100000px rgb(9 13 22 / 0.78);
 }
 .stage .bg {
   position: absolute;
@@ -366,7 +509,9 @@ select:focus-visible {
   background-image: linear-gradient(var(--white-a4) calc(1px / var(--s)), transparent calc(1px / var(--s))), linear-gradient(90deg, var(--white-a4) calc(1px / var(--s)), transparent calc(1px / var(--s)));
   background-size: 25% 25%;
 }
-.stage.game-preview .grid { display: none; }
+.stage.game-preview .grid {
+  display: none;
+}
 .stage .game-overlay {
   /* iframe と中の文書の配色が違うと、Chromium が透明な背景を白で埋める。 */
   color-scheme: light;
@@ -405,10 +550,12 @@ select:focus-visible {
   position: absolute;
   left: 0;
   top: 0;
-  padding: calc(2px / var(--s)) calc(6px / var(--s));
-  border-radius: calc(4px / var(--s));
-  background: var(--black-a10);
+  padding: calc(3px / var(--s)) calc(8px / var(--s));
+  border: calc(0.5px / var(--s)) solid rgb(255 255 255 / 0.16);
+  border-radius: calc(6px / var(--s));
+  background: var(--stage-window);
   color: var(--white-a12);
+  font-family: var(--mono);
   font-size: calc(12px / var(--s));
   line-height: 1.4;
   white-space: nowrap;
@@ -417,15 +564,15 @@ select:focus-visible {
 .target {
   position: absolute;
   box-sizing: border-box;
-  outline: calc(1px / var(--s)) dashed var(--white-a10);
+  outline: calc(1px / var(--s)) dashed rgb(255 255 255 / 0.72);
   cursor: move;
 }
 .target:focus-visible {
-  outline: calc(1px / var(--s)) solid var(--teal-9);
+  outline: calc(1.5px / var(--s)) solid var(--ac-solid);
 }
 .target .label {
   top: auto;
-  bottom: calc(100% + 4px / var(--s));
+  bottom: calc(100% + 6px / var(--s));
 }
 .handle {
   --h: calc(12px / var(--s));
@@ -433,9 +580,10 @@ select:focus-visible {
   width: var(--h);
   height: var(--h);
   box-sizing: border-box;
-  border-radius: calc(2px / var(--s));
-  background: var(--white-a12);
-  border: calc(1px / var(--s)) solid var(--teal-9);
+  border-radius: calc(3px / var(--s));
+  background: #fff;
+  border: calc(1.5px / var(--s)) solid var(--ac-solid);
+  box-shadow: 0 calc(1px / var(--s)) calc(3px / var(--s)) rgb(0 0 0 / 0.45);
 }
 .handle[data-handle="nw"] { left: calc(var(--h) / -2); top: calc(var(--h) / -2); cursor: nwse-resize; }
 .handle[data-handle="n"] { left: calc(50% - var(--h) / 2); top: calc(var(--h) / -2); cursor: ns-resize; }
@@ -460,8 +608,8 @@ select:focus-visible {
   align-items: center;
   min-height: 28px;
   padding: 4px 16px;
-  background: var(--paper);
-  border-top: var(--line) solid var(--rule);
+  background: var(--glass-surface);
+  border-top: var(--line) solid var(--ln);
   color: var(--ok);
   font-size: var(--fs-s);
   white-space: pre-wrap;
@@ -475,16 +623,25 @@ select:focus-visible {
 
 /* ---- 差分を足す ---- */
 .dialog {
-  width: 520px;
-  padding: 20px 24px;
-  border: var(--line) solid var(--rule);
-  border-radius: 12px;
-  background: var(--sheet);
+  width: min(520px, 94vw);
+  padding: 24px 28px;
+  border: var(--line) solid var(--ln2);
+  border-radius: 20px;
+  background: var(--bg-glass-strong);
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
   color: var(--ink);
-  box-shadow: 0 8px 24px var(--black-a3), 0 2px 6px var(--black-a2);
+  box-shadow: var(--shadow-dialog);
+}
+.dialog h2 {
+  font-size: var(--fs-l);
+  color: var(--ink);
+  margin-bottom: 12px;
 }
 .dialog::backdrop {
-  background: var(--black-a6);
+  background: var(--backdrop-bg);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
 }
 .drop {
   display: grid;
@@ -492,23 +649,24 @@ select:focus-visible {
   justify-items: center;
   margin-bottom: 12px;
   padding: 16px;
-  border: var(--line) dashed var(--cue);
+  border: var(--line) dashed var(--ac-line);
   border-radius: var(--r-l);
-  background: var(--cue-wash);
+  background: var(--ac-soft);
   text-align: center;
 }
 .drop.active {
-  background: var(--teal-4);
+  background: var(--ac-sel);
 }
 .drop p {
   margin: 0;
-  color: var(--cue);
+  color: var(--ac);
+  font-size: var(--fs-s);
 }
 .drop img {
   max-width: 100%;
   max-height: 200px;
   border-radius: var(--r-s);
-  background: repeating-conic-gradient(var(--sage-4) 0% 25%, var(--sage-2) 0% 50%) 50% / 16px 16px;
+  background: repeating-conic-gradient(var(--bg3) 0% 25%, var(--bg2) 0% 50%) 50% / 16px 16px;
 }
 .path {
   display: flex;
@@ -535,6 +693,10 @@ select:focus-visible {
     height: 40px;
     min-width: 40px;
   }
+  .row > button,
+  .row .buttons > button {
+    width: 40px;
+  }
   input[type="checkbox"] {
     flex: none;
     width: 20px;
@@ -543,6 +705,7 @@ select:focus-visible {
   }
   .check {
     min-height: 40px;
+    align-items: center;
     margin-top: 0;
   }
   .stage {
@@ -605,7 +768,7 @@ select:focus-visible {
   .panel:last-of-type {
     overflow: visible;
     border: 0;
-    border-top: var(--line) solid var(--rule);
+    border-top: var(--line) solid var(--ln);
   }
   .panel:first-of-type {
     order: 3;
@@ -640,7 +803,7 @@ select:focus-visible {
     bottom: 0;
     width: 58%;
     height: auto;
-    border-left: var(--line) solid var(--rule);
+    border-left: var(--line) solid var(--ln);
   }
   .panel,
   .panel:first-of-type,

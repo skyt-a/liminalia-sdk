@@ -16,8 +16,12 @@ import { consultProject } from "./consult/project.ts";
 import { ConsultService, type ConsultPick } from "./consult/service.ts";
 import { DEFAULT_COVERAGE_RUNS } from "@liminalia/runtime";
 import { RoutineRunner } from "./routines/runner.ts";
+import { PlaytestRunner } from "./playtest/runner.ts";
 import { textReport } from "./stats.ts";
 import { readStudioState } from "./studio-state.ts";
+import { characterBrief, workspaceCharacterSource } from "./character/ask.ts";
+import { characterTaskInstructions } from "./character/prompt.ts";
+import { CHARACTER_UNREACHABLE } from "./consult-request.ts";
 import { referenceInfo } from "./reference-info.ts";
 import type { ReferenceInfo } from "../protocol.ts";
 import { hashText, isFileName, StudioError, type StudioWorkspace } from "./workspace.ts";
@@ -33,6 +37,16 @@ import { hashText, isFileName, StudioError, type StudioWorkspace } from "./works
  * - LIMINALIA_AGENTS_OFF=1: 使わない（制限付きで開いた作品など）
  * 作者が足すエージェントは <置き場所>/../agents.json（{ agents: [{ name, protocol: "acp"|"cli", command, args }] }）。
  */
+
+/**
+ * 相談を開く頼み。mcp は、相談でも使わせる道具を持つ MCP（script は依存の無い .mjs の絶対パス、args はその引数、tools は使わせる道具の名前）。
+ * lim を動かせない所では渡さない（会話の tools が false になる）。
+ */
+export interface ConsultOpen {
+  instructions: string;
+  options?: Record<string, string>;
+  mcp?: { name: string; script: string; args: string[]; tools: readonly string[] };
+}
 
 interface LimLaunch {
   command: string;
@@ -143,11 +157,13 @@ export interface AgentsApi {
    */
   resolvePicks(raw: readonly unknown[], except?: readonly string[]): Promise<ConsultPick[]>;
   /** 相談の会話を開く（エージェントの定義の確認と、選んだ項目の確かめを含む。プラグインの ctx.agents.consult と同じ）。 */
-  openConsult(id: string, o: { instructions: string; options?: Record<string, string> }): Promise<ConsultSession>;
+  openConsult(id: string, o: ConsultOpen): Promise<ConsultSession>;
   /** 相談（読み取りだけの頼み。記録は依頼と同じ TaskManager に載る）。 */
   consult(): ConsultService;
   /** 定期実行（実行と結果の記録。時計は制作画面が持つ。AI の読み直しは相談の口を直に使い、依頼の記録は作らない）。 */
   routines(): RoutineRunner;
+  /** AI でテストプレイ（AI の読者が作品を遊ぶ順に読む。実行と記録。読者は相談の口を直に使い、依頼の記録は作らない）。 */
+  playtests(): PlaytestRunner;
   /** プラグインの ctx.agents（相談の口）。 */
   forPlugins(): StudioAgents;
   /** 反映の「元に戻す」の控え（.liminalia/adopt-undo。./agent-adopt-undo.ts）。 */
@@ -178,6 +194,7 @@ export function agentsApi(project: Project, workspace: () => Promise<StudioWorks
   let manager: TaskManager | null = null;
   let consult: ConsultService | null = null;
   let routineRunner: RoutineRunner | null = null;
+  let playtestRunner: PlaytestRunner | null = null;
   /** 項目とログインの見立て。エージェントが答えたものだけ覚える（起動できない、ログインが要る、答えないものは次に聞き直す）。 */
   const optionCache: Record<string, Promise<{ options: AgentOption[]; login: LoginState }>> = {};
   /** プロジェクトの指示（依頼に添えるのは、手元で aiInstructionsInTasks を入にしたときだけ）。 */
@@ -322,6 +339,13 @@ export function agentsApi(project: Project, workspace: () => Promise<StudioWorks
         approvalRules: (agentId) => (readStudioState(project).aiApprovalRules ?? []).filter((r) => r.agent === agentId),
         // 依頼の前置きに添えるプロジェクトの指示（次にエージェントを起動するときから効く）
         projectInstructions: taskInstructions,
+        // キャラクター依頼の前置き（キャラクターの定義・メモ・台詞・話の範囲までの話）
+        characterInstructions: async (ask, signal) => {
+          const src = workspaceCharacterSource(await workspace(), () => readStudioState(project).castNotes ?? {});
+          const brief = await characterBrief(src, ask, ask.name, signal);
+          if (!brief) throw new Error(CHARACTER_UNREACHABLE);
+          return characterTaskInstructions(brief);
+        },
       });
       return manager;
     },
@@ -395,7 +419,9 @@ export function agentsApi(project: Project, workspace: () => Promise<StudioWorks
       if (!def) throw new Error(`エージェント ${id} が見つかりません`);
       // 選んだ値は、そのエージェントが出した候補にあるものだけ使う。承認の設定は依頼のもの（相談は読み取りだけで、承認を求めない）
       const { options } = pickOptions((await this.options(id)).filter((x) => x.id !== APPROVAL_OPTION_ID), o.options);
-      return startConsult(def, { instructions: o.instructions, options, env });
+      // 渡す MCP は、lim と同じ動かし方（Node か、Node として動く Electron）で、依存の無い .mjs を動かす
+      const mcp = o.mcp && lim ? { name: o.mcp.name, command: lim.command, args: [o.mcp.script, ...o.mcp.args], env: { ...(lim.env ?? {}) }, tools: o.mcp.tools } : undefined;
+      return startConsult(def, { instructions: o.instructions, options, env, ...(mcp ? { mcp } : {}) });
     },
     consult() {
       consult ??= new ConsultService({
@@ -404,6 +430,8 @@ export function agentsApi(project: Project, workspace: () => Promise<StudioWorks
         project: async () => consultProject(project, await workspace()),
         // 設定の「渡す」を外した資料は、相談に渡さない
         settings: () => consultSettings(readStudioState(project)),
+        // キャラクターに聞くの材料（メモ、台詞、話の範囲までの話）。本文は保存したもの
+        character: async () => workspaceCharacterSource(await workspace(), () => readStudioState(project).castNotes ?? {}),
       });
       return consult;
     },
@@ -424,6 +452,26 @@ export function agentsApi(project: Project, workspace: () => Promise<StudioWorks
         openConsult: (id, o) => this.openConsult(id, o),
       });
       return routineRunner;
+    },
+    playtests() {
+      playtestRunner ??= new PlaytestRunner(project.root, {
+        scripts: async () => {
+          const ws = await workspace();
+          return ws.files().map((file) => {
+            const { text, hash, script } = ws.script(file);
+            return { file, text, hash, labels: script.body.flatMap((st) => (st.kind === "label" ? [{ name: st.name, line: st.line }] : [])) };
+          });
+        },
+        runtime: async () => (await workspace()).runtimeOptions(),
+        entry: async () => {
+          const ws = await workspace();
+          return ws.readConfig().entry || project.config.entry;
+        },
+        avoidEndings: async () => (await workspace()).readConfig().playtest?.avoidEndings ?? [],
+        storyMap: async () => (await workspace()).storyMap(),
+        openConsult: (id, o) => this.openConsult(id, o),
+      });
+      return playtestRunner;
     },
     adoptUndo,
     attachments,
@@ -474,6 +522,7 @@ export function agentsApi(project: Project, workspace: () => Promise<StudioWorks
     },
     async close() {
       await routineRunner?.close();
+      await playtestRunner?.close();
       await consult?.close();
       await manager?.closeAll();
     },

@@ -5,7 +5,7 @@ import { decideApproval, rememberable, ruleLabel } from "@liminalia/editor/appro
 import { assessApproval } from "./risk.ts";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { PLAN_PARALLEL_DEFAULT } from "@liminalia/editor/agent-types";
+import { PLAN_PARALLEL_DEFAULT, type CharacterAsk } from "@liminalia/editor/agent-types";
 import { cleanJobs, clampParallel, nextJobs, overlappingJobs, parsePlanAnswer, sceneRanges, scopeRanges, type JobState } from "@liminalia/editor/plan";
 import { startAcp } from "./adapters/acp.ts";
 import { startClaude } from "./adapters/claude.ts";
@@ -55,6 +55,8 @@ export interface TaskHost {
   approvalRules?(agentId: string): ApprovalRule[];
   /** 依頼の前置きに添えるプロジェクトの指示（空なら添えない）。エージェントを起動するたびに読む（動いている会話の前置きは変わらない）。 */
   projectInstructions?(): string;
+  /** キャラクター依頼の前置き（キャラクターの定義・メモ・台詞・話の範囲までの話）。無ければ添えない。 */
+  characterInstructions?(character: CharacterAsk, signal?: AbortSignal): Promise<string>;
 }
 
 /** 相談（作業コピーを作らず、答えの文を受け取る頼み）。start の consult に渡す。 */
@@ -85,6 +87,14 @@ function consultInfoOk(v: unknown): v is ConsultInfo {
   return !!s && typeof s.file === "string" && Number.isInteger(s.from) && Number.isInteger(s.to) && typeof s.expect === "string";
 }
 
+/** キャラクターに聞くの項目として読める形か（読めなければ、その項目を外して、いつもの相談として読む）。 */
+function characterOk(v: unknown): boolean {
+  const c = v as { id?: unknown; speakers?: unknown; name?: unknown; until?: { file?: unknown; line?: unknown } } | null;
+  if (!c || typeof c !== "object" || typeof c.id !== "string" || c.id === "" || !Array.isArray(c.speakers) || !c.speakers.every((x) => typeof x === "string")) return false;
+  if (c.name !== undefined && typeof c.name !== "string") return false;
+  return c.until === undefined || (!!c.until && typeof c.until.file === "string" && Number.isInteger(c.until.line));
+}
+
 /**
  * 読んだ記録の、相談の項目を確かめる。形が合わない相談（壊れた記録、知らない段）は、相談の項目を外して依頼の記録として読む
  * （前の版の記録は相談の項目を持たない。画面は stage と consult がそろったものだけを相談として出す）。
@@ -94,6 +104,11 @@ function sanitize(t: TaskRecord): void {
     delete t.stage;
     delete t.consult;
   }
+  // キャラクターに聞くの項目と、台詞の答え（形の合わないものは外す）
+  if (t.consult?.character !== undefined && !characterOk(t.consult.character)) delete t.consult.character;
+  if (t.character !== undefined && !characterOk(t.character)) delete t.character;
+  const say = t.consult?.result?.say;
+  if (say !== undefined && !(Array.isArray(say) && say.every((l) => typeof l === "string"))) delete t.consult!.result!.say;
   if (typeof t.thread !== "string" || t.thread === "") delete t.thread;
   if (t.stopped !== true) delete t.stopped;
   // 対象の並び（形の合うものだけ。空なら持たない）と、追加で依頼したときの対象
@@ -247,7 +262,7 @@ export class TaskManager {
    * 頼む。agents の数だけ仕事を作り、並べて動かす（待たずに返す）。
    * consult を渡すと相談になる（作業コピーを作らず、consult.run が答えを作る。記録は stage が consult で、thread を持つ）。
    */
-  start(o: { prompt: string; agents: readonly (AgentDefinition & { options?: Record<string, string>; label?: string })[]; target?: TaskRecord["target"]; /** 対象の並び（二つ以上か、行のほかの対象があるとき）。 */ targets?: readonly TaskTargetItem[]; /** プロジェクトの外から添えた添付ファイル。 */ attachments?: readonly PromptAttachment[]; blind?: boolean; /** 続ける依頼（一つの会話）の id。無ければ、この頼みが新しい依頼になる。 */ thread?: string; consult?: ConsultStart }): TaskRecord[] {
+  start(o: { prompt: string; agents: readonly (AgentDefinition & { options?: Record<string, string>; label?: string })[]; target?: TaskRecord["target"]; /** 対象の並び（二つ以上か、行のほかの対象があるとき）。 */ targets?: readonly TaskTargetItem[]; /** プロジェクトの外から添えた添付ファイル。 */ attachments?: readonly PromptAttachment[]; blind?: boolean; /** 続ける依頼（一つの会話）の id。無ければ、この頼みが新しい依頼になる。 */ thread?: string; /** キャラクターの視点・記憶を引き継いだ依頼。 */ character?: CharacterAsk; consult?: ConsultStart }): TaskRecord[] {
     const group = randomUUID().slice(0, 8);
     // 並べる順。目隠しなら混ぜる（頼んだ順で見分けられないように）
     const slots = o.agents.map((_, i) => i);
@@ -275,7 +290,7 @@ export class TaskManager {
         ...(o.targets && o.targets.length > 0 ? { targets: structuredClone([...o.targets]) } : {}),
         ...(attached ? { attachments: structuredClone(attached) } : {}),
         // 続ける依頼の id を持つのは、続けたときだけ（無ければ組の id が依頼。前の版の記録と同じ読み方）。相談は、いつも依頼の id を持つ
-        ...(o.consult ? { stage: "consult" as const, thread: o.consult.thread ?? o.thread ?? group, consult: structuredClone(o.consult.info) } : o.thread ? { thread: o.thread } : {}),
+        ...(o.consult ? { stage: "consult" as const, thread: o.consult.thread ?? o.thread ?? group, consult: structuredClone(o.consult.info) } : { ...(o.thread ? { thread: o.thread } : {}), ...(o.character ? { character: structuredClone(o.character) } : {}) }),
         events: [],
         changes: [],
         gate: null,
@@ -984,11 +999,12 @@ export class TaskManager {
     const assets = workcopyAssets(this.host.assets ?? "assets");
     const assetDir = join(w.path, assets);
     const assetsLinked = !!w.assetsLinked || !containedPath(w.path, assetDir) || lstatSync(assetDir, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+    const characterInstructions = t.character && this.host.characterInstructions ? await this.host.characterInstructions(t.character) : "";
     const start: SessionStart = {
       cwd: w.path,
       ...(mcp ? { mcp } : {}),
       ...(t.agent.options ? { options: t.agent.options } : {}),
-      instructions: agentInstructions({ title: this.host.title, workcopy: w.path, assets, assetsLinked, mcp: !!mcp && def.protocol !== "cli", ...(t.target ? { target: t.target } : {}), ...(t.targets ? { targets: t.targets } : {}), projectInstructions: this.host.projectInstructions?.() ?? "" }),
+      instructions: agentInstructions({ title: this.host.title, workcopy: w.path, assets, assetsLinked, mcp: !!mcp && def.protocol !== "cli", ...(t.target ? { target: t.target } : {}), ...(t.targets ? { targets: t.targets } : {}), ...(characterInstructions ? { characterInstructions } : {}), projectInstructions: this.host.projectInstructions?.() ?? "" }),
       env: this.host.env,
       onEvent: (e) => this.onEvent(t, e),
     };

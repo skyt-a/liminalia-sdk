@@ -1,6 +1,6 @@
 import { SERVICE_WORKER } from "./browser-service-worker.ts";
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
 /**
@@ -75,6 +75,14 @@ export function hashFile(file: string, algorithm: "sha1" | "sha256"): Buffer {
   return hash.digest();
 }
 
+/** writeSync の部分書き込み（short write）に備え、全バイト書き切るまで繰り返す。 */
+function writeAllSync(fd: number, buf: Buffer): void {
+  let offset = 0;
+  while (offset < buf.length) {
+    offset += writeSync(fd, buf, offset, buf.length - offset);
+  }
+}
+
 /**
  * ファイルを暗号にして to に書く（encryptAsset と同じ中身）。少しずつ読んで書くので、大きな動画でもメモリに丸ごと持たない
  * （IV に中身の SHA-256 を使うので、一度読んでハッシュを取り、もう一度読んで暗号にする）。
@@ -83,15 +91,24 @@ export function encryptAssetFile(from: string, to: string, key: Buffer, name = "
   const ivKey = createHmac("sha256", key).update("liminalia-iv-v1").digest();
   const iv = createHmac("sha256", ivKey).update(name).update("\0").update(hashFile(from, "sha256")).digest().subarray(0, 16);
   const cipher = createCipheriv("aes-256-ctr", key, iv);
-  const fd = openSync(to, "w");
+  const tmp = `${to}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
+  const fd = openSync(tmp, "w");
   try {
-    writeSync(fd, ENCRYPTED_MAGIC);
-    writeSync(fd, iv);
-    eachChunk(from, (chunk) => writeSync(fd, cipher.update(chunk)));
-    writeSync(fd, cipher.final());
-  } finally {
+    writeAllSync(fd, ENCRYPTED_MAGIC);
+    writeAllSync(fd, iv);
+    eachChunk(from, (chunk) => writeAllSync(fd, cipher.update(chunk)));
+    writeAllSync(fd, cipher.final());
+  } catch (e) {
     closeSync(fd);
+    try {
+      unlinkSync(tmp);
+    } catch {
+      // ignore cleanup error
+    }
+    throw e;
   }
+  closeSync(fd);
+  renameSync(tmp, to);
 }
 
 /** 暗号にしたもの（LMEN で始まる）を戻す。そうでなければそのまま。 */
@@ -105,12 +122,31 @@ export function isEncrypted(data: Buffer): boolean {
   return data.length >= 20 && data.subarray(0, 4).equals(ENCRYPTED_MAGIC);
 }
 
-function walk(dir: string, out: string[] = []): string[] {
+function walk(dir: string, out: string[] = [], seen = new Set<string>()): string[] {
   if (!existsSync(dir)) return out;
+  let real: string;
+  try {
+    real = realpathSync(dir);
+  } catch {
+    // リンク切れフォルダは飛ばす
+    return out;
+  }
+  if (seen.has(real)) return out;
+  seen.add(real);
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
-    if (e.isDirectory()) walk(p, out);
-    else out.push(p);
+    if (e.isSymbolicLink()) {
+      let st;
+      try {
+        st = statSync(p);
+      } catch {
+        // リンク切れエントリは飛ばす
+        continue;
+      }
+      if (st.isDirectory()) walk(p, out, seen);
+      else if (st.isFile()) out.push(p);
+    } else if (e.isDirectory()) walk(p, out, seen);
+    else if (e.isFile()) out.push(p);
   }
   return out;
 }
@@ -121,7 +157,11 @@ export const relativeName = (root: string, file: string): string => relative(roo
 /** ファイルを暗号にする（もう暗号のものは二重にしない）。root はファイルの名前（IV）を決める元のフォルダ。 */
 function encryptFile(f: string, key: Buffer, root: string): void {
   const data = readFileSync(f);
-  if (!isEncrypted(data)) writeFileSync(f, encryptAsset(data, key, relativeName(root, f)));
+  if (isEncrypted(data)) return;
+  const encrypted = encryptAsset(data, key, relativeName(root, f));
+  // シンボリックリンクを直接上書きするとリンク元の原本が破壊されるため、リンクを外して実体として書き出す
+  if (lstatSync(f).isSymbolicLink()) unlinkSync(f);
+  writeFileSync(f, encrypted);
 }
 
 /**

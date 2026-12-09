@@ -118,7 +118,7 @@ function fakeGame() {
         longTasks: null,
         memory: { used: pages * 1_000_000, total: 0, limit: 4_000_000_000 },
         resources: { image: { count: pages, bytes: 100 }, audio: { count: 1, bytes: 10 }, video: { count: 0, bytes: 0 }, font: { count: 0, bytes: 0 }, other: { count: 0, bytes: 0 } },
-        slowest: [{ name: "bgimage/a.webp", kind: "image" as const, ms: 12, bytes: 100 }],
+        slowest: [{ name: "backgrounds/a.webp", kind: "image" as const, ms: 12, bytes: 100 }],
         dom: 80 + pages,
       }),
     },
@@ -168,7 +168,7 @@ describe("重さの計測", () => {
     expect(progress.at(-1)).toBe("4/4 start:24");
     expect(r.summary.fps).toEqual({ average: 58, min: 56 });
     expect(r.summary.dom.max).toBe(84);
-    expect(r.summary.slowest[0]!.name).toBe("bgimage/a.webp");
+    expect(r.summary.slowest[0]!.name).toBe("backgrounds/a.webp");
   });
 
   it("終わりまで来たら、ページの数に足りなくても止める", async () => {

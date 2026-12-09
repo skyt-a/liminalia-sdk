@@ -163,8 +163,8 @@ const META: Readonly<Record<string, CommandMeta>> = {
   "replay-unlock": system(["回想", "解放"]),
   "replay-end": system(["回想の終わり"]),
   "glossary-unlock": system(["用語", "用語集", "辞書", "解放"]),
-  codex: system(["図鑑", "記録", "手帳", "用語集", "開く"]),
-  "codex-unlock": system(["図鑑", "記録", "手帳", "用語", "解放", "追記"]),
+  archive: system(["図鑑", "記録", "手帳", "用語集", "開く"]),
+  "archive-unlock": system(["図鑑", "記録", "手帳", "用語", "解放", "追記"]),
   investigate: flow(["調べる", "探索", "現場", "クリックで調べる", "ポイント", "アドベンチャー"]),
   "investigate-reset": flow(["調べ直す", "調べた印を消す"]),
   "map-choice": flow(["地図", "行き先", "移動", "マップ", "場所を選ぶ"]),
@@ -199,8 +199,8 @@ const chara = "@chara {who} at=center time=0ms";
 const MORE_PREVIEWS: Readonly<Record<string, CommandPreview>> = {
   // 背景と画面
   "bg-place": { lines: ["@bg-place {bg2} width=1600 height=900 left=-160 top=-90 time=800ms"], reset: ["@bg {bg} time=0ms"] },
-  image: { lines: ["@image {bg2} folder=bgimage name=pic x=400 y=150 width=480 height=270 time=400ms", "@wait 900ms", "@free-image fg1 name=pic time=400ms"] },
-  "free-image": { lines: ["@image {bg2} folder=bgimage name=pic x=400 y=150 width=480 height=270 time=0ms", "@wait 500ms", "@free-image fg1 name=pic time=500ms"] },
+  image: { lines: ["@image {bg2} folder=backgrounds name=pic x=400 y=150 width=480 height=270 time=400ms", "@wait 900ms", "@free-image fg1 name=pic time=400ms"] },
+  "free-image": { lines: ["@image {bg2} folder=backgrounds name=pic x=400 y=150 width=480 height=270 time=0ms", "@wait 500ms", "@free-image fg1 name=pic time=500ms"] },
   plane: { lines: ["@plane far {bg2} depth=0.8 time=400ms", "@camera x=120 time=900ms", "@wait 300ms", "@reset-camera time=600ms"], reset: ["@plane-hide far time=0ms"] },
   "plane-hide": { lines: ["@plane far {bg2} depth=0.8 time=0ms", "@wait 500ms", "@plane-hide far time=500ms"] },
   blend: { lines: ["@blend name=tint color=#ff9966 mode=overlay opacity=180 time=500ms", "@wait 700ms", "@blend-off name=tint time=400ms"] },
@@ -288,7 +288,7 @@ const GROUP_OF: Readonly<Record<string, readonly string[]>> = {
   end: ["stop", "title-screen", "staff-roll"],
   progress: ["text-speed", "text-speed-reset", "text-input", "dialog", "notify", "chat-open", "chat", "chat-close", "item-add", "item-remove", "item-select", "auto", "skip", "vibrate"],
   save: ["autosave", "checkpoint", "rollback"],
-  extras: ["achieve", "achieve-progress", "replay-unlock", "replay-end", "glossary-unlock", "codex", "codex-unlock"],
+  extras: ["achieve", "achieve-progress", "replay-unlock", "replay-end", "glossary-unlock", "archive", "archive-unlock"],
   investigate: ["investigate", "investigate-reset", "map-choice"],
   app: ["open-screen", "menu-button", "window-title", "hud-button", "hud-button-off", "hud-text", "hud-text-off"],
 };

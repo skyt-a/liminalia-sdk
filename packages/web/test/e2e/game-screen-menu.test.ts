@@ -30,7 +30,7 @@ const INVESTIGATION = {
   places: { room: { title: "部屋", file: "investigate", finish: "button", incomplete: "#spot", views: [{ id: "a", label: "部屋", background: "hill_dusk.webp", spots: [{ id: "desk", label: "机", rect: { x: 100, y: 200, width: 300, height: 300 }, target: "#spot" }] }] } },
   maps: { town: { title: "行き先", file: "map-choice", background: "hill_dusk.webp", spots: [{ id: "station", label: "駅", rect: { x: 100, y: 300, width: 120, height: 60 }, target: "#station", desc: "人が多い。" }] } },
 };
-const CODEX = { categories: [{ id: "people", label: "人物" }], entries: [{ id: "a", category: "people", title: "アカリ" }] };
+const ARCHIVE = { categories: [{ id: "people", label: "人物" }], entries: [{ id: "a", category: "people", title: "アカリ" }] };
 
 const scenarioName = (id: string) => id.replace(/[^a-z]/g, "");
 
@@ -49,7 +49,7 @@ describe.skipIf(!e2e)("遊ぶ人の操作を待つ画面とメニュー（ブラ
         data.places.room.file = scenarioName("investigate");
         data.maps.town.file = scenarioName("map-choice");
         writeFileSync(join(dir, "data", "investigation.json"), JSON.stringify(data));
-        writeFileSync(join(dir, "data", "codex.json"), JSON.stringify(CODEX));
+        writeFileSync(join(dir, "data", "archive.json"), JSON.stringify(ARCHIVE));
       },
     });
   });

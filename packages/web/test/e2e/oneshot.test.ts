@@ -130,7 +130,7 @@ describe.skipIf(!e2e)("一回きりの演出と通知（ブラウザ）", { time
         mkdirSync(join(dir, "data"), { recursive: true });
         writeFileSync(join(dir, "data", "late-flipbook.json"), JSON.stringify({ image: "late-key.png", durations: [80] }));
       },
-      files: { "assets/image/fx/f_1.png": `${FIXTURES}/layer-top.png`, "assets/image/fx/f_2.png": `${FIXTURES}/layer-body.png`, "assets/image/key.png": `${FIXTURES}/stripes.png`, "assets/image/late-key.png": `${FIXTURES}/layer-body.png` },
+      files: { "assets/images/fx/f_1.png": `${FIXTURES}/layer-top.png`, "assets/images/fx/f_2.png": `${FIXTURES}/layer-body.png`, "assets/images/key.png": `${FIXTURES}/stripes.png`, "assets/images/late-key.png": `${FIXTURES}/layer-body.png` },
     });
   });
   afterAll(async () => {

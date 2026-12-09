@@ -135,14 +135,14 @@ describe("@html の検査", () => {
 describe("@html の中身から読むもの", () => {
   it("<img src> は image フォルダの素材として数える（行と桁つき）", () => {
     const script = parse('# a\n@html card\n  <p>a</p>\n  <img src="icon/sun.png">\n@end\n', "t.lim");
-    expect(assetReferences(script, registry)).toEqual([{ folder: "image", path: "icon/sun.png", line: 4, column: 13, form: "html-image" }]);
+    expect(assetReferences(script, registry)).toEqual([{ folder: "images", path: "icon/sun.png", line: 4, column: 13, form: "html-image" }]);
   });
 
   it("引用の中で値の前に空白や改行があっても、桁はパスの頭を指す（2026-11-19 の rest-q）", () => {
     const script = parse('# a\n@html card\n  <img src=" icon/sun.png">\n  <img src="\ticon/moon.png ">\n@end\n', "t.lim");
     expect(assetReferences(script, registry)).toEqual([
-      { folder: "image", path: "icon/sun.png", line: 3, column: 14, form: "html-image" },
-      { folder: "image", path: "icon/moon.png", line: 4, column: 14, form: "html-image" },
+      { folder: "images", path: "icon/sun.png", line: 3, column: 14, form: "html-image" },
+      { folder: "images", path: "icon/moon.png", line: 4, column: 14, form: "html-image" },
     ]);
     const scan = scanHtml('<img src="\n  a.png">');
     expect(scan.sources).toEqual([{ path: "a.png", offset: 13 }]);

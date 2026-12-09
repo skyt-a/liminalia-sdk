@@ -61,7 +61,7 @@ describe("ゲームの設定（liminalia.json の ui）", () => {
       { choice: false, chapter: true, pages: 15 },
     ]);
     expect(uiAssetReferences({ sound: { ui: { open: "ui/open.ogg" } }, settings: { samples: { bgm: "s.ogg", voice: "v.ogg" } } }).map((r) => `${r.folder}/${r.path} ${r.where}`)).toEqual([
-      "sound/ui/open.ogg ui.sound.ui.open",
+      "se/ui/open.ogg ui.sound.ui.open",
       "bgm/s.ogg ui.settings.samples.bgm",
       "voice/v.ogg ui.settings.samples.voice",
     ]);
@@ -107,7 +107,7 @@ describe("ゲームの設定（liminalia.json の ui）", () => {
   it("参照する素材（書き出しと素材の確かめに使う）", () => {
     expect(uiAssetReferences({ text: { fontFile: "font.woff2" }, title: { background: "t.png", bgm: "t.ogg" } })).toEqual([
       { folder: "others", path: "font.woff2", where: "ui.text.fontFile" },
-      { folder: "bgimage", path: "t.png", where: "ui.title.background" },
+      { folder: "backgrounds", path: "t.png", where: "ui.title.background" },
       { folder: "bgm", path: "t.ogg", where: "ui.title.bgm" },
     ]);
   });
@@ -115,7 +115,7 @@ describe("ゲームの設定（liminalia.json の ui）", () => {
   it("システム画面のテーマ: 色と形と画像を受け、画像は素材として数える", () => {
     const system = { preset: "night", theme: "dark", fg: "#fff", screenBg: "#000", controlBg: "#111", border: "#333", radius: 8, titleBg: "linear-gradient(#000, #111)", images: { screen: "sys/bg.png", button: "sys/b.png", buttonHover: "sys/bh.png", frame: "sys/f.png" } } as const;
     expect(checkUi({ system })).toEqual([]);
-    expect(uiAssetReferences({ system }).map((r) => `${r.folder}/${r.path}`)).toEqual(["bgimage/sys/bg.png", "image/sys/b.png", "image/sys/bh.png", "image/sys/f.png"]);
+    expect(uiAssetReferences({ system }).map((r) => `${r.folder}/${r.path}`)).toEqual(["backgrounds/sys/bg.png", "images/sys/b.png", "images/sys/bh.png", "images/sys/f.png"]);
     expect(checkUi({ system: { radius: "8px", images: { back: "a.png", frame: 1 } } }).map((d) => d.message)).toEqual([
       "ui.system.radius は数値で書きます",
       "ui.system.images.back という項目はありません",
@@ -151,7 +151,7 @@ describe("ui.chat", () => {
   });
 
   it("絵は素材の参照に数える", () => {
-    expect(uiAssetReferences({ chat: { image: "themes/chat/pattern.svg" } })).toEqual([{ folder: "image", path: "themes/chat/pattern.svg", where: "ui.chat.image" }]);
+    expect(uiAssetReferences({ chat: { image: "themes/chat/pattern.svg" } })).toEqual([{ folder: "images", path: "themes/chat/pattern.svg", where: "ui.chat.image" }]);
   });
 
   it("dialogue のときだけ実行器の設定を返す", () => {
@@ -215,7 +215,7 @@ describe("テーマの向き", () => {
       fade: 600,
     };
     expect(checkUi({ splash })).toEqual([]);
-    expect(uiAssetReferences({ splash }).map((r) => `${r.folder}:${r.path}:${r.where}`)).toEqual(["image:brand/logo.png:ui.splash.logos[0].image"]);
+    expect(uiAssetReferences({ splash }).map((r) => `${r.folder}:${r.path}:${r.where}`)).toEqual(["images:brand/logo.png:ui.splash.logos[0].image"]);
     const bad = checkUi({ splash: { logos: [{ time: -1 }, { image: "a.png", size: 2 }], notice: { blocks: [{ label: 1 }], auto: "yes" }, skip: 1, foo: true } });
     expect(bad.map((d) => d.message)).toEqual([
       "ui.splash.logos[0] に image がありません",

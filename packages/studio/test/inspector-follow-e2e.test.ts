@@ -65,7 +65,6 @@ describe.skipIf(!e2e)("カーソル行のコマンド編集", { timeout: 180_000
       const page: Page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       await page.addInitScript(() => {
         localStorage.setItem("liminalia.studio.tourDone", "1");
-        localStorage.setItem("liminalia.studio.blocks", "0");
       });
       await page.goto(url);
       await page.waitForSelector(".cm-content", { state: "attached" });
@@ -92,7 +91,7 @@ describe.skipIf(!e2e)("カーソル行のコマンド編集", { timeout: 180_000
   it("素材の欄から選んだ素材をフォルダで表示でき、無い素材では操作できない", async () => {
     for (const { browser } of list) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-      await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "0"); });
+      await page.addInitScript(() => { localStorage.setItem("liminalia.studio.tourDone", "1"); });
       const calls: unknown[] = [];
       await page.route("**/__liminalia/studio/api/assets/reveal-file", async (route) => {
         calls.push(route.request().postDataJSON());
@@ -110,7 +109,7 @@ describe.skipIf(!e2e)("カーソル行のコマンド編集", { timeout: 180_000
       await expect.poll(() => reveal.isEnabled()).toBe(true);
       await reveal.click();
       // 口の呼び出しは、押したあとに届く（押した直後に比べると、重いときに、届く前に比べてしまう）
-      await expect.poll(() => calls).toEqual([{ kind: "bgimage", path: "hill_dusk.webp" }]);
+      await expect.poll(() => calls).toEqual([{ kind: "backgrounds", path: "hill_dusk.webp" }]);
       await field.locator('input[type="text"]').fill("missing.webp");
       expect(await reveal.isDisabled()).toBe(true);
       await page.close();
@@ -122,7 +121,6 @@ describe.skipIf(!e2e)("カーソル行のコマンド編集", { timeout: 180_000
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       await page.addInitScript(() => {
         localStorage.setItem("liminalia.studio.tourDone", "1");
-        localStorage.setItem("liminalia.studio.blocks", "0");
       });
       await page.goto(url);
       await page.waitForSelector(".cm-content", { state: "attached" });
@@ -153,7 +151,6 @@ describe.skipIf(!e2e)("カーソル行のコマンド編集", { timeout: 180_000
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       await page.addInitScript(() => {
         localStorage.setItem("liminalia.studio.tourDone", "1");
-        localStorage.setItem("liminalia.studio.blocks", "0");
       });
       await page.goto(url);
       await page.waitForSelector(".cm-content", { state: "attached" });
@@ -193,7 +190,6 @@ describe.skipIf(!e2e)("カーソル行のコマンド編集", { timeout: 180_000
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       await page.addInitScript(() => {
         localStorage.setItem("liminalia.studio.tourDone", "1");
-        localStorage.setItem("liminalia.studio.blocks", "0");
       });
       await page.goto(url);
       await page.waitForSelector(".cm-content", { state: "attached" });
@@ -220,7 +216,7 @@ describe.skipIf(!e2e)("カーソル行のコマンド編集", { timeout: 180_000
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       await page.addInitScript(() => {
         localStorage.setItem("liminalia.studio.tourDone", "1");
-        localStorage.setItem("liminalia.studio.blocks", "0");
+       
         localStorage.setItem("liminalia.studio.fold", "1");
       });
       await page.goto(url);

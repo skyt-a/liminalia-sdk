@@ -195,8 +195,28 @@ export function convertExpr(src: string, env: ExprEnv): string | null {
   };
 
   const call = (name: string, args: [number, number][]): string => {
-    const a = args.map(([f, t]) => convertRange(f, t));
     const n = env.lang === "ink" ? name : name.toLowerCase();
+    if (n === "READ_COUNT") {
+      const [f, t] = args[0] ?? [0, 0];
+      const tk = toks[f];
+      if (args.length === 1 && t - f === 1 && tk?.t === "divert") {
+        const v = env.visits(tk.v);
+        if (v === null) fail(`${tk.v} はノットではありません`);
+        return v ?? "null";
+      }
+    } else if (n === "visited" || n === "visited_count") {
+      const [f, t] = args[0] ?? [0, 0];
+      const tk = toks[f];
+      if (args.length === 1 && t - f === 1 && tk?.t === "str") {
+        const v = env.visits(tk.v);
+        if (v === null) {
+          fail(`ノード ${tk.v} がありません`);
+          return "null";
+        }
+        return n === "visited" ? `(${v} > 0)` : v;
+      }
+    }
+    const a = args.map(([f, t]) => convertRange(f, t));
     const need = (k: number) => {
       if (a.length !== k) fail(`${name} の引数の数が違います`);
     };
@@ -237,26 +257,6 @@ export function convertExpr(src: string, env: ExprEnv): string | null {
       case "MAX":
         need(2);
         return `max(${a.join(", ")})`;
-      case "READ_COUNT": {
-        const [f] = args[0] ?? [0, 0];
-        const tk = toks[f];
-        if (args.length !== 1 || tk?.t !== "divert") break;
-        const v = env.visits(tk.v);
-        if (v === null) fail(`${tk.v} はノットではありません`);
-        return v ?? "null";
-      }
-      case "visited":
-      case "visited_count": {
-        const [f, t] = args[0] ?? [0, 0];
-        const tk = toks[f];
-        if (args.length !== 1 || t - f !== 1 || tk?.t !== "str") break;
-        const v = env.visits(tk.v);
-        if (v === null) {
-          fail(`ノード ${tk.v} がありません`);
-          return "null";
-        }
-        return n === "visited" ? `(${v} > 0)` : v;
-      }
     }
     const hooked = env.call?.(name, a, args.map(([f, t]) => toks.slice(f, t).map((x) => (x.t === "str" ? JSON.stringify(x.v) : x.t === "divert" ? `-> ${x.v}` : x.v)).join(" ")));
     if (hooked !== undefined) return hooked;

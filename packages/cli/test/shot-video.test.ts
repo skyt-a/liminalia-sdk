@@ -229,11 +229,11 @@ const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0 && spawnSync("f
 function makeProject(dir: string): void {
   cpSync(join(ROOT, "templates/default"), dir, { recursive: true });
   for (const part of ["package.json", "src"]) cpSync(join(ROOT, "examples/stamp-plugin", part), join(dir, "plugins/stamp", part), { recursive: true });
-  for (const sub of ["assets/video", "assets/voice", "assets/image/stamps", "data"]) mkdirSync(join(dir, sub), { recursive: true });
+  for (const sub of ["assets/video", "assets/voice", "assets/images/stamps", "data"]) mkdirSync(join(dir, sub), { recursive: true });
   const ff = (...args: string[]) => execFileSync("ffmpeg", ["-nostdin", "-v", "error", "-y", ...args]);
   ff("-f", "lavfi", "-i", "testsrc=size=320x180:rate=30:duration=6", "-f", "lavfi", "-i", "sine=frequency=660:duration=6", "-c:v", "libvpx", "-b:v", "300k", "-c:a", "libopus", "-shortest", join(dir, "assets/video/m.webm"));
   ff("-f", "lavfi", "-i", "sine=frequency=440:duration=1.5", "-ac", "1", join(dir, "assets/voice/v1.wav"));
-  for (const name of ["ok", "ng"]) cpSync(join(ROOT, "packages/web/test/e2e/fixtures/stripes.png"), join(dir, `assets/image/stamps/${name}.png`));
+  for (const name of ["ok", "ng"]) cpSync(join(ROOT, "packages/web/test/e2e/fixtures/stripes.png"), join(dir, `assets/images/stamps/${name}.png`));
   writeFileSync(
     join(dir, "scenario/a.lim"),
     "# a\n@bg hill_dusk.webp\n@bgm quiet_night.wav volume=60\nはじまり。\n@voice v1.wav\nアカリ「声のある台詞。」\n@movie m.webm\n動画のあと。\n" +

@@ -16,7 +16,7 @@ import type { TestRenameResult } from "@liminalia/studio/protocol";
  * | variable | `game.x`（system.・temp. も） | `game.y` |
  * | character | キャラクター ID（cast.json の cast の鍵） | キャラクター ID |
  * | speaker | 話者名（cast.json の speakers） | 話者名 |
- * | asset | `種類/パス`（`bgimage/room.png`。フォルダも） | `種類/パス` か、同じ種類の中のパス |
+ * | asset | `種類/パス`（`backgrounds/room.png`。フォルダも） | `種類/パス` か、同じ種類の中のパス |
  * | macro | マクロの名前（`@define` の名前） | マクロの名前 |
  */
 
@@ -28,7 +28,7 @@ type Lang = "ja" | "en";
 const T = {
   unknownKind: { ja: (k: string) => `名前を変えられる種類は ${RENAME_KINDS.join("、")} です: ${k}`, en: (k: string) => `The kinds you can rename are ${RENAME_KINDS.join(", ")}: ${k}` },
   labelForm: { ja: (s: string) => `シーンは ファイル#ラベル の形で指定します: ${s}`, en: (s: string) => `Give the scene as file#label: ${s}` },
-  assetForm: { ja: (s: string) => `素材は 種類/パス の形で指定します（bgimage/room.png など）: ${s}`, en: (s: string) => `Give the asset as kind/path (bgimage/room.png and so on): ${s}` },
+  assetForm: { ja: (s: string) => `素材は 種類/パス の形で指定します（backgrounds/room.png など）: ${s}`, en: (s: string) => `Give the asset as kind/path (backgrounds/room.png and so on): ${s}` },
   assetKind: { ja: (a: string, b: string) => `素材の種類は変えられません（${a} から ${b}）`, en: (a: string, b: string) => `The asset kind can't change (${a} to ${b})` },
   files: { ja: (n: number, list: string) => `書き換えたシナリオ: ${n} 件${list ? `（${list}）` : ""}`, en: (n: number, list: string) => `Rewrote ${n} ${n === 1 ? "script" : "scripts"}${list ? ` (${list})` : ""}` },
   noVariable: { ja: (v: string) => `変数 ${v} は台本と liminalia.json のどこにもありません`, en: (v: string) => `The variable ${v} isn't used in any script or in liminalia.json` },
@@ -142,7 +142,7 @@ export async function runRename(dir: string, kind: string, from: string, to: str
         const folder = from.slice(0, slash);
         const path = from.slice(slash + 1);
         const target = to.startsWith(`${folder}/`) ? to.slice(folder.length + 1) : to;
-        // ほかの種類のフォルダを指す新しい名前（bgimage の素材を bgm/… に）は受けない
+        // ほかの種類のフォルダを指す新しい名前（backgrounds の素材を bgm/… に）は受けない
         const other = /^([A-Za-z0-9_-]+)\//.exec(target)?.[1];
         if (other && other !== folder && existsSync(join(ws.project.paths.assets, other)) && !existsSync(join(ws.project.paths.assets, folder, other))) return fail(T.assetKind[lang](folder, other));
         const r = server.renameAsset(ws, folder, path, target);

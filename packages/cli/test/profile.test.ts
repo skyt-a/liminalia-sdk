@@ -24,13 +24,13 @@ describe("計測.md", () => {
         memory: { start: 10 * 1024 * 1024, end: 12 * 1024 * 1024, max: 12 * 1024 * 1024, limit: null },
         dom: { max: 80 },
         resources: { image: { count: 1, bytes: 2048 }, audio: { count: 1, bytes: 4096 }, video: { count: 0, bytes: 0 }, font: { count: 0, bytes: 0 }, other: { count: 0, bytes: 0 } },
-        slowest: [{ name: "bgimage/room.png", kind: "image", ms: 12, bytes: 2048 }],
+        slowest: [{ name: "backgrounds/room.png", kind: "image", ms: 12, bytes: 2048 }],
       },
     };
     const md = profileMarkdown(r);
     expect(md).toContain("# パフォーマンス計測（start から 1 ページ）");
     expect(md).toContain("| 長いフレーム（50ms 超） | 1 / 120（一番長いもの 70 ms） |");
-    expect(md).toContain("| bgimage/room.png | 12 ms | 2.0 KB |");
+    expect(md).toContain("| backgrounds/room.png | 12 ms | 2.0 KB |");
     expect(md).toContain("| 1 | start:3 | 60 | 10.0 MB | 80 | 2 | 0 |");
     expect(md).not.toContain("長いタスク");
 

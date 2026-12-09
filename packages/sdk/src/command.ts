@@ -102,7 +102,7 @@ export interface CommandValidateContext {
   line: number;
   /** 作品のデータ（paths.data の .json。無ければ undefined）。 */
   data(name: string): unknown;
-  /** 素材のフォルダ（image・bgimage など）の中にあるか。 */
+  /** 素材のフォルダ（image・backgrounds など）の中にあるか。 */
   assetExists(folder: string, path: string): boolean;
   /** キャストにある名前か。 */
   isCast(name: string): boolean;

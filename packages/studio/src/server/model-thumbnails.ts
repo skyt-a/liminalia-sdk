@@ -7,7 +7,7 @@ import { writeAtomic } from "./versions.ts";
 
 const CACHE_VERSION = 1;
 const digest = /^[a-f0-9]{64}$/;
-const folders = new Set(["fgimage", "image", "others"]);
+const folders = new Set(["characters", "images", "others"]);
 
 interface CacheEntry extends ModelThumbnail {
   version: number;

@@ -127,7 +127,7 @@ export function projectTextKey(source: string): string {
   return translationKey(PROJECT_TEXT_FILE, "text", source);
 }
 
-/** 作品のデータ（data/*.json）の訳す文の鍵の頭（`data/codex.json:t…`）。 */
+/** 作品のデータ（data/*.json）の訳す文の鍵の頭（`data/archive.json:t…`）。 */
 export const DATA_TEXT_PREFIX = "data/";
 
 /** 作品のデータの訳す文の鍵（file は paths.data からの名前）。 */

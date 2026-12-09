@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { PluginCategory, PluginScope } from "../protocol.ts";
 
-const RELEASES = "https://github.com/skyt-a/liminalia-plugin/releases";
+export const RELEASES = "https://github.com/skyt-a/liminalia-plugin/releases";
 const RELEASE = /^v[0-9]+\.[0-9]+\.[0-9]+$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 const MAX_CATALOG_BYTES = 256 * 1024;
@@ -57,7 +57,7 @@ function optionalStrings(v: unknown): string[] | undefined {
 export interface CatalogItem {
   entry: CatalogEntry;
   dir: string | null;
-  download?: { release: string; sha256: string; api: number };
+  download?: { release: string; sha256: string; api: number; guideSha256?: string };
   /** 写す元のパッケージの名前（package.json の name。無ければ id）。 */
   packageName: string;
   version: string;
@@ -169,12 +169,12 @@ function parseOfficialCatalog(raw: { schemaVersion?: unknown; plugins?: unknown 
       version: p.version,
       entries: p.entries,
       dir: null,
-      download: { release: p.release, sha256: p.sha256, api: p.api },
+      download: { release: p.release, sha256: p.sha256, api: p.api, ...(typeof p.guideSha256 === "string" && SHA256.test(p.guideSha256) ? { guideSha256: p.guideSha256 } : {}) },
     };
   });
 }
 
-async function fetchBytes(url: string, limit: number): Promise<Buffer> {
+export async function fetchBytes(url: string, limit: number): Promise<Buffer> {
   const controller = new AbortController();
   try {
     const response = await fetch(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]) });

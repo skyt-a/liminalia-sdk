@@ -63,16 +63,16 @@ describe("lim i18n（ひな形の作品で通して）", { timeout: 300_000 }, (
 
   it("作品のデータ（図鑑、調べる場所）の訳す文も並べ、英語は英語の欄のあるものを除く", () => {
     mkdirSync(join(dir, "data"), { recursive: true });
-    writeFileSync(join(dir, "data", "codex.json"), JSON.stringify({ categories: [{ id: "people", label: "人物" }], entries: [{ id: "a", category: "people", title: "アカリ", titleEn: "Akari", summary: "丘の上に住む。" }] }));
+    writeFileSync(join(dir, "data", "archive.json"), JSON.stringify({ categories: [{ id: "people", label: "人物" }], entries: [{ id: "a", category: "people", title: "アカリ", titleEn: "Akari", summary: "丘の上に住む。" }] }));
     expect(lim(["i18n", dir, "ko"]).code).toBe(0);
     const ko = JSON.parse(readFileSync(join(dir, "lang", "ko.json"), "utf8")) as TranslationFile;
-    const data = Object.entries(ko.lines ?? {}).filter(([k]) => k.startsWith("data/codex.json:"));
+    const data = Object.entries(ko.lines ?? {}).filter(([k]) => k.startsWith("data/archive.json:"));
     expect(data.map(([, e]) => e.source).sort()).toEqual(["アカリ", "丘の上に住む。", "人物"].sort());
-    expect(data.find(([, e]) => e.source === "アカリ")![1].note).toBe("data/codex.json /entries/0/title");
+    expect(data.find(([, e]) => e.source === "アカリ")![1].note).toBe("data/archive.json /entries/0/title");
     expect(lim(["i18n", dir, "en"]).code).toBe(0);
     const en = JSON.parse(readFileSync(join(dir, "lang", "en.json"), "utf8")) as TranslationFile;
     expect(Object.values(en.lines ?? {}).filter((e) => e.note?.startsWith("data/")).map((e) => e.source).sort()).toEqual(["丘の上に住む。", "人物"].sort());
-    rmSync(join(dir, "data", "codex.json"));
+    rmSync(join(dir, "data", "archive.json"));
     rmSync(join(dir, "lang", "ko.json"));
   });
 

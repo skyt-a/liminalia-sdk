@@ -36,7 +36,7 @@ describe("状態（セーブに残るもの）", () => {
 
       it("@blend は名前ごとに消せ、名前なしの @blend-off はすべて消す", async () => {
     const a = await run("@blend name=x color=#000000 opacity=155\n@blend name=y color=#ffffff\n@blend-off name=x\n本文");
-    expect(S.readExtra(a.stage.extra, "blends")).toEqual([{ name: "y", graphic: "", folder: "image", color: "#ffffff", mode: "multiply", opacity: 1 }]);
+    expect(S.readExtra(a.stage.extra, "blends")).toEqual([{ name: "y", graphic: "", folder: "images", color: "#ffffff", mode: "multiply", opacity: 1 }]);
     const b = await run("@blend name=x color=#000000\n@blend color=#ffffff\n@blend-off\n本文");
     expect(S.readExtra(b.stage.extra, "blends")).toBeUndefined();
   });

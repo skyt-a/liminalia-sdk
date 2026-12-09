@@ -62,9 +62,11 @@ export function forwardValue<T extends object>(part: string, name: string, shape
     },
     has: (_target, key) => Reflect.has(real(), key),
     ownKeys: () => Reflect.ownKeys(real()),
-    getOwnPropertyDescriptor: (_target, key) => {
+    getOwnPropertyDescriptor: (target, key) => {
       const d = Reflect.getOwnPropertyDescriptor(real(), key);
-      return d ? { ...d, configurable: true } : undefined;
+      if (!d) return undefined;
+      const targetDesc = Reflect.getOwnPropertyDescriptor(target, key);
+      return { ...d, configurable: targetDesc ? Boolean(targetDesc.configurable) : true };
     },
   });
 }

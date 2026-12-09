@@ -296,15 +296,17 @@ function serveEncrypted(file, request) {
  * @returns {Response | Promise<Response>}
  */
 function serveFile(file, request) {
-  const header = request.headers.get("range");
-  if (!header) return net.fetch(pathToFileURL(file).toString());
-  let size;
+  let stat;
   try {
-    size = fs.statSync(file).size;
+    stat = fs.statSync(file);
   } catch {
     // 消えた素材は無いものとして返す
     return new Response("Not Found", { status: 404 });
   }
+  if (!stat.isFile()) return new Response("Not Found", { status: 404 });
+  const header = request.headers.get("range");
+  if (!header) return net.fetch(pathToFileURL(file).toString());
+  const size = stat.size;
   const range = byteRange(header, size);
   if (range === "bad") return unsatisfiable(size);
   if (!range) return net.fetch(pathToFileURL(file).toString());
@@ -425,6 +427,9 @@ function reportWrite(r, key) {
   return r;
 }
 
+ipcMain.on("liminalia:storage-device", (event) => {
+  event.returnValue = saves.ensureDeviceId(savesDir());
+});
 ipcMain.on("liminalia:storage-load", (event) => {
   event.returnValue = saves.readSaves(savesDir(), savesPrefix());
 });
@@ -470,10 +475,14 @@ ipcMain.on("liminalia:presence", (_event, text) => {
  * 別のセッションとして開き、同じ場所（liminalia://game）の localStorage から、その作品の id のものを書き出したものの形で返す。
  */
 ipcMain.handle("liminalia:carry", async (_event, from) => {
-  const id = String(from && from.id);
-  const title = String(from && from.title).replace(/[\\/:*?"<>|]/g, "_");
-  if (!game.carryFrom || !(id in game.carryFrom)) return null;
-  const dir = path.join(app.getPath("appData"), title);
+  const id = typeof from?.id === "string" ? from.id : "";
+  if (!game.carryFrom || !Object.hasOwn(game.carryFrom, id)) return null;
+  const rawTitle = game.carryFrom[id];
+  if (typeof rawTitle !== "string" || !rawTitle.trim()) return null;
+  const title = rawTitle.replace(/[\\/:*?"<>|]/g, "_");
+  const appData = path.resolve(app.getPath("appData"));
+  const dir = path.resolve(appData, title);
+  if (!dir.startsWith(appData + path.sep)) return null;
   // ファイルのセーブ（今の版）があればそれを読む
   const files = saves.readSaves(path.join(dir, "saves"), null);
   const prefix = `liminalia:${id}:`;
@@ -481,7 +490,9 @@ ipcMain.handle("liminalia:carry", async (_event, from) => {
   if (Object.keys(fromFiles).length > 0) return { project: id, entries: fromFiles };
   if (!fs.existsSync(path.join(dir, "Local Storage"))) return null;
   const ses = session.fromPath(dir);
-  ses.protocol.handle("liminalia", () => new Response("<!doctype html><meta charset=utf-8>", { headers: { "content-type": "text/html" } }));
+  if (!ses.protocol.isProtocolHandled("liminalia")) {
+    ses.protocol.handle("liminalia", () => new Response("<!doctype html><meta charset=utf-8>", { headers: { "content-type": "text/html" } }));
+  }
   const reader = new BrowserWindow({ show: false, webPreferences: { session: ses, sandbox: true, contextIsolation: true } });
   try {
     await reader.loadURL("liminalia://game/carry.html");
@@ -656,7 +667,7 @@ ipcMain.handle("liminalia:update-apply", async (_event, what) => {
       // 入れ替えられない場所（書けない場所、Gatekeeper が移して動かしているとき）は、今までどおり取り寄せたファイルを開く
       const loc = app.isPackaged ? appSwap.appLocation(process.execPath, process.platform) : null;
       if (loc && appSwap.swappableArchive(name, process.platform) && appSwap.canReplace(loc)) {
-        const swap = appSwap.swapPlan(loc, game.id);
+        const swap = appSwap.swapPlan(loc, game.id, path.join(app.getPath("userData"), "updates"));
         const check = { version: plan.app.version, bundleId: process.platform === "darwin" ? readBundleId(loc.target) : undefined, name: readOwnPackageName() };
         await appSwap.prepare(dest, swap, process.platform, check);
         fs.writeFileSync(pendingUpdateFile(), JSON.stringify({ from: app.getVersion(), to: plan.app.version, started: swap.started, result: swap.result, staging: swap.staging }));
@@ -723,14 +734,29 @@ ipcMain.on("liminalia:relaunch", () => {
 function serve() {
   protocol.handle("liminalia", (request) => {
     const url = new URL(request.url);
-    const rel = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname);
+    let rel;
+    try {
+      rel = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname);
+    } catch {
+      // 不正なパーセントエンコードは 400 で断る
+      return new Response("Bad Request", { status: 400 });
+    }
+    /** @param {string} p */
+    const isFile = (p) => {
+      try {
+        return fs.statSync(p).isFile();
+      } catch {
+        // 無いファイルやアクセス不可は存在しないものとして扱う
+        return false;
+      }
+    };
     // 後から入れた追加の中身・修正（保存先の packs/、Resources/packs）は、書き出しに入れたもの（web/packs）より先に
     const packMatch = /^\/packs\/([^/]+)\/(.+)$/.exec(rel);
     const packDir = packMatch ? packFolders.get(packMatch[1] ?? "") : undefined;
     if (packMatch && packDir) {
       const file = path.normalize(path.join(packDir, packMatch[2] ?? ""));
       // パッチを暗号にしてあれば戻す（serveEncrypted は暗号でないものはそのまま返す）
-      if (file.startsWith(packDir + path.sep) && fs.existsSync(file)) return withSvgPolicy(file, assetKey ? serveEncrypted(file, request) : serveFile(file, request));
+      if (file.startsWith(packDir + path.sep) && isFile(file)) return withSvgPolicy(file, assetKey ? serveEncrypted(file, request) : serveFile(file, request));
     }
     const base = rel.startsWith("/assets/") && assetsRoot ? assetsRoot : webRoot;
     const file = path.normalize(path.join(base, base === webRoot ? rel : rel.slice("/assets".length)));
@@ -738,7 +764,7 @@ function serve() {
     // 暗号にした素材と、作品の中身（シナリオ・データ・キャスト・訳。build.encrypt）は戻して返す
     if (assetKey && (base === assetsRoot || rel.startsWith("/project/") || rel.startsWith("/packs/"))) return withSvgPolicy(file, serveEncrypted(file, request));
     // 無いもの（パックの一覧など、あれば読むもの）は 404 で答える
-    if (!fs.existsSync(file)) return new Response("Not Found", { status: 404 });
+    if (!isFile(file)) return new Response("Not Found", { status: 404 });
     return withSvgPolicy(file, serveFile(file, request));
   });
 }

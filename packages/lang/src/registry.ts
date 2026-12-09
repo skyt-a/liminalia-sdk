@@ -145,7 +145,7 @@ export const CORE_COMMANDS: readonly CommandSpec[] = withEnglish<CommandSpec>([
     summary: "背景を切り替える",
     positional: ["image"],
     params: {
-      image: { type: { kind: "asset", folder: "bgimage", cg: true }, requiredUnless: ["color"], doc: "背景画像（単色にするなら代わりに color を書く）" },
+      image: { type: { kind: "asset", folder: "backgrounds", cg: true }, requiredUnless: ["color"], doc: "背景画像（単色にするなら代わりに color を書く）" },
       color: { type: { kind: "color" }, redundantWith: ["image"], doc: "単色の背景の色。image の代わりに書く。画像を用意しなくてよく、セーブにも色のまま残る" },
       time: duration("切り替えにかける時間", "0ms"),
       method: { type: { kind: "enum", values: TRANSITION_METHODS }, default: "crossfade", doc: "切り替え方" },
@@ -209,7 +209,7 @@ export const CORE_COMMANDS: readonly CommandSpec[] = withEnglish<CommandSpec>([
     positional: ["name", "image"],
     params: {
       name: { type: { kind: "string" }, required: true, doc: "名前（@plane-hide で外すため）" },
-      image: { type: { kind: "asset", folder: "bgimage" }, required: true, doc: "絵（bgimage）。透明なところは後ろが見える" },
+      image: { type: { kind: "asset", folder: "backgrounds" }, required: true, doc: "絵（backgrounds）。透明なところは後ろが見える" },
       depth: { type: { kind: "number", min: -1, max: 1 }, default: "0.5", doc: "奥行き。0 は立ち絵と同じに動き、1 に近いほど動かない。負の値は手前で、より大きく動く。奥のものほど後ろに重ねる" },
       front: flag("立ち絵より手前に置く", false),
       time: duration("出るまでの時間", "0ms"),
@@ -361,7 +361,7 @@ export const CORE_COMMANDS: readonly CommandSpec[] = withEnglish<CommandSpec>([
     summary: "効果音を鳴らす",
     positional: ["file"],
     params: {
-      file: { type: { kind: "asset", folder: "sound" }, required: true, doc: "音声ファイル" },
+      file: { type: { kind: "asset", folder: "se" }, required: true, doc: "音声ファイル" },
       channel: { type: { kind: "int", min: 0 }, default: "0", doc: "再生チャンネル。同じチャンネルの音は上書きされる" },
       bus: { type: { kind: "enum", values: ["se", "ambience"] }, doc: "音量の系統。ambience は環境音" },
       volume,
@@ -428,7 +428,7 @@ export const CORE_COMMANDS: readonly CommandSpec[] = withEnglish<CommandSpec>([
     summary: "場面転換。暗転し、立ち絵をすべて消して背景を切り替えてから明転する（@mask、@chara-hide-all、@bg、@mask-off をこの順に一つの命令で行う）。暗転したところで BGM を止めたり替えたりもできる",
     positional: ["image"],
     params: {
-      image: { type: { kind: "asset", folder: "bgimage", cg: true }, doc: "背景画像。省くと背景はそのまま（立ち絵を消すだけ）" },
+      image: { type: { kind: "asset", folder: "backgrounds", cg: true }, doc: "背景画像。省くと背景はそのまま（立ち絵を消すだけ）" },
       "bg-color": { type: { kind: "color" }, redundantWith: ["image"], doc: "背景を単色にする（image の代わりに書く。@bg color= と同じ）" },
       time: { type: { kind: "duration" }, default: "1s", redundantWith: ["fade-out", "fade-in"], doc: "暗転と明転のそれぞれにかける時間" },
       "fade-out": { type: { kind: "duration" }, doc: "暗転（画面を覆う）にかける時間。省くと time" },
@@ -518,7 +518,7 @@ export const CORE_COMMANDS: readonly CommandSpec[] = withEnglish<CommandSpec>([
     name: "window-image",
     summary: "メッセージウィンドウの背景の画像を替える。画像を省くと ui.message.image に戻す",
     positional: ["image"],
-    params: { image: { type: { kind: "asset", folder: "image" }, doc: "背景の画像" } },
+    params: { image: { type: { kind: "asset", folder: "images" }, doc: "背景の画像" } },
     example: "@window-image frames/night.png",
   },
   {
@@ -557,7 +557,7 @@ export const CORE_COMMANDS: readonly CommandSpec[] = withEnglish<CommandSpec>([
     summary: "本文の文字を表示するときに音を鳴らす（話者ごとに変えられる）",
     positional: ["file"],
     params: {
-      file: { type: { kind: "asset", folder: "sound" }, required: true, doc: "鳴らす音（sound からのパス。短い音）" },
+      file: { type: { kind: "asset", folder: "se" }, required: true, doc: "鳴らす音（sound からのパス。短い音）" },
       who: { type: { kind: "string" }, doc: "話者の名前（本文の行の話者と同じ書き方）。省略すると、個別に設定していない話者と地の文のすべて" },
       volume,
       every: { type: { kind: "int", min: 1, max: 10 }, default: "2", doc: "何文字ごとに鳴らすか" },
@@ -615,8 +615,8 @@ export const CORE_COMMANDS: readonly CommandSpec[] = withEnglish<CommandSpec>([
     summary: "CG を解放し、おまけの CG で見られるようにする。表示はしない",
     positional: ["image"],
     params: {
-      image: { type: { kind: "asset", folder: "bgimage" }, required: true, doc: "CG の画像" },
-      folder: { type: { kind: "enum", values: ["bgimage", "fgimage"] }, default: "bgimage", doc: "素材のフォルダ（extra.cg の folder に合わせる）" },
+      image: { type: { kind: "asset", folder: "backgrounds" }, required: true, doc: "CG の画像" },
+      folder: { type: { kind: "enum", values: ["backgrounds", "characters"] }, default: "backgrounds", doc: "素材のフォルダ（extra.cg の folder に合わせる）" },
     },
     example: "@cg-unlock stills/ending_a.png",
   },
@@ -651,13 +651,13 @@ export const CHOICE_OPTION: CommandSpec = withCommandEnglish<CommandSpec>({
     locked: { type: { kind: "condition" }, doc: "真なら押せない状態で表示する（条件を満たしていない選択肢を、隠さずに見せる）" },
     if: { type: { kind: "condition" }, doc: "表示する条件。偽ならこの選択肢を表示しない（すべて偽なら選択肢を表示せずに止まる）" },
     call: { type: { kind: "bool" }, doc: "ジャンプ先を呼び出し（@call）、@return でこの選択肢へ戻ってもう一度表示する（切り替えのボタンなど）" },
-    image: { type: { kind: "asset", folder: "image" }, doc: "ボタンの画像" },
-    hover: { type: { kind: "asset", folder: "image" }, doc: "マウスオーバー時の画像" },
+    image: { type: { kind: "asset", folder: "images" }, doc: "ボタンの画像" },
+    hover: { type: { kind: "asset", folder: "images" }, doc: "マウスオーバー時の画像" },
     x: { type: { kind: "number" }, doc: "左上の横位置（px）" },
     y: { type: { kind: "number" }, doc: "左上の縦位置（px）" },
     width: { type: { kind: "number", min: 0 }, doc: "幅（px）。画像なら省略時は画像の大きさ" },
     height: { type: { kind: "number", min: 0 }, doc: "高さ（px）" },
-    cursor: { type: { kind: "asset", folder: "image" }, doc: "上に乗せたときのマウスのカーソルの画像（調べる場所の虫眼鏡など。押す点は画像の真ん中）" },
+    cursor: { type: { kind: "asset", folder: "images" }, doc: "上に乗せたときのマウスのカーソルの画像（調べる場所の虫眼鏡など。押す点は画像の真ん中）" },
     tip: { type: { kind: "string", translate: "text" }, doc: "上に乗せたときに出す短い説明（調べる場所の名前など）" },
   },
   example: "- 扉を調べる -> #door if=(game.has_key) image=button/door.png hover=button/door_on.png x=120 y=300",
@@ -882,12 +882,12 @@ export const CORE_FUNCTIONS: ReadonlySet<string> = new Set(Object.keys(FUNCTION_
  * - 1: はじめの口
  * - 2: 命令ごとの validate、式の関数（functions）、診断の修正案、t.variable・t.target・t.cast・t.condition・t.dataKey、defineState、
  *      画面の口の onClose と leave、ConfigScreenApi の defaults と reset、SaveLoadScreenApi の latestSlot・pageSize・chapterId、
- *      ExtraScreenApi の onKey と chapters、BacklogScreenApi の asset、操作の fullscreen、system.theme、screens.codex
+ *      ExtraScreenApi の onKey と chapters、BacklogScreenApi の asset、操作の fullscreen、system.theme、screens.archive
  * - 3: 立ち絵の部品（SpritePartContext）の name・appearance・skipping・reduceMotion・holdShot と update の第二引数、@liminalia/web の loadScript
  * - 4: 命令の定義の autoplay（画面なしの自動確認での進め方）、描画の ctx.offer（録画で選べるもの）と ctx.layers.hud、screens.ending（EndingScreenApi）、
  *      FlowchartScreenApi.endings の kind・label・title、作品の設定の endingKinds（台本の書式の版 3 のエンディングの種類）、
  *      screens.choice（ChoiceScreenApi）・screens.name（NameScreenApi）・screens.dialog（DialogScreenApi）・screens.help・screens.items、@liminalia/web の systemText、
- *      テーマが書ける ui.ending（結末の画面の見た目）、作品の文言の表の codex・investigate・mapChoice・chapter（標準の命令の画面の文言）
+ *      テーマが書ける ui.ending（結末の画面の見た目）、作品の文言の表の archive・investigate・mapChoice・chapter（標準の命令の画面の文言）
  * - 5: 描画の ctx.system.ask と ctx.system.announce、ctx.reduceShake と ctx.reduceFlash、常駐の表示の data-lm-play-nav と data-lm-key、
  *      データの形の d.point、d.asset の also、d.string と d.text の translate、@liminalia/web の dataText、
  *      テーマが書ける ui.chapter、ui.nvl、ui.nvlStyles、ui.settings の voiceSpeakers などのコンフィグの値
@@ -939,7 +939,7 @@ export function arityText([min, max]: readonly [number, number]): string {
 
 /**
  * @define の引数で使える型名。組み込みの命令と同じ検査に通す型も書ける:
- * asset(フォルダ)（素材。asset(bgimage) など）、cast（キャラクター）、appearance（立ち絵セット）、variant（差分）、position（立ち位置）、
+ * asset(フォルダ)（素材。asset(backgrounds) など）、cast（キャラクター）、appearance（立ち絵セット）、variant（差分）、position（立ち位置）、
  * target（飛び先）、enum(a|b|c)（決まった値のどれか）。
  */
 export function paramTypeFromName(name: string): ParamType | null {

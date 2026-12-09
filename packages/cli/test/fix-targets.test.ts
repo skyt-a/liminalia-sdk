@@ -105,8 +105,8 @@ function makeProject(name: string, samples: readonly Sample[], format: number): 
   config.format = format;
   config.commandDefaults = { ...(config.commandDefaults as object), "chara-hide": { time: "1s" } };
   writeFileSync(join(dir, "liminalia.json"), JSON.stringify(config, null, 2));
-  mkdirSync(join(dir, "assets", "image"), { recursive: true });
-  writeFileSync(join(dir, "assets", "image", "mark.png"), readFileSync(join(dir, "icon.png")));
+  mkdirSync(join(dir, "assets", "images"), { recursive: true });
+  writeFileSync(join(dir, "assets", "images", "mark.png"), readFileSync(join(dir, "icon.png")));
   const out = ["# fx", "@set game.score = 0", "@cutin x name=banner stay=true"];
   // 見本の行に改行が入っていても行番号がずれないよう、書き込んだ分の行数を数える
   const lineNo = () => out.reduce((n, s) => n + s.split("\n").length - 1, out.length) + 1;
@@ -221,8 +221,8 @@ describe("直し方の当たる所（L1）", () => {
   it("中身を持つ命令（@staff-roll の {img}、@html の <img src>）の中の素材の名前にも当たる", async () => {
     const dir = join(work, "blocks");
     cpSync(TEMPLATE, dir, { recursive: true });
-    mkdirSync(join(dir, "assets", "image"), { recursive: true });
-    writeFileSync(join(dir, "assets", "image", "mark.png"), readFileSync(join(dir, "icon.png")));
+    mkdirSync(join(dir, "assets", "images"), { recursive: true });
+    writeFileSync(join(dir, "assets", "images", "mark.png"), readFileSync(join(dir, "icon.png")));
     // 引用の中で値の前に空白があっても当たる（2026-11-19 の rest-q）
     const lines = ["# x", "@staff-roll", "  {img Mark.png}", "  作 ゆい", "@end", "@html", '  <p><img src="Mark.png"></p>', '  <p><img src=" Mark.png"></p>', "@end", "　おわり。", ""];
     writeFileSync(join(dir, "scenario", "fx.lim"), lines.join("\n"));

@@ -92,10 +92,10 @@ export function studioTools(host: StudioToolHost): Tool[] {
       name: "register_character",
       description: both(
         "キャラクター（cast.json の人物）を登録し、立ち絵を紐づける（Studio のキャラクター画面と同じ規則。cast.json の前のバージョンは .liminalia/backups/ に残る）。" +
-        "無い人物は作り、話者にも追加する。sprites の画像は、このコンピューターの絶対パスなら assets/fgimage/<人物のフォルダ>/ にコピーし、assets/fgimage からのパスならそのまま使う。" +
+        "無い人物は作り、話者にも追加する。sprites の画像は、このコンピューターの絶対パスなら assets/characters/<人物のフォルダ>/ にコピーし、assets/characters からのパスならそのまま使う。" +
         "差分の枠（大きさと立ち位置）は Studio と同じく、基準の差分に合わせる（無ければ画面に収める）。同じ名前の差分があれば絵を差し替える（枠はそのまま）。" +
         "登録したらシナリオから @chara <id> <差分> で出せる。位置を細かく合わせるのは Studio（open_studio）のキャラクター画面。",
-        "Registers a character (an entry in cast.json) and links sprites to it (the same rules as the Characters screen in Studio; the previous cast.json is kept in .liminalia/backups/). A missing character is created and added to the speakers. Sprite images given as absolute paths on this computer are copied to assets/fgimage/<character folder>/; paths from assets/fgimage are used as they are. The frame of each variant (size and position) follows the base variant like in Studio (or fits the screen if there's none). A variant with the same name gets its image replaced (the frame stays). Once registered, show it from a script with @chara <id> <variant>. To fine-tune positions, use the Characters screen in Studio (open_studio).",
+        "Registers a character (an entry in cast.json) and links sprites to it (the same rules as the Characters screen in Studio; the previous cast.json is kept in .liminalia/backups/). A missing character is created and added to the speakers. Sprite images given as absolute paths on this computer are copied to assets/characters/<character folder>/; paths from assets/characters are used as they are. The frame of each variant (size and position) follows the base variant like in Studio (or fits the screen if there's none). A variant with the same name gets its image replaced (the frame stays). Once registered, show it from a script with @chara <id> <variant>. To fine-tune positions, use the Characters screen in Studio (open_studio).",
       ),
       inputSchema: {
         type: "object",
@@ -110,7 +110,7 @@ export function studioTools(host: StudioToolHost): Tool[] {
             description: both("紐づける立ち絵", "Sprites to link"),
             items: {
               type: "object",
-              properties: { file: { type: "string", description: both("画像（png、jpg、webp、gif）の絶対パスか、assets/fgimage からのパス", "Absolute path of an image (png, jpg, webp or gif), or a path from assets/fgimage") }, variant: { type: "string", description: both("差分の名前（表情など。省くとファイル名）", "Variant name (an expression and so on; omit to use the file name)") } },
+              properties: { file: { type: "string", description: both("画像（png、jpg、webp、gif）の絶対パスか、assets/characters からのパス", "Absolute path of an image (png, jpg, webp or gif), or a path from assets/characters") }, variant: { type: "string", description: both("差分の名前（表情など。省くとファイル名）", "Variant name (an expression and so on; omit to use the file name)") } },
               required: ["file"],
             },
           },
@@ -157,14 +157,14 @@ export function studioTools(host: StudioToolHost): Tool[] {
         const appearance = entry.appearances[app]!;
         const sprites = Array.isArray(args.sprites) ? (args.sprites as { file?: unknown; variant?: unknown }[]) : [];
         if (sprites.length > 0) {
-          const fgimage = join(loaded.paths.assets, "fgimage");
-          const info = (path: string) => imageInfoOf(readFileSync(join(fgimage, path)));
+          const characters = join(loaded.paths.assets, "characters");
+          const info = (path: string) => imageInfoOf(readFileSync(join(characters, path)));
           // 基準の差分（この立ち絵セットのもの、無ければほかの立ち絵セットのもの）。prepareVariants と同じ
           let reference: CastVariant | undefined;
           const refKey = referenceVariantKey(appearance);
           if (refKey) reference = appearance.variants[refKey];
           else for (const a of Object.values(entry.appearances)) reference ??= a.variants[referenceVariantKey(a) ?? ""];
-          let refInfo = reference && existsSync(join(fgimage, reference.image)) ? info(reference.image) : null;
+          let refInfo = reference && existsSync(join(characters, reference.image)) ? info(reference.image) : null;
           const folder = (() => {
             for (const a of Object.values(entry.appearances)) for (const v of Object.values(a.variants)) return folderOf(v.image);
             return sanitizeFileBase(id);
@@ -175,20 +175,20 @@ export function studioTools(host: StudioToolHost): Tool[] {
             const ext = extname(s.file).toLowerCase().slice(1);
             if (!(SPRITE_IMAGE_EXTENSIONS as readonly string[]).includes(ext)) throw new ToolError(`立ち絵に使えるのは ${SPRITE_IMAGE_EXTENSIONS.join("、")} です: ${s.file}`);
             let path: string;
-            if (isAbsolute(s.file) && !resolve(s.file).startsWith(fgimage + sep)) {
+            if (isAbsolute(s.file) && !resolve(s.file).startsWith(characters + sep)) {
               if (!existsSync(s.file) || !statSync(s.file).isFile()) throw new ToolError(`ファイルが見つかりません: ${s.file}`);
               // 隠しフォルダの中のファイルは写さない（作品へ写して外へ出させない）
               if (s.file.split(/[\\/]/).some((part) => part.startsWith("."))) throw new ToolError(`隠しフォルダの中のファイルは立ち絵に使えません: ${s.file}`);
               const name = `${sanitizeFileBase(s.file.split(/[\\/]/).pop()!)}.${ext}`;
               path = folder ? `${folder}/${name}` : name;
-              const to = join(fgimage, path);
-              if (existsSync(to) && !readFileSync(to).equals(readFileSync(s.file))) throw new ToolError(`assets/fgimage/${path} に別の絵があります。上書きしないので、ファイルの名前を変えてから登録してください`);
+              const to = join(characters, path);
+              if (existsSync(to) && !readFileSync(to).equals(readFileSync(s.file))) throw new ToolError(`assets/characters/${path} に別の絵があります。上書きしないので、ファイルの名前を変えてから登録してください`);
               mkdirSync(join(to, ".."), { recursive: true });
               if (!existsSync(to)) copyFileSync(s.file, to);
             } else {
-              path = (isAbsolute(s.file) ? relative(fgimage, resolve(s.file)) : s.file.replace(/\\/g, "/").replace(/^(assets\/)?fgimage\//, "")).split(sep).join("/");
-              const at = resolve(fgimage, path);
-              if (!at.startsWith(fgimage + sep) || !existsSync(at)) throw new ToolError(`assets/fgimage に ${path} がありません（このコンピューターの画像なら絶対パスで渡してください）`);
+              path = (isAbsolute(s.file) ? relative(characters, resolve(s.file)) : s.file.replace(/\\/g, "/").replace(/^(assets\/)?characters\//, "")).split(sep).join("/");
+              const at = resolve(characters, path);
+              if (!at.startsWith(characters + sep) || !existsSync(at)) throw new ToolError(`assets/characters に ${path} がありません（このコンピューターの画像なら絶対パスで渡してください）`);
             }
             const next = info(path);
             if (!next) throw new ToolError(`画像として読めません: ${path}`);

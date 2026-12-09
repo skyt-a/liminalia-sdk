@@ -67,9 +67,9 @@ const ok = (name: string, cond: boolean, detail: unknown = "") => {
 const errors: string[] = [];
 const browser = await chromium.launch({ executablePath: findChromium(), args: ["--mute-audio", "--autoplay-policy=no-user-gesture-required"] });
 
-async function open(blocks: boolean, init = ""): Promise<{ context: BrowserContext; page: Page }> {
+async function open(init = ""): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({ locale: "ja-JP", viewport: { width: 1440, height: 900 } });
-  await context.addInitScript(`localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "${blocks ? "1" : "0"}"); ${init}`);
+  await context.addInitScript(`localStorage.setItem("liminalia.studio.tourDone", "1"); ${init}`);
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && !/favicon|404|409|autoplay|ERR_FAILED/i.test(m.text()) && errors.push(m.text()));
@@ -108,7 +108,7 @@ async function answer(page: Page, text: string): Promise<void> {
 
 // ---- シーン一覧のフォルダ ----
 {
-  const { page } = await open(false);
+  const { page } = await open();
   const folder = page.locator('.toc-folder[data-folder="part1"]');
   const sub = page.locator('.toc-folder[data-folder="part1/chapter2"]');
   const side = page.locator('.toc-file[data-file="part1/chapter2/side"]');
@@ -124,7 +124,7 @@ async function answer(page: Page, text: string): Promise<void> {
 
 // ---- シーンの操作・別のファイルへ移す・ファイルを分ける ----
 {
-  const { page } = await open(false);
+  const { page } = await open();
   await unfold(page, "start");
   await sceneRow(page, "night").click({ button: "right" });
   await page.waitForTimeout(200);
@@ -161,7 +161,7 @@ async function answer(page: Page, text: string): Promise<void> {
   ok("分割: そのシーンから最後までを新しいファイルへ", proposed === "start_2" && has("start_2") && /^# outside$/m.test(disk("start_2")) && !disk("start").includes("# outside"), { proposed, start: disk("start").slice(-200) });
   await page.screenshot({ path: join(shots, "scene-split.png") });
 
-  // ブロック表示の見出しとフローチャートのカードにも同じ操作
+  // フローチャートのカードにも同じ操作
   await page.locator(".tab", { hasText: "フローチャート" }).first().click();
   await page.waitForSelector(".map-card");
   await page.waitForTimeout(800);
@@ -180,7 +180,7 @@ async function answer(page: Page, text: string): Promise<void> {
 
 // ---- フローチャートで組み立てる ----
 {
-  const { page } = await open(false);
+  const { page } = await open();
   await page.locator(".tab", { hasText: "フローチャート" }).first().click();
   await page.waitForSelector(".map-card");
   // 見えている近くのカードだけを描くので、検索で寄せる
@@ -268,7 +268,7 @@ async function answer(page: Page, text: string): Promise<void> {
 
 // ---- 全ルートテストの経過・結果を覚える・実行後に変わった印 ----
 {
-  const { page } = await open(false);
+  const { page } = await open();
   await page.locator(".tab", { hasText: "チェック" }).first().click();
   await page.waitForTimeout(800);
   const run = page.locator(".check-surface button", { hasText: /全ルートテストを(再)?実行|再実行/ }).first();
@@ -285,7 +285,7 @@ async function answer(page: Page, text: string): Promise<void> {
   await page.waitForTimeout(1000);
   await page.close();
 
-  const again = await open(false);
+  const again = await open();
   await again.page.locator(".tab", { hasText: "チェック" }).first().click();
   await again.page.waitForTimeout(1000);
   const text = (await again.page.locator(".check-surface").textContent()) ?? "";
@@ -304,7 +304,7 @@ async function answer(page: Page, text: string): Promise<void> {
 
 // ---- ブレークポイントの一覧・条件・一つずつ進める・行の中身で覚える ----
 {
-  const { page } = await open(false);
+  const { page } = await open();
   const studioJson = () => JSON.parse(readFileSync(join(project, ".liminalia/studio.json"), "utf8")) as { breakpoints?: { file: string; line: number; text: string; cond?: string }[] };
   const points = () => (existsSync(join(project, ".liminalia/studio.json")) ? (studioJson().breakpoints ?? []) : []);
   await page.locator(".tab", { hasText: "シナリオ" }).first().click();
@@ -360,7 +360,7 @@ async function answer(page: Page, text: string): Promise<void> {
 
 // ---- 訳した言語でプレビューする ----
 {
-  const { page } = await open(false);
+  const { page } = await open();
   const select = page.locator(".stage-lang");
   ok("プレビューの言語: 遊べる言語が二つ以上なら選びを出す", (await select.isVisible()) && (await select.locator("option").allTextContents()).join(",") === "ja（原文）,en");
   await unfold(page, "bp");
@@ -388,7 +388,7 @@ async function answer(page: Page, text: string): Promise<void> {
 
 // ---- メッセージウィンドウからあふれるページ ----
 {
-  const { page } = await open(false);
+  const { page } = await open();
   await page.waitForTimeout(1500);
   await page.locator(".tab", { hasText: "チェック" }).first().click();
   await page.locator(".check-overflow-run").click();

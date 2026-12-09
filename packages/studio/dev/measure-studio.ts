@@ -6,9 +6,7 @@
  * 測るもの（ミリ秒）:
  * - sweep: そのファイルの現在地（GET /sweep）を作る時間
  * - reach / saveDuringReach: 届かない行の探索（GET /sweep/reach）と、探し始めて 300ms 後に送った保存（PUT /file）が返るまで
- * - blocksOpen / blocksEdit / codeEdit: ブロック表示に切り替える時間と、本文の行に一字足したときの時間（5 回の中央値）。
- *   codeEdit は同じことをコード表示で行った時間（ブロック表示の描き直しを含まない分）
- *   blocksFilled / blocksFillBusy: 切り替えてから残りのまとまりを作り終えるまでの時間と、そのあいだの長い処理の合計（切り替えの分を含む）。
+ * - codeEdit: コード表示で本文の行に一字足したときの時間（5 回の中央値）
  * - toc: シーン一覧（すべてのファイルを開いた状態）の並べ方を替えたときの描き直し
  * - variables / check / assets: それぞれの画面を開いたときに、画面が止まっていた時間（長い処理の合計）。…Ready は一覧の行が出るまで、…Rows は描いた行の数
  */
@@ -105,7 +103,6 @@ async function measure(base: string, info: ShapeInfo): Promise<Record<string, nu
   await page.addInitScript(
     ([files]) => {
       localStorage.setItem("liminalia.studio.tourDone", "1");
-      localStorage.setItem("liminalia.studio.blocks", "0");
       localStorage.setItem("liminalia.studio.tocOpen", JSON.stringify(files));
     },
     [files] as const,
@@ -118,29 +115,13 @@ async function measure(base: string, info: ShapeInfo): Promise<Record<string, nu
   await installBusy(page);
 
   if (info.editLine > 0) {
-    // 比べるために、コード表示で同じように一字足す（ブロック表示の描き直しを含まない分）
+    // コード表示で一字足す
     const codeEdits: number[] = [];
     for (let i = 0; i < 5; i++) {
       codeEdits.push(await app<number>(`const line = ed.view.state.doc.line(${info.editLine}); const t = performance.now(); ed.view.dispatch({ changes: { from: line.to, insert: "あ" } }); return performance.now() - t`));
       await page.waitForTimeout(400);
     }
     r.codeEdit = Math.round(codeEdits.sort((a, b) => a - b)[2]!);
-    const t0 = await page.evaluate(() => performance.now());
-    r.blocksOpen = await app<number>(`const t = performance.now(); s.debug.setBlockMode(true); return Math.round(performance.now() - t)`);
-    // 残りのまとまりを作り終えるまで（見せる所のあとから少しずつ作る）と、そのあいだ画面が止まっていた時間
-    r.blocksFilled = await page.evaluate(async (t0) => {
-      for (let i = 0; i < 600 && document.querySelector(".blk-pending"); i++) await new Promise((res) => setTimeout(res, 25));
-      return Math.round(performance.now() - t0);
-    }, t0);
-    r.blocksFillBusy = await page.evaluate((t0) => Math.round((window as unknown as { __longTasks: { start: number; duration: number }[] }).__longTasks.filter((x) => x.start >= t0).reduce((s, x) => s + x.duration, 0)), t0);
-    await page.waitForTimeout(1500);
-    const edits: number[] = [];
-    for (let i = 0; i < 5; i++) {
-      edits.push(await app<number>(`const line = ed.view.state.doc.line(${info.editLine}); const t = performance.now(); ed.view.dispatch({ changes: { from: line.to, insert: "あ" } }); return performance.now() - t`));
-      await page.waitForTimeout(400);
-    }
-    r.blocksEdit = Math.round(edits.sort((a, b) => a - b)[2]!);
-    await app(`s.debug.setBlockMode(false)`);
     await page.waitForTimeout(800);
   }
 

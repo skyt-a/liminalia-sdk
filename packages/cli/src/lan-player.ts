@@ -71,7 +71,7 @@ export async function prepareLanPlayer(projectDir: string, cacheDir: string): Pr
     return { close, async serve(path, req, res) {
       if (path.startsWith("/assets/")) {
         const file = path.slice("/assets/".length);
-        if (!assets || !/^(bgimage|fgimage|image|bgm|sound|voice|video|others)\//.test(file) || !mediaKindOf(file) || excluded.some(pattern => file.includes(pattern))) {
+        if (!assets || !/^(backgrounds|characters|images|image|bgm|se|sound|voice|video|others)\//.test(file) || !mediaKindOf(file) || excluded.some(pattern => file.includes(pattern))) {
           res.writeHead(404).end();
           return;
         }

@@ -66,7 +66,7 @@ describe.skipIf(!e2e)("顔ウィンドウ（ブラウザ）", { timeout: 180_000
     project = await startProject({
       scenario: { a: scenario },
       config: { entry: "a", ui: { face: { show: "offstage" } } },
-      files: { "assets/fgimage/yui/body.png": BODY, "assets/fgimage/yui/face.png": TOP, "assets/fgimage/sou/body.png": BODY, "assets/fgimage/sou/top.png": TOP },
+      files: { "assets/characters/yui/body.png": BODY, "assets/characters/yui/face.png": TOP, "assets/characters/sou/body.png": BODY, "assets/characters/sou/top.png": TOP },
       before: (dir) => writeFileSync(join(dir, "cast.json"), JSON.stringify(cast)),
     });
   });

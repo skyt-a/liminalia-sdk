@@ -12,8 +12,8 @@ import { deflateSync } from "node:zlib";
  */
 
 /** 札にする画像の種類と、無音にする音の種類。 */
-export const PLACEHOLDER_IMAGE_FOLDERS: ReadonlySet<string> = new Set(["bgimage", "fgimage", "image"]);
-export const PLACEHOLDER_AUDIO_FOLDERS: ReadonlySet<string> = new Set(["bgm", "sound", "voice"]);
+export const PLACEHOLDER_IMAGE_FOLDERS: ReadonlySet<string> = new Set(["backgrounds", "characters", "images"]);
+export const PLACEHOLDER_AUDIO_FOLDERS: ReadonlySet<string> = new Set(["bgm", "se", "voice"]);
 
 type Rgba = readonly [number, number, number, number];
 
@@ -161,7 +161,7 @@ function chunk(type: string, data: Buffer): Buffer {
 
 /** 札の画像（PNG）。path は素材のフォルダからのパス。 */
 export function placeholderPng(folder: string, path: string, screen: { width: number; height: number }): Buffer {
-  if (folder === "fgimage") {
+  if (folder === "characters") {
     const h = Math.round(screen.height * 0.9);
     const w = Math.round(h * 0.5);
     const c = new Canvas(w, h);
@@ -177,7 +177,7 @@ export function placeholderPng(folder: string, path: string, screen: { width: nu
     c.text(path, h * 0.5 + size * 14, size, [29, 27, 34, 255]);
     return c.png();
   }
-  const [w, h] = folder === "bgimage" ? [screen.width, screen.height] : [480, 270];
+  const [w, h] = folder === "backgrounds" ? [screen.width, screen.height] : [480, 270];
   const c = new Canvas(w, h);
   c.fill(0, 0, w, h, [58, 63, 74, 255]);
   const unit = Math.max(1, Math.round(h / 20 / 7));

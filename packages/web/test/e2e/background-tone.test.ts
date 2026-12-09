@@ -111,7 +111,7 @@ describe.skipIf(!e2e)("背景の色調（ブラウザ）", { timeout: 300_000 },
     project = await startProject({
       scenario: { a: SCENARIO },
       config: { entry: "a", ui: { backgroundTones: BACKGROUND_TONES } },
-      files: { "assets/fgimage/yui.png": BODY },
+      files: { "assets/characters/yui.png": BODY },
       before: (dir) => writeFileSync(join(dir, "cast.json"), JSON.stringify(cast)),
     });
     // 目で見る画面（ひな形の人物と背景）

@@ -29,8 +29,8 @@ export interface SpritePartContext extends Partial<SpritePartVariant> {
   variant: CastVariant;
   /** 立ち絵の要素（枠の位置と大きさ。中に足した要素は立ち絵と一緒に動き・消える）。 */
   el: HTMLElement;
-  /** fgimage などの素材の URL。 */
-  asset(kind: "fgimage" | "image" | "others", path: string): string;
+  /** characters などの素材の URL。 */
+  asset(kind: "characters" | "images" | "others", path: string): string;
   /** 早送り（スキップ）中か。表情や動きの切り替えを、動かさずに終わった姿にするのに使う。 */
   skipping?(): boolean;
   /**
@@ -78,7 +78,7 @@ export function createFace(ctx: SpritePartContext): SpritePart {
     return BLINK_GAP[0] + Math.random() * (BLINK_GAP[1] - BLINK_GAP[0]);
   }
   function preload(paths: string[]): string[] {
-    const urls = paths.map((p) => ctx.asset("fgimage", p));
+    const urls = paths.map((p) => ctx.asset("characters", p));
     for (const u of urls) new Image().src = u;
     return urls;
   }

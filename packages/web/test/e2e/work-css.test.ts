@@ -29,14 +29,14 @@ export default defineWebPlugin({ name: "t", setup() {
 `;
 const PLUGIN_CSS = ".message .text { color: rgb(1, 1, 1); }\n.message .name { color: rgb(1, 1, 1); }\n";
 /** 作品の CSS（作品のフォルダの ui/ に置く）。 */
-const WORK_CSS = (color: string) => `.message .text { color: ${color}; }\n.message { background-color: rgb(4, 4, 4); background-image: url(img/frame.png); }\n.message .name { border-image-source: url(../assets/image/sun.png); }\n.stage { --work-marker: work-css-ok; }\n`;
+const WORK_CSS = (color: string) => `.message .text { color: ${color}; }\n.message { background-color: rgb(4, 4, 4); background-image: url(img/frame.png); }\n.message .name { border-image-source: url(../assets/images/sun.png); }\n.stage { --work-marker: work-css-ok; }\n`;
 
 /** 作品の中に作品の CSS と素材を置く。 */
 function placeWorkCss(dir: string): void {
   mkdirSync(join(dir, "ui", "img"), { recursive: true });
   cpSync(ICON, join(dir, "ui", "img", "frame.png"));
-  mkdirSync(join(dir, "assets", "image"), { recursive: true });
-  cpSync(ICON, join(dir, "assets", "image", "sun.png"));
+  mkdirSync(join(dir, "assets", "images"), { recursive: true });
+  cpSync(ICON, join(dir, "assets", "images", "sun.png"));
   writeFileSync(join(dir, "ui", "screens.css"), WORK_CSS("rgb(3, 3, 3)"));
 }
 

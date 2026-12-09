@@ -39,7 +39,7 @@ describe.skipIf(!e2e)("NFD の名前の素材を、名前を字のとおりに�
   let base = "";
   beforeAll(async () => {
     cpSync(TEMPLATE, dir, { recursive: true });
-    copyFileSync(join(dir, "assets/bgimage/hill_dusk.webp"), join(dir, "assets/bgimage", NAME.normalize("NFD")));
+    copyFileSync(join(dir, "assets/backgrounds/hill_dusk.webp"), join(dir, "assets/backgrounds", NAME.normalize("NFD")));
     const start = join(dir, "scenario/start.lim");
     writeFileSync(start, readFileSync(start, "utf8").replace("# start\n", `# start\n@bg ${NAME.normalize("NFC")}\n`));
     const built = spawnSync(process.execPath, [LIM, "build", dir, "browser", "--no-verify", "--only-used"], { encoding: "utf8", timeout: 240_000, env: { ...process.env, LIMINALIA_LANG: "ja" } });

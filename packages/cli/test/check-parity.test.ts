@@ -102,7 +102,7 @@ beforeAll(() => {
       },
     }),
   );
-  writeFileSync(join(dir, "assets/bgimage/lfs_room.webp"), "version https://git-lfs.github.com/spec/v1\noid sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nsize 204800\n");
+  writeFileSync(join(dir, "assets/backgrounds/lfs_room.webp"), "version https://git-lfs.github.com/spec/v1\noid sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nsize 204800\n");
   // プラグインを入れていない Live2D の立ち絵
   const castFile = JSON.parse(readFileSync(join(dir, "cast.json"), "utf8")) as { cast: Record<string, Record<string, unknown>> };
   castFile.cast["アカリ"]!.model = { type: "live2d", src: "akari/akari.model3.json" };
@@ -143,7 +143,7 @@ beforeAll(() => {
   writeFileSync(join(dir, "voice-lock.json"), JSON.stringify({ lines: { [voice.key]: { speaker: "アカリ", n: 1, source: voice.source } } }, null, 2));
   // 作品の CSS（無いファイル、無い素材、作品の外を指す参照、閉じていない括弧）
   mkdirSync(join(dir, "ui"), { recursive: true });
-  writeFileSync(join(dir, "ui/screens.css"), ".lm-menu { background: url(../assets/bgimage/hill_dusk.webp); }\n.lm-button { background: url(nothing.png); }\n.lm-tab { background: url(https://example.com/a.png); }\n.lm-screen { color: red;\n");
+  writeFileSync(join(dir, "ui/screens.css"), ".lm-menu { background: url(../assets/backgrounds/hill_dusk.webp); }\n.lm-button { background: url(nothing.png); }\n.lm-tab { background: url(https://example.com/a.png); }\n.lm-screen { color: red;\n");
   const config = JSON.parse(readFileSync(join(dir, "liminalia.json"), "utf8")) as Record<string, unknown>;
   writeFileSync(
     join(dir, "liminalia.json"),

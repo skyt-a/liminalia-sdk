@@ -914,7 +914,7 @@
               "type": "string"
             },
             "image": {
-              "description": "地に敷く絵（bgimage からのパス。画面いっぱいに切り抜く）。",
+              "description": "地に敷く絵（backgrounds からのパス。画面いっぱいに切り抜く）。",
               "type": "string"
             },
             "font": {
@@ -967,7 +967,7 @@
               "type": "string"
             },
             "image": {
-              "description": "地に敷く絵（bgimage からのパス。画面いっぱいに切り抜く）。",
+              "description": "地に敷く絵（backgrounds からのパス。画面いっぱいに切り抜く）。",
               "type": "string"
             },
             "font": {
@@ -1160,7 +1160,7 @@
           "type": "object",
           "properties": {
             "background": {
-              "description": "タイトル画面の背景（bgimage からのパス）。",
+              "description": "タイトル画面の背景（backgrounds からのパス）。",
               "type": "string"
             },
             "bgm": {
@@ -1509,7 +1509,7 @@
           "additionalProperties": false
         },
         "backgroundFocus": {
-          "description": "背景を舞台に合わせて切り抜くときの焦点。背景のファイルの名前（bgimage からのパス）→ 残す位置（CSS の object-position。\"30% 50%\" など）。\n\"*\" はそれ以外のすべての背景。書いていなければ真ん中。縦長の作品で横長の背景を使うときなど、画面と縦横比が違う背景に効く。タイトルの背景にも効く。",
+          "description": "背景を舞台に合わせて切り抜くときの焦点。背景のファイルの名前（backgrounds からのパス）→ 残す位置（CSS の object-position。\"30% 50%\" など）。\n\"*\" はそれ以外のすべての背景。書いていなければ真ん中。縦長の作品で横長の背景を使うときなど、画面と縦横比が違う背景に効く。タイトルの背景にも効く。",
           "type": "object",
           "additionalProperties": {
             "type": "string"
@@ -1768,7 +1768,7 @@
           }
         },
         "backgroundTones": {
-          "description": "背景の色調。背景のファイルの名前（bgimage からのパス）→ 色調の名前（tones か組み込み）。その背景が出ている間は、@tone を書いていない\n立ち絵にこの色調を掛ける（暗い部屋や夕方の背景で立ち絵だけが明るく浮かないように）。@bg の tone= が先。",
+          "description": "背景の色調。背景のファイルの名前（backgrounds からのパス）→ 色調の名前（tones か組み込み）。その背景が出ている間は、@tone を書いていない\n立ち絵にこの色調を掛ける（暗い部屋や夕方の背景で立ち絵だけが明るく浮かないように）。@bg の tone= が先。",
           "type": "object",
           "additionalProperties": {
             "type": "string"
@@ -2979,7 +2979,7 @@
                     "type": "string"
                   },
                   "image": {
-                    "description": "地に敷く絵（bgimage からのパス。画面いっぱいに切り抜く）。",
+                    "description": "地に敷く絵（backgrounds からのパス。画面いっぱいに切り抜く）。",
                     "type": "string"
                   },
                   "font": {
@@ -3032,7 +3032,7 @@
                     "type": "string"
                   },
                   "image": {
-                    "description": "地に敷く絵（bgimage からのパス。画面いっぱいに切り抜く）。",
+                    "description": "地に敷く絵（backgrounds からのパス。画面いっぱいに切り抜く）。",
                     "type": "string"
                   },
                   "font": {
@@ -3122,10 +3122,10 @@
                 "type": "string"
               },
               "folder": {
-                "description": "images を探すフォルダ（既定 bgimage）。",
+                "description": "images を探すフォルダ（既定 backgrounds）。",
                 "enum": [
-                  "bgimage",
-                  "fgimage"
+                  "backgrounds",
+                  "characters"
                 ]
               },
               "images": {
@@ -3136,7 +3136,7 @@
                 }
               },
               "thumb": {
-                "description": "一覧に出す画像（bgimage からのパス）。",
+                "description": "一覧に出す画像（backgrounds からのパス）。",
                 "type": "string"
               },
               "auto": {
@@ -3155,7 +3155,7 @@
           "type": "object",
           "properties": {
             "folder": {
-              "description": "bgimage の中のフォルダ。シナリオが",
+              "description": "backgrounds の中のフォルダ。シナリオが",
               "type": "string"
             },
             "groups": {
@@ -3187,7 +3187,7 @@
                 "type": "string"
               },
               "thumb": {
-                "description": "一覧に出す画像（bgimage からのパス）。",
+                "description": "一覧に出す画像（backgrounds からのパス）。",
                 "type": "string"
               },
               "variables": {
@@ -3352,7 +3352,7 @@
                 "type": "string"
               },
               "thumb": {
-                "description": "一覧に出す画像（bgimage からのパス）。",
+                "description": "一覧に出す画像（backgrounds からのパス）。",
                 "type": "string"
               }
             },
@@ -3543,7 +3543,7 @@
           }
         },
         "migrations": {
-          "description": "旧版から新版へゲーム変数を移す。from が空なら版の無いセーブ。",
+          "description": "旧版から新版へゲーム変数や分割・改名したシーンを移す。from が空なら版の無いセーブ。",
           "type": "array",
           "items": {
             "type": "object",
@@ -3563,6 +3563,12 @@
               "defaults": {
                 "type": "object",
                 "additionalProperties": {}
+              },
+              "scenes": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
               }
             },
             "required": [
@@ -4071,7 +4077,7 @@
           "additionalProperties": false
         },
         "mobile": {
-          "description": "スマホ版（android・ios）だけ素材を縮める（劣化を伴うので、書かなければ縮めない）。音は ffmpeg で AAC（format: \"m4a\"。既定）か\nOpus（\"opus\"。.ogg）に bitrate（既定 \"64k\"・Opus は \"48k\"）で、画像は cwebp で WebP に quality（既定 80）で。\nfolders で縮めるフォルダを選ぶ（既定は音が bgm・sound・voice、画像が bgimage・fgimage・image）。\nOGG に埋め込んだループの位置は、縮める前の音から読んで書き出しの project/audio-loops.json に入れる（形式が変わっても保つ）。",
+          "description": "スマホ版（android・ios）だけ素材を縮める（劣化を伴うので、書かなければ縮めない）。音は ffmpeg で AAC（format: \"m4a\"。既定）か\nOpus（\"opus\"。.ogg）に bitrate（既定 \"64k\"・Opus は \"48k\"）で、画像は cwebp で WebP に quality（既定 80）で。\nfolders で縮めるフォルダを選ぶ（既定は音が bgm・sound・voice、画像が backgrounds・characters・image）。\nOGG に埋め込んだループの位置は、縮める前の音から読んで書き出しの project/audio-loops.json に入れる（形式が変わっても保つ）。",
           "type": "object",
           "properties": {
             "audio": {
@@ -4096,7 +4102,7 @@
               "additionalProperties": false
             },
             "images": {
-              "description": "scale は画像の解像度の倍率（0 より大きく 1 より小さい数。0.5 なら縦横を半分に）。scaleFolders（既定は bgimage と fgimage）の画像を\n縮め、遊ぶ側は元の大きさで出す（表示の大きさと位置は変わらない）。部品の画像（image）は枠の角の大きさを画素で書くので既定では縮めない。",
+              "description": "scale は画像の解像度の倍率（0 より大きく 1 より小さい数。0.5 なら縦横を半分に）。scaleFolders（既定は backgrounds と characters）の画像を\n縮め、遊ぶ側は元の大きさで出す（表示の大きさと位置は変わらない）。部品の画像（image）は枠の角の大きさを画素で書くので既定では縮めない。",
               "type": "object",
               "properties": {
                 "format": {
@@ -4312,7 +4318,7 @@
                   "additionalProperties": false
                 },
                 "images": {
-                  "description": "scale は画像の解像度の倍率（0 より大きく 1 より小さい数。0.5 なら縦横を半分に）。scaleFolders（既定は bgimage と fgimage）の画像を\n縮め、遊ぶ側は元の大きさで出す（表示の大きさと位置は変わらない）。部品の画像（image）は枠の角の大きさを画素で書くので既定では縮めない。",
+                  "description": "scale は画像の解像度の倍率（0 より大きく 1 より小さい数。0.5 なら縦横を半分に）。scaleFolders（既定は backgrounds と characters）の画像を\n縮め、遊ぶ側は元の大きさで出す（表示の大きさと位置は変わらない）。部品の画像（image）は枠の角の大きさを画素で書くので既定では縮めない。",
                   "type": "object",
                   "properties": {
                     "format": {
@@ -4398,7 +4404,7 @@
                   "additionalProperties": false
                 },
                 "images": {
-                  "description": "scale は画像の解像度の倍率（0 より大きく 1 より小さい数。0.5 なら縦横を半分に）。scaleFolders（既定は bgimage と fgimage）の画像を\n縮め、遊ぶ側は元の大きさで出す（表示の大きさと位置は変わらない）。部品の画像（image）は枠の角の大きさを画素で書くので既定では縮めない。",
+                  "description": "scale は画像の解像度の倍率（0 より大きく 1 より小さい数。0.5 なら縦横を半分に）。scaleFolders（既定は backgrounds と characters）の画像を\n縮め、遊ぶ側は元の大きさで出す（表示の大きさと位置は変わらない）。部品の画像（image）は枠の角の大きさを画素で書くので既定では縮めない。",
                   "type": "object",
                   "properties": {
                     "format": {

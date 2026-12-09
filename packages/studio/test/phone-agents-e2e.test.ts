@@ -160,7 +160,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("つないだスマホのエ
       // 頼みを始める入口（新しい依頼、入力欄、エージェントの選択）は無い。PC の AI の入口（上部のバーの「AI」のタブ、右の欄の AI、行のツールバー、プレビューの「要素を選択」）も出ない
       expect(await page.getByText("新しい依頼").count()).toBe(0);
       expect(await page.locator('.view-surface[data-view="phone-agents"] :is(textarea, input, select)').count()).toBe(0);
-      expect(await page.locator(".agents-prompt, .agents-send, .agents-new, .agents-cmp, .agents-agent-chip, .tab-ai, .topbar-ai, .right-tab-ai, .ai-col, .ai-side, .blk-selbar, .stage-pick").count()).toBe(0);
+      expect(await page.locator(".agents-prompt, .agents-send, .agents-new, .agents-cmp, .agents-agent-chip, .tab-ai, .topbar-ai, .right-tab-ai, .ai-col, .ai-side, .stage-pick").count()).toBe(0);
       // PC の AI の会話（依頼の一覧と会話の欄）は組み立てない
       expect(await page.locator(".agents-pane.mid, .agents-view").count()).toBe(0);
     } finally {

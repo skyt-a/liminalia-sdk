@@ -27,7 +27,7 @@ export interface CastFrame {
 
 export interface CastVariant {
   /**
-   * 画像（fgimage からのパス）。パーツ合成の差分（parts）では、一覧や大きさの目安に使う絵（空でもよい。空なら一番下の層）。
+   * 画像（characters からのパス）。パーツ合成の差分（parts）では、一覧や大きさの目安に使う絵（空でもよい。空なら一番下の層）。
    */
   image: string;
   /**
@@ -40,13 +40,13 @@ export interface CastVariant {
   /** 枠。省略すると画像の実寸で出し、名前の立ち位置は画面下の中央。 */
   frame?: CastFrame;
   /**
-   * 口パクの重ね画像（fgimage からのパス。image と同じ大きさで、口の部分だけを描いたもの）。
+   * 口パクの重ね画像（characters からのパス。image と同じ大きさで、口の部分だけを描いたもの）。
    * 少し開いた口 → 大きく開いた口 の順。話しているあいだ image の上に重ねて切り替える。
    */
   lip?: string[];
   /** まばたきの重ね画像（半目 → 閉じた目 の順）。ときどき image の上に重ねる。 */
   blink?: string[];
-  /** 顔ウィンドウの絵（fgimage からのパス）。省くと、立ち絵セットの face の範囲を立ち絵から切り出す。 */
+  /** 顔ウィンドウの絵（characters からのパス）。省くと、立ち絵セットの face の範囲を立ち絵から切り出す。 */
   face?: string;
   /**
    * 画像の代わりにプラグインが描く立ち絵（Live2D・Spine など）。type でプラグインの描き方（WebPlugin の
@@ -67,7 +67,7 @@ export interface CastModel {
  */
 export interface CastLayer {
   name: string;
-  /** 選べる絵の名前 → fgimage からのパス。 */
+  /** 選べる絵の名前 → characters からのパス。 */
   options: Record<string, string>;
   /** 差分が書かなかったときに使う絵の名前（省くと、その層は出さない）。 */
   default?: string;
@@ -194,7 +194,7 @@ export function resolveVariant(entry: CastEntry, appearance: string, variant: st
   return { appearance: key, variant: { ...base, parts } };
 }
 
-/** パーツ合成の差分の層の絵（fgimage からのパス。下から順）。パーツ合成でなければ null。 */
+/** パーツ合成の差分の層の絵（characters からのパス。下から順）。パーツ合成でなければ null。 */
 export function variantLayers(appearance: CastAppearance | undefined, variant: CastVariant): string[] | null {
   const layers = appearance?.layers;
   if (!variant.parts || !layers?.length) return null;

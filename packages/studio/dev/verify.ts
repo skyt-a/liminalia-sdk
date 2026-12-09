@@ -28,8 +28,8 @@ const scenario = join(project, "scenario");
   const config = JSON.parse(readFileSync(configPath, "utf8")) as { plugins?: string[] };
   config.plugins = [resolve(import.meta.dirname, "../../../examples/stamp-plugin")];
   writeFileSync(configPath, JSON.stringify(config, null, 2));
-  mkdirSync(join(project, "assets/image/stamps"), { recursive: true });
-  cpSync(join(project, "assets/bgimage/hill_night.webp"), join(project, "assets/image/stamps/star.png"));
+  mkdirSync(join(project, "assets/images/stamps"), { recursive: true });
+  cpSync(join(project, "assets/backgrounds/hill_night.webp"), join(project, "assets/images/stamps/star.png"));
 }
 
 // 8,000 行級のファイル。ひな形の本文を、ラベルと飛び先に番号を付けて複製する（頭のコメント（最初のラベルの前）は最初の一回だけ）。
@@ -66,12 +66,6 @@ writeFileSync(
   ].join("\n"),
 );
 
-// 英語の台詞（話者名の後ろの " “）。ブロック表示で台詞の札（顔・名前・本文）になるかを確かめる
-writeFileSync(
-  join(scenario, "english.lim"),
-  ["# english", "@bg hill_dusk.webp", "@chara アカリ normal at=left", 'アカリ "Hello. You came."', "ソウ“Wait for me.”", 'アカリ{name ???} "Who are you."', 'Note: "this line is narration."', "アカリ「日本語の台詞」"].join("\n"),
-);
-
 const { server, url: playerUrl } = await startPlayerServer(loadProject(project), 0, true);
 const base = playerUrl.replace(/\/$/, "");
 const url = `${base}${STUDIO_PAGE}`;
@@ -81,23 +75,22 @@ const ok = (name: string, cond: boolean, detail = "") => results.push(`${cond ? 
 // 舞台の音（AudioContext）が押さなくても動くように
 const browser = await chromium.launch({ executablePath: findChromium(), args: ["--mute-audio", "--autoplay-policy=no-user-gesture-required"] });
 const errors: string[] = [];
-// 確かめはコード表示で行う（はじめの案内も出さない）。ブロック表示の確かめでは切り替える
+// はじめの案内は出さない
 {
   const newPage = browser.newPage.bind(browser);
   browser.newPage = async (options) => {
     const page = await newPage(options);
     await page.addInitScript(() => {
-      if (localStorage.getItem("liminalia.studio.blocks") === null) localStorage.setItem("liminalia.studio.blocks", "0");
       localStorage.setItem("liminalia.studio.tourDone", "1");
     });
     return page;
   };
 }
 
-/** コード表示を確かめる（はじめはブロック表示で案内も出るので、切り替えて案内を済ませておく）。 */
+/** 案内を済ませたページを開く。 */
 async function newPage(options: Parameters<typeof browser.newPage>[0]): Promise<Page> {
   const page = await browser.newPage(options);
-  await page.addInitScript('if (localStorage.getItem("liminalia.studio.blocks") === null) localStorage.setItem("liminalia.studio.blocks", "0"); localStorage.setItem("liminalia.studio.tourDone", "1")');
+  await page.addInitScript('localStorage.setItem("liminalia.studio.tourDone", "1")');
   return page;
 }
 
@@ -250,52 +243,6 @@ try {
     );
   }
 
-  // ---- 英語の台詞: ブロック表示で台詞の札（名前と本文）になり、本文は引用符から ----
-  {
-    const en = await browser.newPage({ locale: "ja-JP", viewport: { width: 1440, height: 900 }, colorScheme: "light" });
-    en.on("pageerror", (e) => errors.push(e.message));
-    await en.addInitScript(() => localStorage.setItem("liminalia.studio.blocks", "1"));
-    await en.goto(url);
-    await en.waitForSelector(".blk-line-row", { timeout: 30000 });
-    await en.waitForTimeout(1000);
-    await en.keyboard.press("Meta+k");
-    await en.keyboard.type("english.lim");
-    await en.keyboard.press("Enter");
-    await en.waitForTimeout(1500);
-    const rows = (await en.evaluate(() =>
-      [4, 5, 6, 7, 8].map((l) => {
-        const row = document.querySelector(`.blk-line-row[data-from="${l}"]`);
-        return [row?.querySelector(".blk-speaker-btn")?.textContent ?? "", row?.querySelector(".blk-text")?.textContent ?? ""];
-      }),
-    )) as [string, string][];
-    const expected = [
-      ["アカリ", '"Hello. You came."'],
-      ["ソウ", "“Wait for me.”"],
-      ["???（アカリ）", '"Who are you."'],
-      ["", 'Note: "this line is narration."'],
-      ["アカリ", "「日本語の台詞」"],
-    ];
-    ok("英語の台詞: ブロック表示で台詞の札になり、本文は引用符から（地の文と日本語の台詞はそのまま）", JSON.stringify(rows) === JSON.stringify(expected), JSON.stringify(rows));
-    await en.locator('.blk-line-row[data-from="4"]').scrollIntoViewIfNeeded();
-    await en.screenshot({ path: join(shots, "english-speech-blocks.png") });
-    // その場の直しの途中でパーツをすばやくダブルクリックしても、直しを書き込んでから足す（離れたときの片付けを待たない）
-    const lastRow = en.locator('.blk-line-row[data-from="8"]');
-    await lastRow.click();
-    await en.waitForTimeout(300);
-    await lastRow.click();
-    await en.waitForTimeout(400);
-    await en.keyboard.press("End");
-    await en.keyboard.type("追記");
-    if (!(await en.locator(".blk-search").isVisible())) await en.locator('.panel-rail[data-panel="parts"]').click();
-    await en.waitForTimeout(300);
-    await en.locator(".blk-part:visible", { hasText: /^地の文$/ }).first().dblclick();
-    await en.waitForTimeout(800);
-    const after = [(await lineText(en, 8)) as string, (await lineText(en, 9)) as string, await en.locator(".blk-line-row.is-editing").count()] as const;
-    ok("その場の直しの途中でパーツを足す: 直しを残し、足した行の直しが始まる", after[0].startsWith("アカリ「日本語の台詞") && after[0].includes("追記") && after[1] === "　" && after[2] > 0, JSON.stringify(after));
-    await en.keyboard.press("Escape");
-    await en.close();
-  }
-
   // ---- 持続の帯: 折り返した行でも、同じ列の帯は同じ横位置・同じ幅 ----
   {
     const narrow = await newPage({ locale: "ja-JP", viewport: { width: 1000, height: 900 }, colorScheme: "light" });
@@ -378,12 +325,12 @@ try {
       }));
     };
     const bg = await hoverBand("lim-band-bg");
-    ok("覗き窓: 背景の帯は範囲と背景の画像", bg.visible && bg.img.startsWith("bgimage/") && bg.loaded > 0 && bg.text.includes("行から"), JSON.stringify(bg));
+    ok("覗き窓: 背景の帯は範囲と背景の画像", bg.visible && bg.img.startsWith("backgrounds/") && bg.loaded > 0 && bg.text.includes("行から"), JSON.stringify(bg));
     const bgGeo = await peekGeometry(page);
     ok("覗き窓: 背景の画像は 16:9 で幅 480px・画面の内", JSON.stringify(bgGeo.frame) === "[480,270]" && bgGeo.inside, JSON.stringify(bgGeo));
     await page.screenshot({ path: join(shots, "peek-bg-light.png") });
     const ch = await hoverBand("lim-band-ch");
-    ok("覗き窓: 立ち絵の帯はその時点の差分の画像", ch.visible && ch.img.startsWith("fgimage/") && ch.loaded > 0, JSON.stringify(ch));
+    ok("覗き窓: 立ち絵の帯はその時点の差分の画像", ch.visible && ch.img.startsWith("characters/") && ch.loaded > 0, JSON.stringify(ch));
     const chGeo = await peekGeometry(page);
     ok("覗き窓: 立ち絵の画像は高さ 420px・画面の内", chGeo.frame?.[1] === 420 && chGeo.inside, JSON.stringify(chGeo));
     await page.screenshot({ path: join(shots, "peek-ch-light.png") });
@@ -394,7 +341,7 @@ try {
     await page.mouse.move(map.x + 3, map.y + map.height * 0.3);
     await page.waitForTimeout(700);
     const mapPeek = await page.locator(".lim-peek").evaluate((el) => ({ visible: !(el as HTMLElement).hidden, text: el.textContent ?? "", img: el.querySelector("img")?.getAttribute("src") ?? "" }));
-    ok("覗き窓: 縮図の上でも", mapPeek.visible && mapPeek.img.includes("/assets/bgimage/"), JSON.stringify(mapPeek));
+    ok("覗き窓: 縮図の上でも", mapPeek.visible && mapPeek.img.includes("/assets/backgrounds/"), JSON.stringify(mapPeek));
     // 縮図は画面の右端。窓はポインタの左へ出て、はみ出さない
     const mapGeo = await peekGeometry(page);
     ok("覗き窓: 右端（縮図）でも画面の内（ポインタの左へ）", mapGeo.inside && mapGeo.box[2]! <= map.x, JSON.stringify(mapGeo));
@@ -414,18 +361,18 @@ try {
     await page.mouse.move(chipBox.x + 8, chipBox.y + 6);
     await page.waitForTimeout(700);
     const chip = await page.locator(".lim-peek").evaluate((el) => ({ visible: !(el as HTMLElement).hidden, img: el.querySelector("img")?.getAttribute("src") ?? "", loaded: (el.querySelector("img") as HTMLImageElement | null)?.naturalWidth ?? 0 }));
-    ok("覗き窓: 立ち絵の札は差分の画像", chip.visible && chip.img.includes("/assets/fgimage/") && chip.loaded > 0, JSON.stringify(chip));
+    ok("覗き窓: 立ち絵の札は差分の画像", chip.visible && chip.img.includes("/assets/characters/") && chip.loaded > 0, JSON.stringify(chip));
     const chipGeo = await peekGeometry(page);
     ok("覗き窓: 札の立ち絵も高さ 420px・画面の内", chipGeo.frame?.[1] === 420 && chipGeo.inside, JSON.stringify(chipGeo));
     await page.screenshot({ path: join(shots, "peek-chip-light.png") });
     await page.mouse.move(700, 600);
     await page.waitForTimeout(200);
-    ok("覗き窓: 離れると畳む", await page.locator(".lim-peek").evaluate((el) => (el as HTMLElement).hidden));
+    ok("覗き窓: 離れると畳む", await page.locator(".lim-peek").evaluate((el) => Boolean((el as HTMLElement).hidden)));
 
     // 読めるまでの枠: 画像を遅らせても、窓の大きさは読める前と後で同じ（新しいページで、画像の置き場を空にして）
     {
       const slow = await newPage({ locale: "ja-JP", viewport: { width: 1440, height: 900 }, colorScheme: "light" });
-      await slow.route("**/assets/bgimage/hill_dusk.webp", async (route) => {
+      await slow.route("**/assets/backgrounds/hill_dusk.webp", async (route) => {
         await new Promise((r) => setTimeout(r, 2000));
         await route.continue().catch(() => {});
       });
@@ -527,7 +474,7 @@ try {
       stage.locator("body").evaluate(async () => {
         const a = document.createElement("audio");
         a.className = "verify-audio";
-        a.src = "assets/sound/radio.wav";
+        a.src = "assets/se/radio.wav";
         a.loop = true;
         document.body.append(a);
         await a.play().catch(() => undefined);
@@ -816,7 +763,7 @@ try {
     await page.waitForTimeout(2500);
   }
 
-  // ---- 全ファイルの置換・シーンの名前の変更・ブロック表示の印・プレビューの値を変えて試す ----
+  // ---- 全ファイルの置換・シーンの名前の変更・行の印・プレビューの値を変えて試す ----
   {
     const gaps = join(scenario, "gaps.lim");
     writeFileSync(gaps, ["# gaps_top", "@set game.score = 1", "　一ページ目。ほしぞら。", "　二ページ目。", "@if game.score == 99", "　九十九の道。", "@else", "　ふつうの道。", "@end", "@jump #gaps_end", "# gaps_end", "　おわり。"].join("\n"));
@@ -853,27 +800,32 @@ try {
     await page.waitForFunction(() => document.querySelector(".notice")?.textContent?.includes("シーンの名前"));
     ok("シーンの名前: 参照も書き換える", disk("gaps").includes("# gaps_last") && disk("gaps").includes("@jump #gaps_last") && disk("gaps2").includes("@jump gaps#gaps_last"));
     await page.waitForTimeout(800);
-    // ブロック表示の印
-    await page.keyboard.press("Meta+e");
-    await page.waitForSelector(".blk-banner");
+    // 行の印（行番号の右クリックのメニュー）
+    const lineMenu = async (line: number) => {
+      await page.locator(".cm-lineNumbers .cm-gutterElement", { hasText: new RegExp(`^${line}$`) }).click({ button: "right" });
+      await page.locator(".ctx-menu").waitFor();
+    };
     await goto(page, 3);
-    await page.locator('.blk-line-row[data-from="4"]').click({ button: "right" });
+    await lineMenu(4);
     await page.locator(".ctx-item", { hasText: "ブレークポイント" }).click();
-    ok("ブロック表示: 右クリックでブレークポイント", (await page.locator('.blk-line-row[data-from="4"] .blk-mark-break').count()) === 1);
-    await page.locator('.blk-line-row[data-from="3"]').click({ button: "right" });
+    await page.waitForTimeout(300);
+    ok("行の印: 行番号の右クリックでブレークポイント", (await page.locator(".cm-breakpoint").count()) === 1);
+    await goto(page, 3);
+    await lineMenu(3);
     await page.locator(".ctx-item", { hasText: "コメントを付ける" }).click();
     await page.locator(".review-new textarea").fill("確かめのコメント");
     await page.keyboard.press("Meta+Enter");
-    await page.waitForSelector('.blk-line-row[data-from="3"] .blk-mark-review');
-    ok("ブロック表示: コメントの印を押すとスレッドが出る", (await page.locator(".review-pane .review-body").textContent()) === "確かめのコメント");
+    await page.waitForSelector(".cm-review", { timeout: 10000 }).catch(() => undefined);
+    ok("行の印: コメントを付けると行に印が付き、スレッドが出る", (await page.locator(".cm-review").count()) >= 1 && (await page.locator(".review-pane .review-body").textContent()) === "確かめのコメント");
     await goto(page, 3);
     await page.waitForTimeout(800);
     const stageFrame = page.locator(".stage-frame");
-    for (let i = 0; i < 4 && (await page.locator(".blk-line-row.is-stopped").count()) === 0; i++) {
+    const shownLine = async () => ((await app(page, "return s.debug.stageShown()")) as { line: number } | null)?.line;
+    for (let i = 0; i < 4 && (await shownLine()) !== 4; i++) {
       await stageFrame.click();
       await page.waitForTimeout(500);
     }
-    ok("ブロック表示: ブレークポイントで止まった行が分かる", (await page.locator(".blk-line-row.is-stopped").getAttribute("data-from")) === "4");
+    ok("行の印: ブレークポイントの行で止まる", (await shownLine()) === 4, `行 ${await shownLine()}`);
     // 値を変えて試す（止まっている間に変え、再開するとその値で分岐する）
     if ((await page.locator(".facts-vars-toggle").getAttribute("aria-expanded")) !== "true") await page.locator(".facts-vars-toggle").click();
     const score = page.locator('.fact-var[data-var="game.score"]');
@@ -893,8 +845,9 @@ try {
     await goto(page, 3);
     await page.waitForTimeout(800);
     ok("値を変えて試す: 組み立て直すと現在地の値に戻る", (await score.locator(".fact-var-value").textContent()) === "1" && ((await page.locator(".fact-var-note").textContent()) ?? "").includes("戻りました"));
-    await page.locator('.blk-line-row[data-from="4"] .blk-mark-break').click();
-    await page.keyboard.press("Meta+e");
+    await goto(page, 3);
+    await lineMenu(4);
+    await page.locator(".ctx-item", { hasText: "ブレークポイント" }).click();
     await page.keyboard.press("Meta+k");
     await page.keyboard.type("start.lim");
     await page.keyboard.press("Enter");
@@ -1025,97 +978,18 @@ try {
     ok("欄の幅: ダブルクリックで元の幅", (await tocWidth()) === before);
   }
 
-  // ---- ブロック（1 行ずつ、ページは囲み）: ⌘E で切り替え、つまみで一行を動かし、⌘Z で戻す ----
+  // ---- パーツの欄と欄の開閉 ----
   {
-    await goto(page, 27);
-    await page.keyboard.press("Meta+e");
-    await page.waitForTimeout(500);
-    ok("ブロック: ⌘E で切り替わり、1 行ずつ並んでページは囲みで見える", (await page.locator(".blk").isVisible()) && (await page.locator(".blk-line-row").count()) > 100 && (await page.locator(".blk-page").count()) > 20);
-    const lines = async () => ((await app(page, "return ed.state.doc.toString()")) as string).split("\n");
-    const before = (await lines()).join("\n");
-    const row = (line: number) => page.locator(`.blk-line-row[data-from="${line}"]`);
-    await row(24).hover();
-    // 暗転の札（18 行）の右半分に落とすと、その札のすぐ後ろに入る
-    const mask = (await row(18).boundingBox())!;
-    const grip = (await row(24).locator(".blk-grip").boundingBox())!;
-    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(mask.x + mask.width - 4, mask.y + mask.height / 2, { steps: 8 });
-    // 札は隙間が動くと滑ってよける。滑り終わってから札の右端へ動かし直す（隙間で次の札が折り返しても、ここに落とせる）
-    await page.waitForTimeout(250);
-    const maskNow = (await row(18).boundingBox())!;
-    await page.mouse.move(maskNow.x + maskNow.width - 6, maskNow.y + maskNow.height / 2);
-    await page.mouse.move(maskNow.x + maskNow.width - 4, maskNow.y + maskNow.height / 2);
-    await page.waitForTimeout(250);
-    await page.mouse.up();
-    await page.waitForTimeout(400);
-    const moved = await lines();
-    ok("ブロック: 本文の一行を、命令の行（暗転）の下へ動かす", moved[17] === "@mask" && moved[18]!.startsWith("　丸い屋根"), `${moved[17]} / ${moved[18]}`);
-    await page.screenshot({ path: join(shots, "blocks-light.png") });
-    await page.locator(".blk-list").focus();
-    await page.keyboard.press("Meta+z");
-    await page.waitForTimeout(300);
-    ok("ブロック: ⌘Z で戻す", (await lines()).join("\n") === before);
-    // 本文の字の上を引くと、動かさずに通った行まで選ぶ（動かすのはつまみだけ）
-    {
-      const from = (await row(23).locator(".blk-text").boundingBox())!;
-      const to = (await row(25).locator(".blk-text").boundingBox())!;
-      await page.mouse.move(from.x + 20, from.y + from.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(to.x + 40, to.y + to.height / 2, { steps: 8 });
-      await page.mouse.up();
-      await page.waitForTimeout(200);
-      const picked = await page.locator(".blk-line-row.in-range").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.from).join(","));
-      ok("ブロック: 本文を引くと、動かさずに通った行まで選ぶ", picked === "23,24,25" && (await lines()).join("\n") === before, picked);
-    }
-    // 札は、重ねると左に出るつまみで動かす（BGM の札を背景の札の前へ）
-    {
-      await row(20).hover();
-      const grip20 = (await row(20).locator(".blk-grip").boundingBox())!;
-      const bg = (await row(19).boundingBox())!;
-      await page.mouse.move(grip20.x + grip20.width / 2, grip20.y + grip20.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(bg.x + 6, bg.y + bg.height / 2, { steps: 8 });
-      await page.waitForTimeout(250);
-      const bgNow = (await row(19).boundingBox())!;
-      await page.mouse.move(bgNow.x + 4, bgNow.y + bgNow.height / 2);
-      await page.mouse.move(bgNow.x + 6, bgNow.y + bgNow.height / 2);
-      await page.waitForTimeout(250);
-      await page.mouse.up();
-      await page.waitForTimeout(400);
-      const swapped = await lines();
-      ok("ブロック: 札のつまみで、同じ並びの前の札と入れ替える", swapped[18]!.startsWith("@bgm") && swapped[19]!.startsWith("@bg "), `${swapped[18]} / ${swapped[19]}`);
-      await page.locator(".blk-list").focus();
-      await page.keyboard.press("Meta+z");
-      await page.waitForTimeout(300);
-    }
-    // 選んでいる札の×で消える（詳細を開く押しに取られない）
-    {
-      await row(22).locator(".blk-cue").click();
-      await page.waitForTimeout(200);
-      await row(22).locator(".blk-del").click();
-      await page.waitForTimeout(400);
-      const removed = await lines();
-      ok("ブロック: 選んでいる札の×で消す", removed[21]!.startsWith("　坂を") && removed.length === before.split("\n").length - 1, removed[21]);
-      await page.locator(".blk-list").focus();
-      await page.keyboard.press("Meta+z");
-      await page.waitForTimeout(300);
-      ok("ブロック: 札を動かし消したのを ⌘Z で戻す", (await lines()).join("\n") === before);
-    }
     // パーツの欄は、はじめは閉じている。端の跡を押して開く
     await page.locator('.panel-rail[data-panel="parts"]').click();
     await page.waitForTimeout(200);
     const sections = await page.locator(".blk-sec-title").allTextContents();
-    ok("ブロック: 部品は区切りごとに並ぶ（よく使う・本文・流れ…）", sections[0] === "よく使う" && sections.includes("本文") && sections.includes("流れ") && sections.includes("サウンド"), sections.join(" "));
+    ok("パーツの欄: 部品は区切りごとに並ぶ（よく使う・本文・流れ…）", sections[0] === "よく使う" && sections.includes("本文") && sections.includes("流れ") && sections.includes("サウンド"), sections.join(" "));
     await page.locator(".blk-sec-head", { hasText: "サウンド" }).click();
     await page.waitForTimeout(200);
     const soundOpen = await page.locator(".blk-sec-sound .blk-sec-body").isVisible();
     await page.locator(".blk-sec-head", { hasText: "サウンド" }).click();
-    ok("ブロック: 区切りの見出しで開閉する", soundOpen && !(await page.locator(".blk-sec-sound .blk-sec-body").isVisible()));
-    // ブロックのまま読み直しても立ち上がる（台本を開く前に描こうとしない）
-    await page.reload();
-    await page.waitForSelector(".blk-line-row", { timeout: 30000 });
-    ok("ブロック: ブロックのまま読み直しても開ける", (await page.locator(".pane-toggle").count()) >= 1);
+    ok("パーツの欄: 区切りの見出しで開閉する", soundOpen && !(await page.locator(".blk-sec-sound .blk-sec-body").isVisible()));
     // 欄の開閉（シーン・右の欄は上の帯の「…」のメニューでも開け閉めできる。パーツの欄は見出しと端の跡で）
     const toggle = async (t: string) => {
       if (t === "パーツの欄の表示を切り替え") {
@@ -1138,15 +1012,11 @@ try {
     await page.waitForTimeout(200);
     ok("欄の開閉: 演出の流れを開く・たたむ", flowBefore && !(await flowCollapsed()));
     await page.locator('button[title="タイムラインの表示を切り替え"]').click();
-    await page.waitForTimeout(300);
-    await page.keyboard.press("Meta+e");
-    await page.waitForTimeout(300);
-    ok("ブロック: ⌘E でテキストへ戻る", await page.locator(".cm-editor").isVisible());
     await page.waitForTimeout(1500);
   }
 
   // ---- 畳む・札・フォーム ----
-  await page.locator("button.toggle").click();
+  await page.locator(".script-tools button.toggle").click();
   await goto(page, 101);
   await page.waitForTimeout(300);
   const hiddenCmd = await page.locator(".cm-line", { hasText: "@chara-hide-all time=500ms" }).count();
@@ -1177,7 +1047,7 @@ try {
   ok("本文中の {@…} の印", (await inlineChip.count()) > 0, (await inlineChip.textContent()) ?? "");
   // フォームはカーソルの行に付いてくる。札から開いたフォームも、カーソルが本文の行へ動けば閉じる（閉じるボタンは押さない）
   ok("札から開いたフォームは、カーソルが本文の行へ動くと閉じる", !(await page.locator(".inspector").isVisible()));
-  await page.locator("button.toggle").click();
+  await page.locator(".script-tools button.toggle").click();
 
   // ---- 編集 → 自動保存 ----
   // End は折り返しの端で止まる。部品欄が開いていると欄が狭くこの行が折り返すので、先に閉じる
@@ -1561,8 +1431,6 @@ try {
     await en.waitForSelector(".cm-content");
     await en.waitForTimeout(1500);
     await goto(en, 27);
-    await en.keyboard.press("Meta+e");
-    await en.waitForTimeout(600);
     // パーツの欄が閉じていれば、端の跡から開く
     if (!(await en.locator(".blk-search").isVisible())) await en.locator('.panel-rail[data-panel="parts"]').click();
     await en.waitForTimeout(300);
@@ -1579,9 +1447,7 @@ try {
     ok("英語: パーツの札の説明が英語", card.includes("Shake the screen") && card.includes("Number of shakes") && !/[ぁ-んァ-ン]/.test(card.replace(/@\S+/g, "")), card.slice(0, 200));
     await en.screenshot({ path: join(shots, "en-part-card.png") });
     await en.locator(".blk-search").fill("");
-    await en.keyboard.press("Meta+e");
-    await en.waitForTimeout(500);
-    // 例に人物の名前が入るコマンドは、札の例も英語の例（exampleEn。人物は英語の ID の Akari）。札の例はコードの表示で出る
+    // 例に人物の名前が入るコマンドは、札の例も英語の例（exampleEn。人物は英語の ID の Akari）
     if (!(await en.locator(".blk-search").isVisible())) await en.locator('.panel-rail[data-panel="parts"]').click();
     await en.waitForTimeout(300);
     await en.locator(".blk-search").fill("chara-shake");

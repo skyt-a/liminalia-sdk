@@ -92,7 +92,7 @@ describe("承認の規則", { timeout: 60_000 }, () => {
         { name: "guide", title: "mcp_liminalia_scenario_guide" },
         { name: "list", title: "mcp_liminalia_list_projects" },
         { name: "check", title: "mcp_liminalia_check" },
-        { name: "read", kind: "read", title: "素材を読む", locations: ["assets/bgimage/x.png", "assets/sound/y.wav"] },
+        { name: "read", kind: "read", title: "素材を読む", locations: ["assets/backgrounds/x.png", "assets/se/y.wav"] },
       ],
       [cmd("cmd1", "lim check --json")],
       [cmd("cmd2", "lim check --json")],

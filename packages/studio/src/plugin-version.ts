@@ -7,6 +7,8 @@
  * - 4: 画面の suggestAssets（台本の補完に、書いている場面に合う素材を足す）
  * - 5: 画面の Splitter（クラス）を関数 splitter に替えた（`new Splitter(…)` は 従来どおり mount の外でも使える）。
  *   splitter と assetField は、制作画面の root の中（画面・欄の持ち主の下）に作る（mount の外で作るなら ctx を渡す）
+ * - 6: 開発サーバーの agents（作者が入れている AI のエージェント）
+ * - 7: プラグインの assetActions（素材の画面とキャラクターの画面に並べる操作）と、画面の ctx.openView（プラグインの画面を開く）
  */
 // 正本はプラグインとの約束（@liminalia/sdk/studio）
 export { STUDIO_PLUGIN_API_VERSION } from "@liminalia/sdk/studio";

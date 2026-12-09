@@ -38,7 +38,7 @@ export const COMMANDS: CommandDefinition[] = [
     params: {
       speaker: t.required(t.name("話者")),
       text: t.text("テキスト", ""),
-      image: t.asset("image", "画像（スタンプや写真）"),
+      image: t.asset("images", "画像（スタンプや写真）"),
       wait: t.bool("クリックを待つ", true),
     },
     example: '@chat ユイ text="いまどこ？"',

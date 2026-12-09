@@ -14,7 +14,7 @@ import { runNew, type NewOptions } from "./new.ts";
  * liminalia.json の import.tyrano.source にある TyranoScript のプロジェクトを、paths.scenario / data / cast に取り込む。
  * 組み込みの標準の変換表と、プラグインごとの "./import"（import.tyrano.profile が指すものを含む）の変換表・
  * [iscript] の置き換え・作品固有の書き出しを重ね、命令の仕様は組み込み＋プラグインの命令の表から引く。
- * --assets なら素材（data/bgimage など）も素材のフォルダの同じ名前のフォルダへ写す（写す先にあるものは上書きしない）。
+ * --assets なら素材（data/backgrounds など）も素材のフォルダの同じ名前のフォルダへ写す（写す先にあるものは上書きしない）。
  * 報告の頭（件数の表と要約）を出す。--lang en なら英語で出す（報告のファイル import-report.md は日本語のまま。
  * 英語は書き出しの経過と同じ表で読み替えるので、英語の表示の制作アプリの書き出しの画面でも英語になる）。
  */

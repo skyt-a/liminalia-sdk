@@ -47,7 +47,7 @@ describe("チャットの画面（ui.chat）を CSS 変数に写す", () => {
     const { vars } = stageVars({ chat: { background: "#010203", image: "a.svg", headBackground: "#040506", otherBackground: "#070809", otherColor: "#0a0b0c", meBackground: "#0d0e0f", meColor: "#101112", radius: 20, tailRadius: 2, faceSize: 48, size: 25, font: "serif", typing: 300 } });
     expect(vars).toMatchObject({
       "--chat-bg": "#010203",
-      "--chat-image": expect.stringContaining("/assets/image/a.svg"),
+      "--chat-image": expect.stringContaining("/assets/images/a.svg"),
       "--chat-head-bg": "#040506",
       "--chat-other-bg": "#070809",
       "--chat-other-fg": "#0a0b0c",
@@ -91,14 +91,14 @@ describe("システム画面のテーマ（ui.system）を CSS 変数に写す",
   it("画像は素材の URL にし、ボタンと枠の画像があれば地の色と線を透明にする", () => {
     const { vars } = stageVars({ system: { controlBg: "#eee", images: { screen: "sys/bg.png", button: "sys/b.png", frame: "sys/f.png" } } });
     expect(vars).toMatchObject({
-      "--lm-screen-image": 'url("/assets/bgimage/sys/bg.png")',
-      "--lm-button-image": 'url("/assets/image/sys/b.png")',
+      "--lm-screen-image": 'url("/assets/backgrounds/sys/bg.png")',
+      "--lm-button-image": 'url("/assets/images/sys/b.png")',
       // 触れたときの画像を決めていなければ、ふだんの画像のまま
-      "--lm-button-hover-image": 'url("/assets/image/sys/b.png")',
+      "--lm-button-hover-image": 'url("/assets/images/sys/b.png")',
       "--lm-control-bg": "transparent",
       "--lm-control-hover": "transparent",
       "--lm-button-border": "transparent",
-      "--lm-frame-image": 'url("/assets/image/sys/f.png")',
+      "--lm-frame-image": 'url("/assets/images/sys/f.png")',
       "--lm-frame-bg": "transparent",
       "--lm-frame-border": "transparent",
     });
@@ -222,10 +222,10 @@ describe("ゲーム中の見た目の項目を CSS 変数に写す", () => {
 
   it("画像の切り分けは border-image にし、ふだんの画像の変数は使わない", () => {
     const { vars } = stageVars({ choice: { image: "b.svg", hoverImage: "h.svg", imageSlice: [1, 2, 3, 4] }, message: { image: "f.svg", imageSlice: 8 } });
-    expect(vars["--choice-border-image"]).toBe('url("/assets/image/b.svg") 1 2 3 4 fill / 1px 2px 3px 4px stretch');
+    expect(vars["--choice-border-image"]).toBe('url("/assets/images/b.svg") 1 2 3 4 fill / 1px 2px 3px 4px stretch');
     expect(vars["--choice-hover-border-image"]).toContain("h.svg");
     expect(vars["--choice-image"]).toBeUndefined();
-    expect(vars["--message-border-image"]).toBe('url("/assets/image/f.svg") 8 8 8 8 fill / 8px 8px 8px 8px stretch');
+    expect(vars["--message-border-image"]).toBe('url("/assets/images/f.svg") 8 8 8 8 fill / 8px 8px 8px 8px stretch');
     expect(vars["--message-image"]).toBeUndefined();
   });
 
@@ -249,7 +249,7 @@ describe("結末の画面（ui.ending）と、本文の上の枠と知らせを 
     const { vars, classes } = stageVars({ ending: { background: "#010203", image: "end.webp", font: "serif", color: "#040506", size: 56, letterSpacing: "0.3em", kindColor: "#070809", rule: "#0a0b0c", markColor: "#0d0e0f", markSize: 30, mark: "above" } });
     expect(vars).toMatchObject({
       "--lm-ending-bg": "#010203",
-      "--lm-ending-image": expect.stringContaining("/assets/bgimage/end.webp"),
+      "--lm-ending-image": expect.stringContaining("/assets/backgrounds/end.webp"),
       "--lm-ending-font": "serif",
       "--lm-ending-fg": "#040506",
       "--lm-ending-size": "56px",
@@ -282,7 +282,7 @@ describe("結末の画面（ui.ending）と、本文の上の枠と知らせを 
     expect(applyUiTheme({ ending: { background: "#000" } }, UI_THEMES[0]!).ending).toBeUndefined();
     expect(uiThemeValues({ ending: { rule: "none" }, keys: { menu: ["x"] } })).toEqual({ ending: { rule: "none" } });
     expect(checkUi({ ending: { mark: "left", size: "big" } }).map((d) => d.message)).toEqual([expect.stringContaining("ui.ending.mark"), expect.stringContaining("ui.ending.size")]);
-    expect(uiAssetReferences({ ending: { image: "end.webp" } })).toEqual([{ folder: "bgimage", path: "end.webp", where: "ui.ending.image" }]);
+    expect(uiAssetReferences({ ending: { image: "end.webp" } })).toEqual([{ folder: "backgrounds", path: "end.webp", where: "ui.ending.image" }]);
   });
 });
 
@@ -291,7 +291,7 @@ describe("章の扉と章末（ui.chapter）を CSS 変数に写す", () => {
     const { vars, classes } = stageVars({ chapter: { background: "#010203", image: "door.webp", font: "serif", color: "#040506", size: 60, letterSpacing: "0.3em", accent: "#070809", numberSize: 26, subtitleColor: "#0a0b0c", subtitleSize: 20, rule: "#0d0e0f", endColor: "#101112", endSize: 50 } });
     expect(vars).toMatchObject({
       "--lim-chapter-bg": "#010203",
-      "--lim-chapter-image": expect.stringContaining("/assets/bgimage/door.webp"),
+      "--lim-chapter-image": expect.stringContaining("/assets/backgrounds/door.webp"),
       "--lim-chapter-font": "serif",
       "--lim-chapter-fg": "#040506",
       "--lim-chapter-size": "60px",
@@ -318,7 +318,7 @@ describe("章の扉と章末（ui.chapter）を CSS 変数に写す", () => {
     expect(uiThemeValues({ chapter: { accent: "#fff" }, keys: { menu: ["x"] } })).toEqual({ chapter: { accent: "#fff" } });
     expect(checkUi({ chapter: { size: "big", numberSize: 22, color: 3 } }).map((d) => d.message)).toEqual([expect.stringContaining("ui.chapter.size"), expect.stringContaining("ui.chapter.color")]);
     expect(checkUi({ languages: { en: { chapter: { font: "serif" } } } })).toEqual([]);
-    expect(uiAssetReferences({ chapter: { image: "door.webp" } })).toEqual([{ folder: "bgimage", path: "door.webp", where: "ui.chapter.image" }]);
+    expect(uiAssetReferences({ chapter: { image: "door.webp" } })).toEqual([{ folder: "backgrounds", path: "door.webp", where: "ui.chapter.image" }]);
   });
 });
 

@@ -1,16 +1,15 @@
 /**
- * 長い一覧を見える所まで作ること（シーン一覧・変数・チェックの結果・素材）と、ブロック表示が変わったまとまりだけ作り直すことを、
+ * 長い一覧を見える所まで作ること（シーン一覧・変数・チェックの結果・素材）と、フローチャートの描き方を、
  * lim studio の画面で操作して確かめる。
  *   npx tsx packages/studio/dev/verify-heavy.ts <スクリーンショットの置き場所> [ポート（既定 5318）]
  * dev/shapes.ts の many（ファイル 300・変数 3,000・警告 1,500・背景 2,000）を一時フォルダに作って開く。
- * 続けて long（8,000 行のファイル）をポート＋1 で開き、ブロック表示が見せる所から作って残りをあとから作ることを確かめる。
  * 結果は一行ずつ「ok」か「FAIL」で出す。終わったらサーバーを止める。
  */
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { chromium, type Browser, type Page } from "playwright-core";
+import { chromium, type Page } from "playwright-core";
 import { findChromium } from "../../cli/src/chromium.ts";
 import { STUDIO_PAGE } from "../src/protocol.ts";
 import { makeShape } from "./shapes.ts";
@@ -40,7 +39,6 @@ try {
   const files = ((await (await fetch(`${url}/api/project`)).json()) as { files: { file: string }[] }).files.map((f) => f.file);
   await page.addInitScript((open: string) => {
     localStorage.setItem("liminalia.studio.tourDone", "1");
-    localStorage.setItem("liminalia.studio.blocks", "0");
     localStorage.setItem("liminalia.studio.tocOpen", open);
   }, JSON.stringify(files));
   page.on("pageerror", (e) => errors.push(e.message));
@@ -72,25 +70,7 @@ try {
   expect("スクロールすると全部のファイルが出る", tocAll === files.length, { tocAll, files: files.length });
   await page.screenshot({ path: join(shots, "01-toc.png") });
 
-  // 2. ブロック表示: 一行を書き換えても、ほかのまとまりは作り直さない
-  await app(`s.debug.setBlockMode(true)`);
-  await page.waitForTimeout(800);
-  await page.evaluate(`(() => { for (const el of document.querySelector(".blk-list").children) el.__kept = true; })()`);
-  await app(`const line = ed.view.state.doc.line(${info.editLine}); ed.view.dispatch({ changes: { from: line.to, insert: "（足した）" } });`);
-  await page.waitForTimeout(300);
-  const kept = (await page.evaluate(`(() => { const all = [...document.querySelector(".blk-list").children]; return { all: all.length, kept: all.filter((el) => el.__kept).length }; })()`)) as { all: number; kept: number };
-  expect("書き換えたまとまりのほかは、前の要素をそのまま使う", kept.kept === kept.all - 1, kept);
-  expect("書き換えた行は新しい中身で出る", ((await page.locator(".blk-list").textContent()) ?? "").includes("（足した）"));
-  await app(`ed.view.dispatch({ changes: { from: 0, insert: "// 頭に足した行\\n" } });`);
-  await page.waitForTimeout(300);
-  const rowLine = (await page.locator(".blk-text-row").first().getAttribute("data-from")) ?? "";
-  await page.locator(".blk-text-row").first().click();
-  await page.waitForTimeout(200);
-  expect("行が下へずれたら、押したときの行もずれる", (await app<number>(`return ed.cursorLine()`)) === Number(rowLine), { rowLine });
-  await app(`s.debug.setBlockMode(false)`);
-  await page.waitForTimeout(500);
-
-  // 3. 変数・チェック・素材
+  // 2. 変数・チェック・素材
   for (const [id, , rows, total] of [
     ["variables", ".vars-body, .vars-table", ".vars-row:not(.vars-head)", 3003],
     ["check", ".check-problems", ".check-problems > li:not(.lazy-more)", 1500],
@@ -106,7 +86,7 @@ try {
     expect(`${id}: スクロールすると全部出る`, all >= total, { all, total });
     await page.screenshot({ path: join(shots, `02-${id}.png`) });
   }
-  // 4. フローチャート: ファイルが 300 あっても上から下に進み、見える範囲だけ描く
+  // 3. フローチャート: ファイルが 300 あっても上から下に進み、見える範囲だけ描く
   await app(`s.setSurface("map")`);
   await page.waitForSelector(".map-card", { timeout: 60000 });
   await page.waitForTimeout(800);
@@ -166,8 +146,6 @@ try {
   );
   expect("フローチャート: 開き直しても保存した位置に出る", !!saved && !!restored && restored.x === shown.x && restored.y === shown.y, { saved, restored, shown });
   expect("画面の誤りが無い", errors.length === 0, errors);
-  await verifyLong(browser, port + 1);
-  expect("長いファイルでも画面の誤りが無い", errors.length === 0, errors);
   await browser.close();
 } finally {
   server.kill();
@@ -189,100 +167,4 @@ async function scrollContainer(page: Page, rows: string): Promise<string> {
     }
   });
   return "[data-heavy-scroller]";
-}
-
-/**
- * 8,000 行のファイル（dev/shapes.ts の long）で、ブロック表示が見せる所から作り、残りをあとから作ることを確かめる。
- * 切り替える前に見ていた行が同じ所に出て、残りを作っている間も動かないこと・遠くの行へ移れること・全部を選ぶと後から作った行も選ばれること。
- */
-async function verifyLong(browser: Browser, port: number): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), "liminalia-verify-heavy-long-"));
-  const info = makeShape("long", dir);
-  const server = spawn(process.execPath, [resolve(import.meta.dirname, "../../cli/bin/lim.mjs"), "studio", dir, "--port", String(port)], { stdio: "ignore", env: { ...process.env, LIMINALIA_EXIT_WITH_PARENT: "1" } });
-  const url = `http://localhost:${port}${STUDIO_PAGE}`;
-  try {
-    for (let i = 0; ; i++) {
-      if (await fetch(url).then((r) => r.ok).catch(() => false)) break;
-      if (i > 120) throw new Error("lim studio が起動しません");
-      await new Promise((r) => setTimeout(r, 500));
-    }
-    const page = await browser.newPage({ locale: "ja-JP", viewport: { width: 1440, height: 900 } });
-    await page.addInitScript(() => {
-      localStorage.setItem("liminalia.studio.tourDone", "1");
-      localStorage.setItem("liminalia.studio.blocks", "0");
-    });
-    page.on("pageerror", (e) => errors.push(e.message));
-    await page.goto(url);
-    await page.waitForSelector(".cm-content");
-    const app = <T>(code: string) => page.evaluate(`(async () => { const s = window.__liminaliaStudioApp; const ed = s.debug.editor; ${code} })()`) as Promise<T>;
-    await app(`await s.open(${JSON.stringify(info.file)}, 1)`);
-    await page.waitForTimeout(2500);
-    const pending = () => page.locator(".blk-pending").count();
-    const waitFilled = async () => {
-      for (let i = 0; i < 100 && (await pending()) > 0; i++) await page.waitForTimeout(100);
-      return pending();
-    };
-    /** 一覧の上の端から、その行（無ければ後ろのいちばん近い行）までの距離。 */
-    const offsetOf = (line: number) =>
-      page.evaluate((line) => {
-        const top = document.querySelector(".blk-scroll")!.getBoundingClientRect().top;
-        const rows = [...document.querySelectorAll<HTMLElement>(".blk-list .blk-line-row")].filter((r) => Number(r.dataset.from) >= line);
-        const row = rows.sort((a, b) => Number(a.dataset.from) - Number(b.dataset.from))[0];
-        return row ? { line: Number(row.dataset.from), y: Math.round(row.getBoundingClientRect().top - top) } : null;
-      }, line);
-
-    // 1. コード表示で 4,000 行目あたりを見たまま、カーソルは 1 行目のまま切り替える
-    const anchor = await app<{ line: number; offset: number }>(
-      `const v = ed.view; v.scrollDOM.scrollTop = v.lineBlockAt(v.state.doc.line(4000).from).top; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return ed.scrollAnchor()`,
-    );
-    const ms = await app<number>(`const t = performance.now(); s.debug.setBlockMode(true); return Math.round(performance.now() - t)`);
-    const first = await pending();
-    const shown = await offsetOf(anchor.line);
-    expect(`長いファイル: 切り替えは見せる所だけ作る（${ms}ms、仮の箱 ${first}）`, first > 0 && ms < 400, { ms, first });
-    expect("長いファイル: 切り替える前に見ていた行が同じ所に出る", !!shown && shown.line - anchor.line < 5 && Math.abs(shown.y - anchor.offset) < 40, { anchor, shown });
-    const left = await waitFilled();
-    const after = await offsetOf(anchor.line);
-    expect("長いファイル: 残りはあとから全部作る", left === 0, left);
-    expect("長いファイル: 残りを作っている間も見ている所は動かない", !!after && !!shown && after.line === shown.line && Math.abs(after.y - shown.y) <= 2, { shown, after });
-    await page.screenshot({ path: join(shots, "03-long-blocks.png") });
-
-    // 2. 一行目から切り替えてすぐ、遠くの行へ移る（まだ作っていない所でも、その行が選ばれて見えている）
-    // （一度作ったまとまりは使い回すので、開き直してから）
-    await page.reload();
-    await page.waitForSelector(".cm-content");
-    await app(`await s.open(${JSON.stringify(info.file)}, 1)`);
-    await page.waitForTimeout(2000);
-    await app(`s.debug.setBlockMode(true)`);
-    await page.waitForTimeout(50);
-    const notYet = await page.locator(".blk-line-row[data-from='7896']").count();
-    await app(`const v = ed.view; v.dispatch({ selection: { anchor: v.state.doc.line(7900).from } })`);
-    await page.waitForTimeout(300);
-    expect("長いファイル: 移る前は、遠くの行はまだ作っていない", notYet === 0, notYet);
-    const on = await page.evaluate(() => {
-      const row = document.querySelector<HTMLElement>(".blk-line-row.on");
-      const box = document.querySelector(".blk-scroll")!.getBoundingClientRect();
-      const r = row?.getBoundingClientRect();
-      return row ? { from: Number(row.dataset.from), to: Number(row.dataset.to), visible: !!r && r.bottom > box.top && r.top < box.bottom } : null;
-    });
-    expect("長いファイル: 遠くの行も選ばれて見えている", !!on && on.from <= 7900 && on.to >= 7900 && on.visible, on);
-
-    // 3. 一行目から切り替えてすぐ全部を選び、作っている途中に一字足す
-    await app(`s.debug.setBlockMode(false)`);
-    await app(`const v = ed.view; v.dispatch({ selection: { anchor: 0 }, scrollIntoView: true })`);
-    await page.waitForTimeout(500);
-    await app(`s.debug.setBlockMode(true)`);
-    await page.locator(".blk-list").focus();
-    await page.keyboard.press("ControlOrMeta+a");
-    // 足すのは最初の本文の行（頭の続いたコメントの行は一つにまとめて畳み、二行目からは出さない。50473e5f）
-    await app(`const n = ed.view.state.doc.toString().split("\\n").findIndex((l) => l.startsWith("　")) + 1; const line = ed.view.state.doc.line(n); ed.view.dispatch({ changes: { from: line.to, insert: "（途中で足した）" } })`);
-    const left2 = await waitFilled();
-    const sel = await page.evaluate(() => ({ rows: document.querySelectorAll(".blk-list .blk-line-row").length, inRange: document.querySelectorAll(".blk-list .blk-line-row.in-range").length }));
-    expect("長いファイル: 作っている途中に直しても、残りを全部作る", left2 === 0, left2);
-    expect("長いファイル: 途中で足した字が出る", ((await page.locator(".blk-list").textContent()) ?? "").includes("（途中で足した）"));
-    expect("長いファイル: 全部を選ぶと、あとから作った行も選ばれる", sel.rows > 3000 && sel.inRange === sel.rows, sel);
-    await page.close();
-  } finally {
-    server.kill();
-    rmSync(dir, { recursive: true, force: true });
-  }
 }

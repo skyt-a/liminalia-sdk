@@ -17,7 +17,7 @@ const TEMPLATE = resolve(import.meta.dirname, "../../../templates/default");
 const LIM = resolve(import.meta.dirname, "../../cli/bin/lim.mjs");
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
-const CODEX = {
+const ARCHIVE = {
   categories: [{ id: "town", label: "町", type: "map", map: "maps/old.png" }],
   entries: [{ id: "station", category: "town", title: "駅", x: 10, y: 20 }],
 };
@@ -29,16 +29,16 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面のデータの
   let page: Page;
   const errors: string[] = [];
   const showView = (id: string) => page.evaluate((v) => (window as unknown as { __liminaliaStudio: { showView(id: string): void } }).__liminaliaStudio.showView(v), id);
-  const codex = () => JSON.parse(readFileSync(join(dir, "data/codex.json"), "utf8")) as typeof CODEX;
+  const archive = () => JSON.parse(readFileSync(join(dir, "data/archive.json"), "utf8")) as typeof ARCHIVE;
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "liminalia-studio-data-"));
     cpSync(TEMPLATE, dir, { recursive: true });
     mkdirSync(join(dir, "data"), { recursive: true });
-    writeFileSync(join(dir, "data/codex.json"), `${JSON.stringify(CODEX, null, 2)}\n`);
+    writeFileSync(join(dir, "data/archive.json"), `${JSON.stringify(ARCHIVE, null, 2)}\n`);
     // 前の置き場所（image）にだけある地図の絵
-    mkdirSync(join(dir, "assets/image/maps"), { recursive: true });
-    writeFileSync(join(dir, "assets/image/maps/old.png"), PNG);
+    mkdirSync(join(dir, "assets/images/maps"), { recursive: true });
+    writeFileSync(join(dir, "assets/images/maps/old.png"), PNG);
     server = spawn(process.execPath, [LIM, "studio", dir, "--port", "0"], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LIMINALIA_EXIT_WITH_PARENT: "1" } });
     const url = await new Promise<string>((resolve, reject) => {
       let out = "";
@@ -87,7 +87,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面のデータの
     expect(found!.options).toContain("maps/old.png");
     const src = found!.src;
     expect(src).toContain("image");
-    expect(src).not.toContain("bgimage");
+    expect(src).not.toContain("backgrounds");
   });
 
   it("絵の上の点（d.point）は、区分の地図の絵を出し、押した所に点を置いて x と y に書く", async () => {
@@ -105,13 +105,13 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面のデータの
     expect(Math.abs(d0.y + d0.height / 2 - (b.y + b.height * 0.2))).toBeLessThan(3);
     // 押した所へ置く
     await page.mouse.click(b.x + b.width * 0.5, b.y + b.height * 0.75);
-    await expect.poll(() => codex().entries[0], { timeout: 10_000 }).toMatchObject({ x: 50, y: 75 });
+    await expect.poll(() => archive().entries[0], { timeout: 10_000 }).toMatchObject({ x: 50, y: 75 });
     // 引きずって動かす
     await page.mouse.move(b.x + b.width * 0.5, b.y + b.height * 0.75);
     await page.mouse.down();
     await page.mouse.move(b.x + b.width * 0.3, b.y + b.height * 0.4, { steps: 5 });
     await page.mouse.up();
-    await expect.poll(() => codex().entries[0], { timeout: 10_000 }).toMatchObject({ x: 30, y: 40 });
+    await expect.poll(() => archive().entries[0], { timeout: 10_000 }).toMatchObject({ x: 30, y: 40 });
   });
 
   it("ページの例外が出ていない", () => {

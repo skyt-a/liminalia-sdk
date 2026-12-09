@@ -177,7 +177,8 @@ export function readScreenTemplate(html: string): ParsedTemplate {
 const BLOCKED = new Set(["script", "iframe", "frame", "frameset", "object", "embed", "applet", "link", "meta", "base", "portal", "noscript"]);
 const URL_ATTRS = new Set(["href", "xlink:href", "src", "srcset", "action", "formaction", "poster", "background", "ping", "data", "lowsrc", "dynsrc"]);
 const LINK_ATTRS = new Set(["href", "xlink:href"]);
-const DROPPED_ATTRS = new Set(["srcdoc", "target", "formtarget", "action", "formaction"]);
+/** 必ず外す属性（web の UNSAFE_ATTR と同じ。ping は相対の URL でも外す）。 */
+const DROPPED_ATTRS = new Set(["srcdoc", "target", "formtarget", "action", "formaction", "ping"]);
 
 /** URL を、ブラウザが解くときと同じ形にする（先頭と末尾の制御文字と空白、途中のタブと改行を捨てる。web の urlForm と同じ）。 */
 function urlForm(value: string): string {

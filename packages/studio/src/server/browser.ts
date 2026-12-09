@@ -22,8 +22,8 @@ export interface BrowserPage {
   /** fn が真を返すまで待つ。timeout ミリ秒を過ぎたら投げる。 */
   waitFor<A>(fn: (arg: A) => unknown, arg: A, timeout: number): Promise<void>;
   input?(action: PlayAction, timeout: number): Promise<void>;
-  /** 見えている画面（開いたときの大きさ）の PNG。 */
-  screenshot(): Promise<Buffer>;
+  /** 見えている画面（開いたときの大きさ）の PNG。jpeg を渡せば、その質（0〜100）の JPEG。 */
+  screenshot(o?: { jpeg?: number }): Promise<Buffer>;
   close(): Promise<void>;
   /** 開いてからページで出たエラー（例外、console.error、読み込みの失敗）。待ちが切れたときの説明に添える。 */
   problems?(): Promise<string[]>;
@@ -88,7 +88,7 @@ export const playwrightProvider: BrowserProvider = {
         evaluate: (fn, arg) => page.evaluate(fn as (a: unknown) => never, arg as unknown),
         waitFor: async (fn, arg, timeout) => void (await page.waitForFunction(fn as (a: unknown) => unknown, arg as unknown, { timeout })),
         input: (action, timeout) => applyPlayAction(page, action, timeout),
-        screenshot: () => page.screenshot(),
+        screenshot: (o) => page.screenshot(o?.jpeg !== undefined ? { type: "jpeg", quality: o.jpeg } : {}),
         close: () => browser.close(),
         problems: async () => [...problems],
       };

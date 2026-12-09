@@ -49,7 +49,7 @@ const blendMovieCommand: CommandDefinition = {
     const blend: Blend = {
       name: text(args.name),
       graphic: "",
-      folder: "image",
+      folder: "images",
       color: "",
       mode: text(args.mode, "multiply"),
       opacity: Math.max(0, Math.min(1, (num(args.opacity) ?? 255) / 255)),

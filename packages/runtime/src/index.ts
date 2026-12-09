@@ -15,7 +15,20 @@ export { coverage, DEFAULT_COVERAGE_RUNS, routeCoverage, type CoverageOptions, t
 export { observeVoiceNumbers } from "./voice-observe.ts";
 export { projectRuntimeOptions, RUNTIME_OPTION_OWNERS, type ProjectRuntimeConfig, type ProjectRuntimeOptions, type ProjectRuntimeSource } from "./project-options.ts";
 export { DEFAULT_TEST_LIMIT, runScenarioTest, type ScenarioTestOptions, type ScenarioTestResult, type TestFailure } from "./scenario-test.ts";
-export { migrateProjectSave, migrateSave, readSaveMigrations, type SaveMigration, migrateWith, saveProblem, SAVE_VERSION, SaveVersionError, type SaveProblem } from "./save.ts";
+export { migrateProjectSave, migrateSave, readSaveMigrations, splitTargetsFromMigrations, type SaveMigration, migrateWith, saveProblem, SAVE_VERSION, SaveVersionError, type SaveProblem } from "./save.ts";
+export {
+  collectSaveFixtures,
+  DEFAULT_SAVE_CHECK_PAGES,
+  DEFAULT_SAVE_FIXTURE_RUNS,
+  extractSaveFixtureEntries,
+  unsealSaveText,
+  verifySaveFixture,
+  type CollectSaveFixturesOptions,
+  type SaveCompatibilityResult,
+  type SaveFixture,
+  type SaveFixtureEntry,
+  type VerifySaveOptions,
+} from "./save-regression.ts";
 
 // プラグインの約束（@liminalia/sdk の argOrigin、textOrigins）が呼ぶ実装を登録する
 import { provide as provideToSdk } from "@liminalia/sdk/host";

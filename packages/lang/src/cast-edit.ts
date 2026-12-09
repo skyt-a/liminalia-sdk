@@ -194,7 +194,7 @@ export function imageFileName(base: string, original: string): string {
   return `${sanitizeFileBase(base)}.${imageExtension(original) ?? "png"}`;
 }
 
-/** fgimage からのパスのフォルダ部分（"akari/normal.webp" → "akari"）。 */
+/** characters からのパスのフォルダ部分（"akari/normal.webp" → "akari"）。 */
 export function folderOf(image: string): string {
   const i = image.lastIndexOf("/");
   return i < 0 ? "" : image.slice(0, i);

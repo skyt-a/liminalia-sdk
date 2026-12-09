@@ -60,7 +60,7 @@ const TOGETHER = `@window show
 @voice s2.wav who=ソウ
 アカリ「もう一回」
 `;
-const VOICE = new URL("../../../../templates/default/assets/sound/chime.wav", import.meta.url).pathname;
+const VOICE = new URL("../../../../templates/default/assets/se/chime.wav", import.meta.url).pathname;
 
 describe.skipIf(!e2e)("二人の同時のボイスの名前（ブラウザ）", { timeout: 180_000 }, () => {
   let project: TestProject;

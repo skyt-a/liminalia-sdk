@@ -67,5 +67,5 @@ export function checkItems(raw: unknown, scripts: ReadonlyMap<string, Script>): 
 /** 持ち物の絵（image フォルダ）。 */
 export function itemAssetReferences(raw: unknown): { folder: string; path: string; where: string }[] {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
-  return Object.entries(raw as Record<string, Partial<ItemDef>>).flatMap(([key, d]) => (typeof d?.image === "string" && d.image !== "" ? [{ folder: "image", path: d.image, where: `items.${key}.image` }] : []));
+  return Object.entries(raw as Record<string, Partial<ItemDef>>).flatMap(([key, d]) => (typeof d?.image === "string" && d.image !== "" ? [{ folder: "images", path: d.image, where: `items.${key}.image` }] : []));
 }

@@ -110,7 +110,7 @@ describe.skipIf(!e2e)("範囲を決めた画面効果の画素（ブラウザ）
     project = await startProject({
       scenario: { a: SCENARIO },
       config: { entry: "a" },
-      before: (dir) => writeFileSync(join(dir, "assets/bgimage/pattern.png"), encodePng(pattern(), false)),
+      before: (dir) => writeFileSync(join(dir, "assets/backgrounds/pattern.png"), encodePng(pattern(), false)),
     });
   });
   afterAll(async () => {

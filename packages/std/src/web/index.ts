@@ -1,7 +1,7 @@
 import { defineWebPlugin, type DialogueView, type DomHost, type Renderer, type Restorer, type SystemController } from "@liminalia/web";
 import type { StageState } from "@liminalia/runtime";
 import { readChat } from "../commands/chat.ts";
-import { CODEX_FILE } from "../commands/codex.ts";
+import { ARCHIVE_FILE } from "../commands/archive.ts";
 import { readEffects } from "../commands/effect.ts";
 import { emoteOf } from "../commands/emote.ts";
 import { readHud } from "../commands/hud.ts";
@@ -17,7 +17,7 @@ import "./chat.css";
 import "./emote.css";
 import * as html from "./html.ts";
 import "./hud.css";
-import "./codex.css";
+import "./archive.css";
 import * as image from "./image.ts";
 import * as notify from "./notify.ts";
 import "./oneshot.css";
@@ -35,7 +35,7 @@ interface Part {
   restorers?: Restorer[];
   relocalizers?: Restorer[];
   dialogue?: DialogueView;
-  setupCodex?(host: DomHost, system: SystemController): Promise<void>;
+  setupArchive?(host: DomHost, system: SystemController): Promise<void>;
 }
 
 /**
@@ -45,7 +45,7 @@ interface Part {
 const LOADERS: Record<StdWebFeature, () => Promise<Part>> = {
   chapter: () => import("./chapter.ts"),
   chat: () => import("./chat.ts"),
-  codex: () => import("./codex.ts"),
+  archive: () => import("./archive.ts"),
   effect: () => import("./effect.ts"),
   emote: () => import("./emote.ts"),
   hud: () => import("./hud.ts"),
@@ -181,17 +181,17 @@ export default defineWebPlugin({
   setup: async () => {
     await Promise.all(preloads);
   },
-  // 図鑑（data/codex.json がある作品だけ、画面 codex を登録し、開いたものを知らせる）
+  // 図鑑（data/archive.json がある作品だけ、画面 archive を登録し、開いたものを知らせる）
   ready: async ({ host, system }) => {
-    if (!loading.has("codex")) {
+    if (!loading.has("archive")) {
       // 図鑑の部品を読んでいなければ、データがあるときだけ読む（書き出しは作品のデータの一覧に無いものを取りに行かない。無ければ図鑑は無い）
-      const has = await host.context.loadData(CODEX_FILE).then(
+      const has = await host.context.loadData(ARCHIVE_FILE).then(
         () => true,
         () => false,
       );
       if (!has) return;
     }
-    await (await load("codex")).setupCodex!(host, system);
+    await (await load("archive")).setupArchive!(host, system);
   },
 });
 

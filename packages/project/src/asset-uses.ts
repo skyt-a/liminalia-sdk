@@ -102,7 +102,7 @@ export function assetTextFilesIn(places: AssetTextPlaces): { source: AssetTextSo
   addDir("translation", paths.lang);
   // 作品のプラグイン。作品の外のフォルダや、作品の node_modules に入れたものも読む（その中の node_modules は walk が見ない）
   for (const dir of places.plugins) addDir("plugin", dir, /\.(m?[jt]s|cjs|json|css|html?)$/i);
-  addDir("model", join(paths.assets, "fgimage"), /\.(model3\.json|atlas)$/i);
+  addDir("model", join(paths.assets, "characters"), /\.(model3\.json|atlas)$/i);
   return out.filter((f) => existsSync(f.file));
 }
 
@@ -111,7 +111,7 @@ export function assetTextFilesIn(places: AssetTextPlaces): { source: AssetTextSo
  * そのテーマが読む。前に選んだテーマの素材は、ほかの素材と同じく参照と名前で数える（制作画面はテーマを替えたときに、使っていないものをごみ箱へ入れる）。
  */
 export function assetAlwaysUsed(folder: string, path: string, ui: unknown): boolean {
-  if (folder !== "image" || !path.startsWith("themes/")) return false;
+  if (folder !== "images" || !path.startsWith("themes/")) return false;
   type Look = { system?: { preset?: unknown }; languages?: Record<string, unknown> } | undefined;
   const look = ui as Look;
   // 言語ごとの見た目（ui.languages.<言語>）で別のテーマを選んでいれば、そのテーマも

@@ -61,7 +61,7 @@ rl.on("line", async (line) => {
       // 依頼に付いた原本のパスと Studio が起動する本物の MCP で、作業コピーの画像だけを差し替える。
       const file = /（ファイル: (.+)）$/m.exec(text)?.[1];
       const tool = mcp[0];
-      const req = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "import_asset", arguments: { project: cwd, file, kind: "bgimage", name: replace[1], replace: true } } };
+      const req = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "import_asset", arguments: { project: cwd, file, kind: "backgrounds", name: replace[1], replace: true } } };
       const out = execFileSync(tool.command, tool.args, { cwd, env: { ...process.env, ...Object.fromEntries(tool.env.map(({ name, value }) => [name, value])) }, input: JSON.stringify(req) + "\n", encoding: "utf8" });
       const result = JSON.parse(out.trim());
       send({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: result.result.content[0].text } } } });

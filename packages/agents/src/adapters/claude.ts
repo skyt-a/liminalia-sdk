@@ -45,8 +45,8 @@ export async function startClaude(def: AgentDefinition, start: SessionStart): Pr
   if (start.readOnly) args.push("--tools", "", "--strict-mcp-config");
   else if (!ask) args.push("--permission-mode", "acceptEdits");
   if (start.mcp) {
-    // 尋ねずに通すのは、読む・検査する・台本を書く道具だけ（毎回尋ねる設定でも読み取り専用ツールは通す）
-    const allowed = ask ? PROJECT_MCP_READ_TOOLS : SAFE_MCP_TOOLS;
+    // 尋ねずに通すのは、読む・検査する・台本を書く道具だけ（毎回尋ねる設定でも読み取り専用ツールは通す）。相談だけなら、許した道具だけ
+    const allowed = start.readOnly ? (start.readOnlyMcpTools ?? []) : ask ? PROJECT_MCP_READ_TOOLS : SAFE_MCP_TOOLS;
     args.push("--allowedTools", ...allowed.map((t) => `mcp__${start.mcp!.name}__${t}`));
     const file = join(temp, "mcp.json");
     writeFileSync(file, JSON.stringify({ mcpServers: { [start.mcp.name]: { command: start.mcp.command, args: start.mcp.args, env: start.mcp.env } } }));
@@ -55,10 +55,12 @@ export async function startClaude(def: AgentDefinition, start: SessionStart): Pr
   const proc = startLineProcess(def.command, args, { cwd: start.cwd, env: { ...start.env, ...def.env } });
   const emit = start.onEvent;
   const waiting = new Map<string, { input: unknown }>();
-  const controls = new Map<string, (r: Record<string, unknown>) => void>();
+  const controls = new Map<string, { resolve: (r: Record<string, unknown>) => void; reject: (e: Error) => void }>();
   let approvalCount = 0;
   let controlCount = 0;
   let closed = false;
+  /** プロセスが終わった（このあとの頼みは届かないので、待たずに失敗で返す）。 */
+  let exited = false;
   let turnDone: ((e: AgentEvent & { type: "turn-end" }) => void) | null = null;
   let interrupted = false;
   /** --include-partial-messages の thinking_delta で既に思考文を流したか（確定時の assistant で二重に出さない）。 */
@@ -67,14 +69,22 @@ export async function startClaude(def: AgentDefinition, start: SessionStart): Pr
   const toolNames = new Map<string, string>();
 
   const control = (request: Record<string, unknown>) =>
-    new Promise<Record<string, unknown>>((resolve) => {
+    new Promise<Record<string, unknown>>((resolve, reject) => {
+      if (exited) {
+        reject(new Error("Claude Code が終わっていました"));
+        return;
+      }
       const id = `c${++controlCount}`;
-      controls.set(id, resolve);
+      controls.set(id, { resolve, reject });
       proc.send({ type: "control_request", request_id: id, request });
     });
 
   proc.onExit((code, stderr) => {
     rmSync(temp, { recursive: true, force: true });
+    exited = true;
+    const exitError = new Error(stderr.split("\n").slice(-3).join(" ") || `Claude Code が終わりました（${code ?? "?"}）`);
+    for (const c of controls.values()) c.reject(exitError);
+    controls.clear();
     if (closed) return;
     emit({ type: "log", text: `Claude Code が終わりました（${code ?? "?"}）${stderr ? `: ${stderr.split("\n").slice(-4).join(" / ")}` : ""}` });
     turnDone?.({ type: "turn-end", reason: "failed", error: stderr.split("\n").slice(-3).join(" ") || "Claude Code が終わりました" });
@@ -86,7 +96,7 @@ export async function startClaude(def: AgentDefinition, start: SessionStart): Pr
     if (type === "control_response") {
       const r = (m.response ?? {}) as Record<string, unknown>;
       const id = String(r.request_id ?? "");
-      controls.get(id)?.(r);
+      controls.get(id)?.resolve(r);
       controls.delete(id);
       return;
     }
@@ -94,6 +104,12 @@ export async function startClaude(def: AgentDefinition, start: SessionStart): Pr
       const req = (m.request ?? {}) as Record<string, unknown>;
       if (req.subtype === "can_use_tool") {
         if (start.readOnly) {
+          // 相談でも、許した MCP の道具だけは使わせる（中身はそのまま）
+          const name = String(req.tool_name ?? "");
+          if (start.mcp && start.readOnlyMcpTools?.some((t) => name === `mcp__${start.mcp!.name}__${t}`)) {
+            proc.send({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { behavior: "allow", updatedInput: req.input ?? {} } } });
+            return;
+          }
           proc.send({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { behavior: "deny", message: "相談では道具を使えません" } } });
           return;
         }
@@ -141,6 +157,8 @@ export async function startClaude(def: AgentDefinition, start: SessionStart): Pr
       return;
     }
     if (type === "stream_event") {
+      // 文の字の流れは出来事にしない（確定した assistant の行で出す）が、答えが流れていることは知らせる
+      start.onStream?.();
       const ev = (m.event ?? {}) as Record<string, unknown>;
       if (ev.type === "message_start") streamedThinking = false;
       else if (ev.type === "content_block_delta") {
@@ -180,7 +198,8 @@ export async function startClaude(def: AgentDefinition, start: SessionStart): Pr
     }
     if (type === "result") {
       const subtype = String(m.subtype ?? "");
-      const reason = interrupted ? "cancelled" : subtype === "success" ? "done" : subtype.startsWith("error_max") ? "limit" : "failed";
+      // 認証切れや API の誤りは subtype が success のまま is_error が立ち、誤りの文が答えとして届くので、失敗として返す
+      const reason = interrupted ? "cancelled" : subtype === "success" && m.is_error !== true ? "done" : subtype.startsWith("error_max") ? "limit" : "failed";
       interrupted = false;
       const end: AgentEvent & { type: "turn-end" } = { type: "turn-end", reason, ...(reason === "failed" ? { error: String(m.result ?? subtype) } : {}) };
       emit(end);
@@ -201,7 +220,7 @@ export async function startClaude(def: AgentDefinition, start: SessionStart): Pr
   }
 
   const CLAUDE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
-  const capabilities: AgentCapabilities = { streaming: true, cancel: true, approvals: true, followUp: true, mcp: !!start.mcp, toolEvents: true };
+  const capabilities: AgentCapabilities = { streaming: true, cancel: true, approvals: true, followUp: true, mcp: !!start.mcp, toolEvents: true, images: true };
   return {
     capabilities,
     info,
@@ -219,6 +238,7 @@ export async function startClaude(def: AgentDefinition, start: SessionStart): Pr
         }
       }
       const body = withAttachmentNote(text, attachments, { includePaths: !start.readOnly, imageSent: (a) => sentImages.has(a) });
+      if (exited) return Promise.resolve({ type: "turn-end", reason: "failed", error: "Claude Code が終わっていました" });
       return new Promise((resolve) => {
         turnDone = resolve;
         proc.send({ type: "user", message: { role: "user", content: [{ type: "text", text: body }, ...imageBlocks] } });

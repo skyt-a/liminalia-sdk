@@ -52,7 +52,7 @@ describe("lim plugin コマンドと minimal 構成の切り分け", () => {
     const after = await loadCommandPlugins(loadProject(dir));
     const afterNames = new Set(after.flatMap((p) => p.commands.map((c) => c.name)));
     expect(afterNames.has("investigate")).toBe(true);
-    expect(afterNames.has("codex")).toBe(true);
+    expect(afterNames.has("archive")).toBe(true);
     expect(afterNames.has("speedlines")).toBe(false);
   }, 20_000);
 });

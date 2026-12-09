@@ -76,7 +76,12 @@ export async function startCodex(def: AgentDefinition, start: SessionStart): Pro
       return LATER;
     }
     if (method === "mcpServer/elicitation/request") {
-      if (start.readOnly) return { action: "decline", content: null, _meta: null };
+      if (start.readOnly) {
+        // 相談でも、許した MCP の道具だけは使わせる
+        const meta = (params._meta ?? {}) as { codex_approval_kind?: string; tool_name?: string };
+        const ok = meta.codex_approval_kind === "mcp_tool_call" && start.mcp && params.serverName === start.mcp.name && start.readOnlyMcpTools?.includes(String(meta.tool_name ?? ""));
+        return ok ? { action: "accept", content: {}, _meta: null } : { action: "decline", content: null, _meta: null };
+      }
       const meta = (params._meta ?? {}) as { codex_approval_kind?: string; tool_name?: string };
       // 作品の MCP の道具を使う許可（Codex は MCP の elicitation で尋ねてくる）。読む・検査・台本を書く道具は尋ねずに通し、ほかは作者に尋ねる
       if (meta.codex_approval_kind === "mcp_tool_call") {
@@ -164,7 +169,7 @@ export async function startCodex(def: AgentDefinition, start: SessionStart): Pro
     throw new Error(/auth|login|unauthor/i.test(msg) ? `Codex にログインしていません。ターミナルで codex login を実行してください（${msg}）` : msg);
   }
 
-  const capabilities: AgentCapabilities = { streaming: true, cancel: true, approvals: true, followUp: true, mcp: true, toolEvents: true };
+  const capabilities: AgentCapabilities = { streaming: true, cancel: true, approvals: true, followUp: true, mcp: true, toolEvents: true, images: true };
   return {
     capabilities,
     info,

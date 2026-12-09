@@ -20,6 +20,12 @@ export interface Position {
     key: string;
     /** 呼び出しの戻り先の目印のとき、目印は戻り先の一つ前の命令（呼んだ命令。鍵は命令の名前と引数）。 */
     after?: boolean;
+    /** 行末の固定の行 ID（#line:ID）。本文が書き換えられても同じ ID の行から再開する。 */
+    id?: string;
+    /** セーブした時点のラベル名（ファイル先頭のラベルより前なら空文字。@define の中では省略）。 */
+    label?: string;
+    /** saves.migrations の scenes で移動した位置であることを示す一時印（ロード直後に消す）。 */
+    migrated?: boolean;
   };
 }
 
@@ -121,7 +127,7 @@ export interface StageState {
   /** 単色の背景（@bg color=・@scene-change bg-color=。#rrggbb など）。background があればそちらが勝ち、背景の絵を出す命令で外れる。 */
   backgroundColor?: string;
   /**
-   * 奥行きのある背景の絵（@plane）。名前 → 絵（bgimage）と奥行き（0 は立ち絵と同じに動き、1 に近いほどカメラが動いても動かない。
+   * 奥行きのある背景の絵（@plane）。名前 → 絵（backgrounds）と奥行き（0 は立ち絵と同じに動き、1 に近いほどカメラが動いても動かない。
    * 負なら手前で、より大きく動く）。front は立ち絵より手前に置く。@bg で外れる。
    */
   planes?: Record<string, { image: string; depth: number; front?: boolean }>;

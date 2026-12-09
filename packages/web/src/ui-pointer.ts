@@ -9,7 +9,7 @@ import type { UiConfig } from "@liminalia/lang";
  */
 export interface UiPointerTargets {
   stage: HTMLElement;
-  asset(kind: "image", path: string): string;
+  asset(kind: "images", path: string): string;
   /** 効果音を一回鳴らす（sound からのパス）。 */
   playSe(file: string): void;
 }
@@ -43,7 +43,7 @@ export class UiPointer {
         this.cursor.hidden = true;
         this.t.stage.append(this.cursor);
       }
-      this.cursor.src = this.t.asset("image", c.image);
+      this.cursor.src = this.t.asset("images", c.image);
       this.hot = { x: c.x ?? 0, y: c.y ?? 0 };
     } else {
       this.cursor?.remove();
@@ -81,7 +81,7 @@ export class UiPointer {
     const img = document.createElement("img");
     img.className = "lm-tap";
     img.alt = "";
-    img.src = this.t.asset("image", tap.image);
+    img.src = this.t.asset("images", tap.image);
     if (tap.size) img.style.width = `${tap.size}px`;
     img.style.left = `${p.x}px`;
     img.style.top = `${p.y}px`;

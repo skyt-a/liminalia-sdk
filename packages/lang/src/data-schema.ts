@@ -75,7 +75,7 @@ export type DataFieldKind = DataField["kind"];
 
 /** データのファイルの宣言。 */
 export interface DataDeclaration {
-  /** paths.data からの名前（`codex.json`）。 */
+  /** paths.data からの名前（`archive.json`）。 */
   file: string;
   /** 制作画面の見出し。 */
   title: string;
@@ -274,7 +274,7 @@ export function dataReferences(decl: DataDeclaration, value: unknown): DataRefer
 
 /** 検査が読む作品。 */
 export interface DataCheckEnv {
-  /** 診断の file に書く名前（`data/codex.json`）。 */
+  /** 診断の file に書く名前（`data/archive.json`）。 */
   fileName: string;
   /** JSON の文字（行を求める。無ければ 1 行目）。 */
   text?: string;

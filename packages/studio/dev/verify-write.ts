@@ -1,5 +1,5 @@
 /**
- * 書く道具（⌘K の検索とコマンド・表情と話者を一覧から選ぶ・行の参照を開く・ルビ・本文を写す・お気に入り・文字数の目標・
+ * 書く道具（⌘K の検索とコマンド・表情を一覧から選ぶ・ルビ・本文を写す・お気に入り・文字数の目標・
  * ブックマーク・分割表示・ファイルのタブ）を、lim studio の画面で操作して確かめる。
  *   npx tsx packages/studio/dev/verify-write.ts <スクリーンショットの置き場所> [ポート（既定 5341）]
  * ひな形（templates/default）を一時フォルダに写し、用語集（extra.glossary）を足して開く。
@@ -58,9 +58,9 @@ const errors: string[] = [];
 const browser = await chromium.launch({ executablePath: findChromium(), args: ["--mute-audio", "--autoplay-policy=no-user-gesture-required"] });
 const MOD = process.platform === "darwin" ? "Meta" : "Control";
 
-async function open(blocks: boolean, init = ""): Promise<{ context: BrowserContext; page: Page }> {
+async function open(init = ""): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({ locale: "ja-JP", viewport: { width: 1440, height: 900 }, permissions: ["clipboard-read", "clipboard-write"] });
-  await context.addInitScript(`localStorage.setItem("liminalia.studio.tourDone", "1"); localStorage.setItem("liminalia.studio.blocks", "${blocks ? "1" : "0"}"); ${init}`);
+  await context.addInitScript(`localStorage.setItem("liminalia.studio.tourDone", "1"); ${init}`);
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && !/favicon|404|409|autoplay|ERR_FAILED/i.test(m.text()) && errors.push(m.text()));
@@ -77,6 +77,11 @@ const goto = async (page: Page, line: number) => {
 const where = (page: Page) => app<{ file: string | null; line: number }>(page, "return { file: s.debug.file, line: ed.cursorLine() }");
 const text = (page: Page) => app<string>(page, "return ed.text()");
 const lineOf = async (page: Page, needle: string) => (await text(page)).split("\n").findIndex((l) => l.includes(needle)) + 1;
+/** 行番号の欄のその行を右クリックして、行のメニューを開く（その行が見えている所へ先に移っておく）。 */
+const lineMenu = async (page: Page, line: number) => {
+  await page.locator(".cm-lineNumbers .cm-gutterElement", { hasText: new RegExp(`^${line}$`) }).click({ button: "right" });
+  await page.locator(".ctx-menu").waitFor();
+};
 const pick = async (page: Page, label: string) => {
   await page.locator(".ctx-menu .ctx-item", { hasText: label }).first().click();
 };
@@ -88,7 +93,7 @@ const quick = async (page: Page, query: string) => {
 
 // ---- ⌘K: 検索とコマンド ----
 {
-  const { context, page } = await open(false);
+  const { context, page } = await open();
   await quick(page, "あかり");
   const kinds = await page.locator(".quick-list li .quick-kind").allTextContents();
   ok("⌘K: ひらがなでキャラクター（アカリ）が見つかる", kinds.includes("キャラクター"), kinds);
@@ -106,15 +111,14 @@ const quick = async (page: Page, query: string) => {
   const vars = await page.locator(".quick-list li .quick-label").allTextContents();
   ok("⌘K: 変数が見つかる", vars.includes("game.looked"), vars);
   await page.keyboard.press("Escape");
-  await quick(page, "コード表示");
-  await page.keyboard.press("Enter");
-  await page.waitForTimeout(500);
-  await quick(page, "ブロック表示");
+  await quick(page, "このファイルの中を検索");
   const action = await page.locator(".quick-list li.on .quick-label").textContent();
-  ok("⌘K: 操作が見つかる（ブロック表示にする）", action === "ブロック表示にする", action);
+  ok("⌘K: 操作が見つかる（このファイルの中を検索）", action === "このファイルの中を検索", action);
   await page.keyboard.press("Enter");
   await page.waitForTimeout(500);
-  ok("⌘K: 操作を選ぶと動く", await app<boolean>(page, "return document.querySelector('.editor-host').classList.contains('block-mode')"));
+  ok("⌘K: 操作を選ぶと動く", await page.locator(".script .cm-panel.cm-search").isVisible());
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
   await quick(page, "# night");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(500);
@@ -124,30 +128,17 @@ const quick = async (page: Page, query: string) => {
 
 // ---- 表情を顔の一覧から選ぶ ----
 {
-  const { context, page } = await open(true);
+  const { context, page } = await open();
   const say = await lineOf(page, "アカリ「着いた");
-  const row = page.locator(`.blk-line-row[data-from="${say}"]`);
-  await row.scrollIntoViewIfNeeded();
-  await row.locator(".blk-face-btn").click();
-  await page.waitForSelector(".face-pop");
-  ok("表情: 台詞の顔を押すと顔の一覧が出る", (await page.locator(".face-pop .face-choice").count()) >= 3);
-  await page.screenshot({ path: join(shots, "faces-block.png") });
-  await page.locator('.face-pop .face-choice[data-variant="smile"]').click();
-  await page.waitForTimeout(400);
-  const chara = (await text(page)).split("\n")[say - 2];
-  ok("表情: 選ぶとページの @chara の差分を書き換える", chara === "@chara アカリ smile at=center time=400ms", chara);
-  // コマンドの編集の差分の欄
-  const cue = page.locator(`.blk-cue-row[data-from="${say - 1}"] .blk-cue`);
-  await cue.click();
-  await page.waitForTimeout(300);
-  await cue.click();
+  // コマンドの編集の差分の欄（コード表示の命令の行の札を押して開く）
+  await goto(page, say - 1);
+  await page.locator(".cm-activeLine .lim-chip").first().click();
   await page.waitForSelector(".inspector:not([hidden]) .face-grid");
   await page.screenshot({ path: join(shots, "faces-inspector.png") });
   await page.locator('.inspector .face-choice[data-variant="surprised"]').click();
   await page.waitForTimeout(400);
   ok("表情: コマンドの編集の差分を顔の一覧から選ぶ", (await text(page)).split("\n")[say - 2] === "@chara アカリ surprised at=center time=400ms", (await text(page)).split("\n")[say - 2]);
   // 補完の候補の頭に顔
-  await page.locator(".seg", { hasText: "コード" }).click();
   await goto(page, say - 1);
   await app(page, `const l = ed.state.doc.line(${say - 1}); ed.view.dispatch({ changes: { from: l.from, to: l.to, insert: "@chara アカリ " }, selection: { anchor: l.from + 11 } }); ed.view.focus();`);
   await page.keyboard.press("Control+Space");
@@ -158,63 +149,9 @@ const quick = async (page: Page, query: string) => {
   await context.close();
 }
 
-// ---- 話者を一覧から選ぶ ----
-{
-  const { context, page } = await open(true);
-  const say = await lineOf(page, "ソウ「……お客さんか");
-  const row = page.locator(`.blk-line-row[data-from="${say}"]`);
-  await row.scrollIntoViewIfNeeded();
-  await row.locator(".blk-speaker-btn").click();
-  await page.waitForSelector(".face-pop .speaker-choice");
-  await page.screenshot({ path: join(shots, "speaker-pick.png") });
-  await page.locator('.face-pop .speaker-choice[data-speaker="アカリ"]').click();
-  await page.waitForTimeout(400);
-  ok("話者: 名前を押して一覧から選び直す", (await text(page)).split("\n")[say - 1] === "アカリ「……お客さんか。めずらしいな」", (await text(page)).split("\n")[say - 1]);
-  const prose = await lineOf(page, "扉につるされた");
-  const prow = page.locator(`.blk-line-row[data-from="${prose}"]`);
-  await prow.scrollIntoViewIfNeeded();
-  await prow.locator(".blk-text").click({ button: "right" });
-  await pick(page, "話者を変更");
-  await page.locator('.face-pop .speaker-choice[data-speaker="ソウ"]').click();
-  await page.waitForTimeout(400);
-  ok("話者: 地の文を右クリックから台詞にする", (await text(page)).split("\n")[prose - 1]!.startsWith("ソウ「扉につるされた"), (await text(page)).split("\n")[prose - 1]);
-  await page.locator(`.blk-line-row[data-from="${prose}"] .blk-speaker-btn`).click();
-  await page.locator('.face-pop .speaker-choice[data-speaker=""]').click();
-  await page.waitForTimeout(400);
-  ok("話者: 台詞を地の文に戻す", (await text(page)).split("\n")[prose - 1]!.startsWith("　扉につるされた"), (await text(page)).split("\n")[prose - 1]);
-  await context.close();
-}
-
-// ---- 行の右クリックから、その行が使うものを開く ----
-{
-  const { context, page } = await open(true);
-  const surface = () => page.locator(".topbar .tab.on, .topbar .proj.on").first().textContent();
-  const bg = await lineOf(page, "@bg hill_dusk.webp");
-  await page.locator(`.blk-cue-row[data-from="${bg}"] .blk-cue`).click({ button: "right" });
-  await page.screenshot({ path: join(shots, "refs-menu.png") });
-  await pick(page, "背景「hill_dusk.webp」を開く");
-  await page.waitForTimeout(1200);
-  ok("参照: 背景のコマンドから素材の画面でその素材を開く", (await surface())?.includes("素材") === true && (await page.locator(".asset-tile.on").getAttribute("data-path")) === "hill_dusk.webp", await page.locator(".asset-tile.on").getAttribute("data-path").catch(() => null));
-  await page.locator(".topbar .tab", { hasText: "シナリオ" }).click();
-  await page.waitForTimeout(500);
-  const say = await lineOf(page, "アカリ「着いた");
-  await page.locator(`.blk-line-row[data-from="${say}"] .blk-text`).click({ button: "right" });
-  await pick(page, "キャラクター「アカリ」を開く");
-  await page.waitForTimeout(800);
-  ok("参照: 台詞からキャラクターを開く", (await surface())?.includes("キャラクター") === true);
-  await page.locator(".topbar .tab", { hasText: "シナリオ" }).click();
-  await page.waitForTimeout(500);
-  const set = await lineOf(page, "@set game.looked = false");
-  await page.locator(`.blk-cue-row[data-from="${set}"] .blk-cue`).click({ button: "right" });
-  await pick(page, "変数「game.looked」を開く");
-  await page.waitForTimeout(1200);
-  ok("参照: @set から変数の画面でその変数を開く", (await surface())?.includes("変数") === true && (await page.locator(".vars-row.on").count()) > 0);
-  await context.close();
-}
-
 // ---- ルビ ----
 {
-  const { context, page } = await open(false);
+  const { context, page } = await open();
   // 用語集の読みでまとめて振る（シナリオの見出しのメニュー）
   await page.locator(".ed-title").click();
   await pick(page, "用語集の読みでルビを振る");
@@ -228,41 +165,20 @@ const quick = async (page: Page, query: string) => {
   await page.keyboard.type("かばん");
   await page.waitForTimeout(300);
   ok("ルビ: コード表示で選んだ文字に {r 親|} を付け、読みを書ける", (await text(page)).split("\n")[l - 1]!.includes("{r 鞄|かばん}"), (await text(page)).split("\n")[l - 1]);
-  // ブロック表示で直している本文の文字に振る
-  await page.locator(".seg", { hasText: "ブロック" }).click();
-  await page.waitForTimeout(500);
-  const p = await lineOf(page, "扉につるされた");
-  await goto(page, p);
-  await page.locator(`.blk-line-row[data-from="${p}"] .blk-text`).click();
-  await page.waitForTimeout(300);
-  await page.evaluate((line) => {
-    const el = document.querySelector<HTMLElement>(`.blk-text[data-edit-line="${line}"]`)!;
-    const node = [...el.childNodes].find((n) => n.nodeType === 3)!;
-    const at = node.textContent!.indexOf("鈴");
-    const r = document.createRange();
-    r.setStart(node, at);
-    r.setEnd(node, at + 1);
-    getSelection()!.removeAllRanges();
-    getSelection()!.addRange(r);
-  }, p);
-  await page.keyboard.press(`${MOD}+Alt+KeyR`);
-  await page.keyboard.type("すず");
-  await page.screenshot({ path: join(shots, "ruby-block.png") });
-  await page.keyboard.press(`${MOD}+Enter`);
-  await page.waitForTimeout(500);
-  ok("ルビ: ブロック表示で直している本文の文字に振る", (await text(page)).split("\n")[p - 1]!.includes("{r 鈴|すず}"), (await text(page)).split("\n")[p - 1]);
   await context.close();
 }
 
 // ---- シーンの本文を写す ----
 {
-  const { context, page } = await open(true);
+  const { context, page } = await open();
   const label = await lineOf(page, "# telescope");
-  await page.locator(`.blk-label[data-from="${label}"] .blk-banner`).click({ button: "right" });
+  await goto(page, label + 1);
+  await page.waitForTimeout(500);
+  await page.locator(".ed-title").click();
   await pick(page, "シーンの本文をコピー");
   await page.waitForTimeout(500);
   const copied = await page.evaluate(() => navigator.clipboard.readText());
-  ok("本文を写す: シーンの見出しの右クリックから、台詞と地の文だけを写す", copied.startsWith("ソウ「この望遠鏡は古いけど") && !copied.includes("@") && !copied.includes("#"), copied.slice(0, 80));
+  ok("本文を写す: シナリオの見出しのメニューから、カーソルのシーンの台詞と地の文だけを写す", copied.startsWith("ソウ「この望遠鏡は古いけど") && !copied.includes("@") && !copied.includes("#"), copied.slice(0, 80));
   // シーン一覧のシーンの右クリック（開いていないファイル）
   await page.locator(".toc-file", { hasText: "epilogue.lim" }).locator(".toc-file-fold").click();
   await page.waitForTimeout(500);
@@ -277,7 +193,7 @@ const quick = async (page: Page, query: string) => {
 // ---- お気に入りを作品に持たせる ----
 {
   const old = JSON.stringify([{ label: "前のお気に入り", lines: ["@quake time=300ms"] }]);
-  const { context, page } = await open(true, `if (!sessionStorage.getItem("seeded")) { localStorage.setItem("liminalia.studio.favorites", ${JSON.stringify(old)}); sessionStorage.setItem("seeded", "1"); }`);
+  const { context, page } = await open(`if (!sessionStorage.getItem("seeded")) { localStorage.setItem("liminalia.studio.favorites", ${JSON.stringify(old)}); sessionStorage.setItem("seeded", "1"); }`);
   await page.waitForTimeout(800);
   const moved = studioState().favorites as { label: string }[] | undefined;
   ok("お気に入り: 前の localStorage の分を作品の .liminalia/studio.json へ写す", moved?.some((f) => f.label === "前のお気に入り") === true, moved);
@@ -285,7 +201,8 @@ const quick = async (page: Page, query: string) => {
   await page.waitForTimeout(300);
   ok("お気に入り: パーツの欄に出る", (await page.locator(".blk-part", { hasText: "前のお気に入り" }).count()) > 0);
   const say = await lineOf(page, "アカリ「着いた");
-  await page.locator(`.blk-line-row[data-from="${say}"] .blk-text`).click({ button: "right" });
+  await goto(page, say);
+  await lineMenu(page, say);
   await pick(page, "お気に入りに追加");
   await page.waitForTimeout(800);
   const after = studioState().favorites as { lines: string[] }[] | undefined;
@@ -300,7 +217,7 @@ const quick = async (page: Page, query: string) => {
 
 // ---- 文字数の目標と進み具合 ----
 {
-  const { context, page } = await open(false);
+  const { context, page } = await open();
   await page.locator(".topbar .tab", { hasText: "チェック" }).click();
   await page.waitForSelector(".progress-card");
   await page.waitForTimeout(1500);
@@ -321,7 +238,7 @@ const quick = async (page: Page, query: string) => {
 
 // ---- ブックマーク ----
 {
-  const { context, page } = await open(false);
+  const { context, page } = await open();
   const a = await lineOf(page, "# night");
   const b = await lineOf(page, "# telescope");
   await goto(page, a);
@@ -345,11 +262,9 @@ const quick = async (page: Page, query: string) => {
   await page.waitForTimeout(400);
   ok("ブックマーク: 一覧を押すとその行へ", (await where(page)).line === b + 1, await where(page));
   await page.screenshot({ path: join(shots, "bookmarks.png") });
-  // ブロック表示の印と、右クリックで外す
-  await page.locator(".seg", { hasText: "ブロック" }).click();
-  await page.waitForTimeout(600);
-  ok("ブックマーク: ブロック表示の行に印", (await page.locator(".blk-mark-bookmark").count()) === 2);
-  await page.locator(`.blk-label[data-from="${b + 1}"] .blk-banner`).click({ button: "right" });
+  // 行番号の右クリックで外す
+  await goto(page, b + 1);
+  await lineMenu(page, b + 1);
   await pick(page, "ブックマーク");
   await page.waitForTimeout(1000);
   ok("ブックマーク: 行の右クリックで外す", (studioState().bookmarks as Record<string, unknown[]>).start?.length === 1);
@@ -358,7 +273,6 @@ const quick = async (page: Page, query: string) => {
   ok("ブックマーク: ⌘K に出る", (await page.locator(".quick-list li .quick-kind", { hasText: "ブックマーク" }).count()) === 1);
   await page.keyboard.press("Escape");
   // 開いていないファイルをほかで書き換えても、印は付いた行に付いたまま動く
-  await page.locator(".seg", { hasText: "コード" }).click();
   await page.locator(".toc-file-name", { hasText: "epilogue.lim" }).click();
   await page.waitForTimeout(800);
   const dawn = await lineOf(page, "空の端が白みはじめていた");
@@ -385,7 +299,7 @@ const quick = async (page: Page, query: string) => {
 
 // ---- ファイルのタブ ----
 {
-  const { context, page } = await open(false);
+  const { context, page } = await open();
   ok("タブ: 一つだけのときは出さない", await page.locator(".file-tabs").isHidden());
   await page.locator(".toc-file-name", { hasText: "epilogue.lim" }).click();
   await page.waitForTimeout(600);
@@ -403,7 +317,7 @@ const quick = async (page: Page, query: string) => {
 
 // ---- 分割表示 ----
 {
-  const { context, page } = await open(false);
+  const { context, page } = await open();
   if ((await where(page)).file !== "start") {
     await page.locator(".toc-file-name", { hasText: "start.lim" }).click();
     await page.waitForTimeout(800);

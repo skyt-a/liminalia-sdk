@@ -1351,9 +1351,9 @@ describe("ページの鍵", () => {
 });
 
 describe("CG の自動の解放（options.cg）", () => {
-  const cg = (folder: string, image: string) => folder === "bgimage" && (image === "cg/a.png" || image.startsWith("stills/"));
+  const cg = (folder: string, image: string) => folder === "backgrounds" && (image === "cg/a.png" || image.startsWith("stills/"));
   const plugin = {
-    spec: { name: "ending", summary: "章末", positional: [], params: { image: { type: { kind: "asset" as const, folder: "bgimage", cg: true }, doc: "扉絵" } }, example: "@ending image=a.png" },
+    spec: { name: "ending", summary: "章末", positional: [], params: { image: { type: { kind: "asset" as const, folder: "backgrounds", cg: true }, doc: "扉絵" } }, example: "@ending image=a.png" },
     run: async () => {},
   };
 
