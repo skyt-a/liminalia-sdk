@@ -566,6 +566,21 @@ describe("作品（おまけ・翻訳・プラグイン）", () => {
     expect(() => updatePlugin(ws, "./plugins/my-fx", { name: "Bad Name" })).toThrow(/使えません/);
     expect(() => updatePlugin(ws, "./plugins/none", { description: "x" })).toThrow(/ありません/);
   });
+
+  it("minigame ひな形で作ると shared・web・guide と初期 data/<名前>.json が作られ、英語指定では日本語が混ざらない", () => {
+    expect(createPlugin(ws, "camp", ["studio"], "ja", "minigame")).toBe("./plugins/camp");
+    expect(readdirSync(join(dir, "plugins/camp/src")).sort()).toEqual(["commands.ts", "shared.ts", "studio.ts", "web.ts"]);
+    expect(existsSync(join(dir, "plugins/camp/guide/guide.json"))).toBe(true);
+    expect(existsSync(join(dir, "data/camp.json"))).toBe(true);
+    expect(readFileSync(join(dir, "plugins/camp/src/commands.ts"), "utf8")).toContain('name: "camp-play"');
+
+    createPlugin(ws, "camp-en", ["studio"], "en", "minigame");
+    const enSources = ["shared.ts", "commands.ts", "web.ts", "studio.ts"]
+      .map((f) => readFileSync(join(dir, "plugins/camp-en/src", f), "utf8"))
+      .concat([readFileSync(join(dir, "data/camp-en.json"), "utf8")])
+      .join("\n");
+    expect(enSources).not.toMatch(/[ぁ-んァ-ヶ一-龠]/);
+  });
 });
 
 describe("読んだあとに変わっていたら書かない（設定と訳）", () => {

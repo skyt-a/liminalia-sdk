@@ -29,6 +29,15 @@ const scenario = `@window show
 戻した。
 `;
 
+const leavingScenario = `@window show
+@chara ユイ normal at=left
+@tone mono
+退場前。
+@chara-hide-all time=1s
+@chara ソウ normal at=right
+退場中。
+`;
+
 /** 画面の (x, y) の色（画面写真から）。 */
 async function colorAt(p: Page, x: number, y: number): Promise<string> {
   const png = await p.screenshot({ clip: { x, y, width: 1, height: 1 } });
@@ -55,7 +64,7 @@ describe.skipIf(!e2e)("立ち絵の色調（ブラウザ）", { timeout: 180_000
   beforeAll(async () => {
     list = await browsers();
     project = await startProject({
-      scenario: { a: scenario },
+      scenario: { a: scenario, b: leavingScenario },
       config: { entry: "a", ui: { tones: { blue: { color: "#4060ff", saturation: 0 } } } },
       files: { "assets/characters/yui.png": BODY },
       before: (dir) => writeFileSync(join(dir, "cast.json"), JSON.stringify(cast)),
@@ -91,6 +100,32 @@ describe.skipIf(!e2e)("立ち絵の色調（ブラウザ）", { timeout: 180_000
       await next();
       await page("戻した");
       expect([await yui(), await sou()], name).toEqual(["red", "red"]);
+      await p.close();
+    }
+  });
+
+  it("@chara-hide-all の退場中に別の立ち絵を出しても、退場中の立ち絵から @tone が外れない", async () => {
+    for (const { name, browser } of list) {
+      const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      await p.goto(`${project.url}?autostart=1&start=b`);
+      await p.waitForFunction(`document.querySelector(".message .text")?.textContent.includes("退場前")`);
+      await p.waitForTimeout(400);
+      expect(await colorAt(p, 150, 200), name).toBe("gray");
+      await p.mouse.click(640, 80);
+      await p.waitForFunction(`document.querySelector(".message .text")?.textContent.includes("退場中")`);
+      // 退場アニメーション中（1s の序盤）に、ユイの <filter> がまだ DOM に残っており色調が外れていないこと
+      const during = await p.evaluate(() => {
+        const yui = document.querySelector<HTMLElement>('.sprites [data-who="ユイ"]');
+        const ref = yui?.style.getPropertyValue("--tone-filter") ?? "";
+        const id = /url\(#([^)]+)\)/.exec(ref)?.[1] ?? "";
+        return { hasEl: !!yui, id, hasFilter: id !== "" && !!document.getElementById(id) };
+      });
+      expect(during, name).toMatchObject({ hasEl: true, hasFilter: true });
+      expect(await colorAt(p, 150, 200), name).toBe("gray");
+      // 退場後は <filter> も片付いていること
+      await p.waitForTimeout(1200);
+      const after = await p.evaluate((id: string) => !!document.getElementById(id), during.id);
+      expect(after, name).toBe(false);
       await p.close();
     }
   });

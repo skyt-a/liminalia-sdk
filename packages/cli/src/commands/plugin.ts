@@ -4,7 +4,8 @@ import { CONFIG_FILE } from "@liminalia/project";
 import { readCatalog } from "@liminalia/studio/catalog";
 import { installPlugin } from "@liminalia/studio/manage-catalog";
 import { filterCatalogPlugins, PLUGIN_CATEGORIES } from "@liminalia/studio/plugin-search";
-import type { PluginCategory, PluginScope } from "@liminalia/studio/protocol";
+import { isPluginTemplate, PLUGIN_TEMPLATES, scaffoldProjectPlugin } from "@liminalia/studio/plugin-templates";
+import type { PluginCategory, PluginPart, PluginScope } from "@liminalia/studio/protocol";
 
 const CATEGORY_LABELS: Record<PluginCategory, { ja: string; en: string }> = {
   effects: { ja: "演出", en: "Effects" },
@@ -27,6 +28,8 @@ export interface PluginCommandOptions {
   projectDir: string | null;
   category?: string;
   scope?: string;
+  template?: string;
+  noStudio?: boolean;
   json?: boolean;
   lang: "ja" | "en";
 }
@@ -72,8 +75,60 @@ export async function runPluginCommand(opts: PluginCommandOptions): Promise<numb
     return 0;
   }
 
+  if (sub === "new") {
+    const name = opts.args[0];
+    if (!name) {
+      console.error(
+        en
+          ? "Specify a plugin name to create (example: lim plugin new training --template minigame)"
+          : "作成するプラグインの名前を指定してください（例: lim plugin new training --template minigame）",
+      );
+      return 2;
+    }
+    const dir = opts.projectDir ?? (existsSync(CONFIG_FILE) ? resolve(".") : null);
+    if (!dir) {
+      console.error(
+        en
+          ? `No project found. Run inside a folder with ${CONFIG_FILE} or pass the project path.`
+          : `プロジェクトが見つかりません。${CONFIG_FILE} のあるフォルダで実行するか、プロジェクトのパスを指定してください`,
+      );
+      return 2;
+    }
+    const tpl = opts.template ?? "basic";
+    if (!isPluginTemplate(tpl)) {
+      console.error(
+        en
+          ? `Unknown template: ${tpl} (${PLUGIN_TEMPLATES.join(", ")})`
+          : `テンプレート ${tpl} はありません（${PLUGIN_TEMPLATES.join(", ")}）`,
+      );
+      return 2;
+    }
+    const parts: PluginPart[] = opts.noStudio ? ["commands", "web"] : ["commands", "web", "studio"];
+    const created = scaffoldProjectPlugin(resolve(dir), name, {
+      parts,
+      language: opts.lang,
+      template: tpl,
+    });
+    if (opts.json) {
+      console.log(JSON.stringify({ name, ...created }, null, 2));
+    } else {
+      const cmds = created.commands.map((c) => `@${c}`).join(", ");
+      const dataNote = created.dataFile
+        ? en
+          ? ` (data: data/${created.dataFile})`
+          : `（データ: data/${created.dataFile}）`
+        : "";
+      console.log(
+        en
+          ? `Created ${created.spec} [${created.template}] (${cmds})${dataNote}. Restart Studio if it is open.`
+          : `${created.spec}（${created.template}、${cmds}）を作成しました${dataNote}。Studio を開いている場合は再起動してください。`,
+      );
+    }
+    return 0;
+  }
+
   if (sub !== "search" && sub !== "list") {
-    console.error(en ? `Unknown subcommand: ${sub} (use search, list, or install)` : `lim plugin: ${sub} という操作はありません（search、list、install のどれかを指定してください）`);
+    console.error(en ? `Unknown subcommand: ${sub} (use search, list, install, or new)` : `lim plugin: ${sub} という操作はありません（search、list、install、new のどれかを指定してください）`);
     return 2;
   }
 

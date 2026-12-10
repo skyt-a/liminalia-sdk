@@ -402,14 +402,14 @@ export interface AdoptResult {
 // ---- 相談（読み取りだけ。作業コピーを作らず、答えの文を受け取る） ----
 
 /** 決まった操作の id（画面の操作の並びの順）。 */
-export const CONSULT_ACTIONS = ["continue", "polish", "expand", "scenery", "direction", "command", "consistency", "proofread"] as const;
+export const CONSULT_ACTIONS = ["continue", "polish", "expand", "scenery", "direction", "expandMemo", "command", "consistency", "proofread"] as const;
 export type ConsultActionId = (typeof CONSULT_ACTIONS)[number];
 
 /** 指示（やりたいこと）を添えないと頼めない操作。 */
 export const CONSULT_NEEDS_INSTRUCTION: readonly ConsultActionId[] = ["command"];
 
 /** 案を、選んだ行と置き換えるだけの操作（ほかは選んだ行の後ろに追加するのが既定で、置き換えもできる）。 */
-export const CONSULT_REPLACE_ONLY: readonly ConsultActionId[] = ["polish", "expand", "proofread"];
+export const CONSULT_REPLACE_ONLY: readonly ConsultActionId[] = ["polish", "expand", "expandMemo", "proofread"];
 
 /** 動いているあいだの段階（画面が自分の言葉で出す。文はサーバーが持たない）。 */
 export type ConsultPhase = "connecting" | "writing" | "reviewing" | "fixing";

@@ -1275,6 +1275,9 @@ export interface PluginList {
 /** 新しく作るプラグインの入口（命令は必ず作る）。 */
 export type PluginPart = "commands" | "web" | "studio";
 
+/** 新しく作るプラグインのひな形（basic は最小コマンド、minigame は途中セーブ・巻き戻し・自動テスト対応の操作画面）。 */
+export type PluginTemplate = "basic" | "minigame";
+
 // ---- 公式のプラグイン（GET /plugins/catalog・POST /plugins/install。公開カタログから入れる） ----
 
 /**
@@ -1628,7 +1631,18 @@ export type StageMessage =
   /** 制作画面の「コメント」ボタンから、別ウィンドウのコメントモードを切り替える。 */
   | { type: "liminalia:stage-comment-mode"; active: boolean }
   /** 別ウィンドウから送られたコメントの保存結果。 */
-  | { type: "liminalia:stage-comment-ack"; id: string; ok: boolean; error?: string };
+  | { type: "liminalia:stage-comment-ack"; id: string; ok: boolean; error?: string }
+  /** 制作画面の @camera オーバーレイから、カメラの変形を一時的に等倍化・即時反映・試写再生する。 */
+  | {
+      type: "liminalia:stage-camera-preview";
+      mode: "neutral" | "live" | "play" | "clear";
+      camera?: StageState["camera"];
+      from?: StageState["camera"];
+      durationMs?: number;
+      ease?: string;
+      yoyo?: boolean;
+      restore?: "neutral" | "live";
+    };
 
 /**
  * プレイヤー → 画面。stage-shown の at は出し始めたページ（選択肢ならその選択肢）の位置。

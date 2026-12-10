@@ -231,18 +231,21 @@ async function main(argv: string[]): Promise<number> {
     const [sub = "list", ...tail] = f.positional;
     let projectDir: string | null = null;
     const args = [...tail];
-    if (sub === "install" || sub === "list") {
+    if (sub === "install" || sub === "list" || sub === "new") {
       if (args[0] && existsSync(join(args[0], "liminalia.json"))) projectDir = args.shift()!;
       else if (existsSync("liminalia.json")) projectDir = ".";
     }
     const category = str(f, "category");
     const scope = str(f, "scope");
+    const template = str(f, "template");
     return runPluginCommand({
       subcommand: sub,
       args,
       projectDir,
       ...(category ? { category } : {}),
       ...(scope ? { scope } : {}),
+      ...(template ? { template } : {}),
+      noStudio: f.flags.has("no-studio"),
       json: f.flags.has("json"),
       lang,
     });

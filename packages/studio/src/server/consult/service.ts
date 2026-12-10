@@ -11,7 +11,7 @@ import { rehearsalCharacterInstructions, rehearsalInstructions, rehearsalPrompt,
 import { StudioError } from "../workspace.ts";
 import { checkExpansion, checkProofread, extractLim, lineKind, lintProposal, safeJson, withoutFence } from "../../model/lim-lines.ts";
 import type { ConsultProject } from "./project.ts";
-import { ACTION_LABELS, buildContext, commandGuide, commandsIn, consultInstructions, makePrompt, rangesSection, reviewPrompt, type Context } from "./prompt.ts";
+import { ACTION_LABELS, buildContext, commandGuide, commandsIn, consultInstructions, makePrompt, rangesSection, reviewPrompt, stagingCommandGuide, type Context } from "./prompt.ts";
 
 /**
  * 相談（読み取りだけの AI への頼み）。作業コピーを作らず、答えの文だけを受け取り、依頼と同じ記録（TaskRecord。stage が consult）に載せる。
@@ -245,6 +245,7 @@ export class ConsultService {
     // 案のチェックの基準は、使ったことのあるコマンドでなく、使えるコマンドのすべて（文脈の文を作ったあとで足す）
     for (const c of project.commands) context.commands.add(c.name);
     if (req.action === "command" && project.commands.length > 0) context.text = `${context.text}\n\n## 使えるコマンド（やりたいことに近いものから）\n${commandGuide(project.commands, req.instruction ?? "")}`;
+    if (req.action === "expandMemo" && project.commands.length > 0) context.text = `${context.text}\n\n## 使えるコマンド（やりたいことに近いものから）\n${stagingCommandGuide(project.commands, `${context.selected}\n${req.instruction ?? ""}`)}`;
     const info: ConsultInfo = {
       mode: req.mode,
       ...(req.action ? { action: req.action } : {}),
@@ -764,14 +765,28 @@ export class ConsultService {
       const errors = checkExpansion(context.selected, result.lim, context.speakers);
       if (errors.length > 0) throw new ConsultFailureError(`膨らませた案が、もとのコマンド・話者・ラベルを保てませんでした（${errors.slice(0, 3).join("、")}）。もう一度お試しください。`, { code: "expansion", detail: errors.slice(0, 3).join("、") });
     }
-    if (result.kind === "lim" && req.action === "command") {
-      // コマンドだけの案は校閲（本文の校正）にかけず、エンジンのチェックに通す。エラーがあれば一度だけ直させる
+    if (result.kind === "lim" && (req.action === "command" || req.action === "expandMemo")) {
+      // コマンド中心の案はエンジンのチェックと素材参照に通し、エラーがあれば一度だけ直させる
       let errors = this.checkProposal(job, result.lim);
-      if (errors.length > 0 && Date.now() < deadline) {
+      const lintErrors =
+        req.action === "expandMemo"
+          ? result.warnings
+              .filter((w) => w.line !== null && /^(?:素材にないファイルです|コマンドにありません):/.test(w.message))
+              .map((w) => ({ line: w.line!, message: w.message }))
+          : [];
+      const combined: { line: number; message: string; hint?: string }[] = [
+        ...errors,
+        ...lintErrors.filter((w) => !errors.some((e) => e.line === w.line && e.message === w.message)),
+      ];
+      if (combined.length > 0 && Date.now() < deadline) {
+        const guidance =
+          req.action === "expandMemo"
+            ? "いまの案をチェックしたら、次のエラーが出ました。直した案だけを ```lim の囲みで返してください（プロジェクトにない素材は架空のファイル名を書かず、`// TODO: 素材を追加（…）` のコメント行にしてください）。"
+            : "いまの案をチェックしたら、次のエラーが出ました。直したコマンドの行だけを ```lim の囲みで返してください。";
         const fix = await this.ask(
           t,
           session,
-          ["いまの案をチェックしたら、次のエラーが出ました。直したコマンドの行だけを ```lim の囲みで返してください。", ...errors.map((e) => `- 案の ${e.line} 行目: ${e.message}${e.hint ? `（${e.hint}）` : ""}`)].join("\n"),
+          [guidance, ...combined.map((e) => `- 案の ${e.line} 行目: ${e.message}${e.hint ? `（${e.hint}）` : ""}`)].join("\n"),
           ctl,
           deadline,
           "fixing",
@@ -786,7 +801,7 @@ export class ConsultService {
     }
     const commandOnly = result.kind === "lim" && result.lim.split("\n").every((l) => ["command", "comment", "empty"].includes(lineKind(l, context.speakers)));
     if (result.kind === "lim" && req.action === "proofread") result = finishProofread(result, context.selected, context, false, "");
-    else if (result.kind === "lim" && !(req.action === "command" && commandOnly)) {
+    else if (result.kind === "lim" && !((req.action === "command" || req.action === "expandMemo") && commandOnly)) {
       // 案はかならず校閲（自己点検）を通す
       const remaining = Math.min(this.limits.review, deadline - Date.now());
       if (remaining <= 0) throw this.timeout();
@@ -795,8 +810,8 @@ export class ConsultService {
       // 校閲で案が変わりうるので、案のチェックは、校閲したあとの案のもの（buildResult が作る）を使う
       result = finishProofread(buildResult(raw, "proofread", context), proposal.lim, context, true, proposal.text);
     }
-    // エンジンのチェック（案をシナリオに入れたとき、案の中にエラーが出ないか）。コマンドは、上で見たものがすでに入っている
-    if (result.kind === "lim" && !(req.action === "command")) {
+    // エンジンのチェック（案をシナリオに入れたとき、案の中にエラーが出ないか）。コマンドと演出メモ展開は、上で見たものがすでに入っている
+    if (result.kind === "lim" && req.action !== "command" && req.action !== "expandMemo") {
       const errors = this.checkProposal(job, result.lim);
       result = { ...result, warnings: [...result.warnings, ...errors.map((e) => ({ line: e.line, message: `チェック: ${e.message}` }))] };
     }

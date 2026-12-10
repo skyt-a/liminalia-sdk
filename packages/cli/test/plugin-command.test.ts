@@ -55,4 +55,56 @@ describe("lim plugin コマンドと minimal 構成の切り分け", () => {
     expect(afterNames.has("archive")).toBe(true);
     expect(afterNames.has("speedlines")).toBe(false);
   }, 20_000);
+
+  it("lim plugin new --template minigame で育成とミニゲームの標準ひな形とデータを生成し、lim check と lim trace がそのまま通る", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lim-plugin-new-"));
+    temps.push(dir);
+    cpSync(TEMPLATE, dir, { recursive: true });
+
+    const created = spawnSync(process.execPath, [BIN, "plugin", "new", dir, "training", "--template", "minigame", "--json"], {
+      encoding: "utf8",
+    });
+    expect(created.status, created.stderr).toBe(0);
+    const info = JSON.parse(created.stdout) as { spec: string; template: string; commands: string[]; dataFile: string | null };
+    expect(info).toMatchObject({
+      spec: "./plugins/training",
+      template: "minigame",
+      commands: ["training-play"],
+      dataFile: "training.json",
+    });
+    expect(existsSync(join(dir, "data/training.json"))).toBe(true);
+    expect(existsSync(join(dir, "plugins/training/src/shared.ts"))).toBe(true);
+
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(
+      join(dir, "scenario/minigame_demo.lim"),
+      [
+        "# start",
+        "@training-play default great=#great_done exhausted=#tired_done next=#done",
+        "# great_done",
+        "大成功で育成を終えた。",
+        "@stop",
+        "# tired_done",
+        "体力限界まで鍛えた。",
+        "@stop",
+        "# done",
+        "通常通り育成を終えた。",
+        "@stop",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const checked = spawnSync(process.execPath, [BIN, "check", dir, "--json"], { encoding: "utf8" });
+    expect(checked.status, `${checked.stdout}\n${checked.stderr}`).toBe(0);
+
+    const traced = spawnSync(process.execPath, [BIN, "trace", dir, "minigame_demo#start", "--choose", "0", "--json"], {
+      encoding: "utf8",
+    });
+    expect(traced.status, traced.stderr).toBe(0);
+    const traceJson = JSON.parse(traced.stdout) as { save: { game: Record<string, number> } };
+    expect(traceJson.save.game.training_score).toBeGreaterThanOrEqual(60);
+    expect(traceJson.save.game.training_stamina).toBeGreaterThan(15);
+    expect(traceJson.save.game.training_skill).toBeGreaterThan(0);
+  }, 30_000);
 });

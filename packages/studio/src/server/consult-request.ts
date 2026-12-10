@@ -169,9 +169,10 @@ export function parseCharacterReach(body: unknown): { file: string; line: number
   return { file: b.file, line: b.line as number };
 }
 
-/** 操作が選んだ行に求めるもの（磨くのは本文だけの行、膨らませる・校正するのは本文を含む行）。満たさなければ断る文、満たせば null。 */
+/** 操作が選んだ行に求めるもの（磨くのは本文だけの行、膨らませる・校正するのは本文を含む行、演出メモ展開はコメントを含む行）。満たさなければ断る文、満たせば null。 */
 export function selectionError(action: ConsultActionId, kinds: readonly LineKind[]): string | null {
   if (action === "polish" && !kinds.every((k) => isText(k) || k === "empty")) return "地の文か台詞だけの行を選んでください";
   if ((action === "expand" || action === "proofread") && !kinds.some(isText)) return "本文を含む行を選んでください";
+  if (action === "expandMemo" && !kinds.includes("comment")) return "演出メモのコメント行を選んでください";
   return null;
 }

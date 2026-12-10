@@ -207,10 +207,10 @@ export interface PlaytestPending {
 export type PlaytestScreenNote = "shot" | "agent";
 
 /**
- * 状態。running 実行中、done 最後まで、loop 繰り返しで中止（新しい行が出ないまま、同じ所を繰り返していた）、cancelled 中止、failed 失敗。
+ * 状態。running 実行中、paused 一時停止中、done 最後まで、loop 繰り返しで中止（新しい行が出ないまま、同じ所を繰り返していた）、cancelled 中止、failed 失敗。
  * limit（上限で中止）は、読む字数に上限があった前の版の記録だけにある。
  */
-export type PlaytestStatus = "running" | "done" | "loop" | "limit" | "cancelled" | "failed";
+export type PlaytestStatus = "running" | "paused" | "done" | "loop" | "limit" | "cancelled" | "failed";
 
 /** 遊ぶ人の決まった言い方（入力欄の札）。custom は、作者が書いたもの。 */
 export const PLAYTEST_PERSONAS = ["casual", "new"] as const;
@@ -257,6 +257,8 @@ export interface PlaytestRun {
   ms: number;
   /** 画面を見せる（ページと選択肢の画面写真を AI に渡す）で始めた。 */
   screen?: true;
+  /** 画面を見せる実行で、画面写真を渡さない箇所（ファイル、ファイル#ラベル、#ラベル）。 */
+  screenExclude?: string[];
   /**
    * 画面を見せるで始めたが、途中から文だけを渡した理由。shot はスクリーンショットを撮れなかった、agent はエージェントが画像を受け取れない。
    */
@@ -323,6 +325,8 @@ export interface PlaytestSummary {
   loop?: PlaytestRun["loop"];
   /** 画面を見せるで始めた（記録の見出しの札）。 */
   screen?: true;
+  /** 画面を見せる実行で、画面写真を渡さない箇所（もう一度始めるときに引き継ぐ）。 */
+  screenExclude?: string[];
   /** 画面を見せるで始めて、途中から文だけを渡した理由。 */
   screenNote?: PlaytestScreenNote;
   /** 攻略メモと、目指すエンディング（PlaytestRun の guide と goal。もう一度始めるときに引き継ぐ）。 */
@@ -385,7 +389,7 @@ export interface PlaytestRunDelta {
   id: string;
   rev: number;
   ms: number;
-  status: "running";
+  status: "running" | "paused";
   screenNote?: PlaytestScreenNote;
   pending: PlaytestPending | null;
   pages: PlaytestPage[];
@@ -410,6 +414,8 @@ export interface PlaytestStartBody {
   agent: string | { id: string; options?: Record<string, string> };
   /** 画面を見せる（ページと選択肢の画面写真を AI に渡す）。省くと切。 */
   screen?: boolean;
+  /** 画面を見せる実行で、画面写真を渡さない箇所（ファイル、ファイル#ラベル、#ラベル）。 */
+  screenExclude?: string[];
   /** 攻略メモ（PlaytestRun.guide）。省くと無し。 */
   guide?: string;
   /** 目指すエンディングの場面（PlaytestRun.goal）。省くと、避けるエンディング以外ならどの結末でもよい。 */
@@ -439,3 +445,5 @@ export const PLAYTEST_RUNS_KEEP = 12;
 export const PLAYTEST_GUIDE_MAX = 4000;
 export const PLAYTEST_KNOWLEDGE_MAX = 16000;
 export const PLAYTEST_IGNORED_MAX = 1000;
+/** 画面を見ない箇所に指定できる件数の上限。 */
+export const PLAYTEST_SCREEN_EXCLUDE_MAX = 100;

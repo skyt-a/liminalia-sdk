@@ -53,6 +53,7 @@ const SAMPLES: readonly Sample[] = [
   { code: "doubled-punctuation", snippet: "あ。。", places: TEXT },
   { code: "space-after-exclamation", snippet: "あ！あ", places: TEXT },
   { code: "single-ellipsis", snippet: "あ…あ", places: TEXT },
+  { code: "prolonged-dash", snippet: "どうしてーー", places: TEXT },
   { code: "aozora-ruby", snippet: "、漢字《かんじ》", places: TEXT },
   { code: "tyrano-tag", snippet: "[p]", places: TEXT },
   // 一行に一つしか書けないもの

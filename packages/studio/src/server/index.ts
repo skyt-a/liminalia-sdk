@@ -17,6 +17,7 @@ import { exportScriptText, exportVoiceScript, loadProject, STD_PLUGIN, type Proj
 import { applyTranslationTable, translationToCsv, translationToXliff, type TranslationFile } from "@liminalia/lang";
 import { DEFAULT_COVERAGE_RUNS, type Value } from "@liminalia/runtime";
 import type { Plugin, ViteDevServer } from "vite";
+import { isPluginTemplate } from "../plugin-templates.ts";
 import { AI_REFERENCES_MAX, GAME_BASE_HEADER, LAN_PROXY_HEADER, PLAY_FROM_ROUTE, PLAY_FROM_SAVE_ROUTE, STUDIO_API, STUDIO_EVENT, STUDIO_LANGUAGE_HEADER, STUDIO_PAGE, STUDIO_PLUGIN_API, STUDIO_WINDOW_HEADER, type DataWriteRequest, type PartFileName, type PartFileWriteRequest, type PluginList, type PluginPart, type ProfileRequest, type ShotRequest, type ReloadResult, type ReviewAction, type SearchRequest, type StudioEvent, type WriteRequest, type CoverageEvent, type UndoJournalApply, type UndoJournalState } from "../protocol.ts";
 import { APPROVAL_OPTION_ID } from "@liminalia/editor/agent-types";
 import { RUN_TRIGGERS } from "@liminalia/editor/routine-types";
@@ -36,6 +37,7 @@ import { characterMissing, parseCharacterAsk, parseCharacterReach, parseConsultR
 import { compareKnowledge, savedKnowledge } from "./character/knowledge.ts";
 import { applyLore, extractLore, loreEnabled, parseLoreEdits, parseLoreScope, readLore, setLoreIgnored } from "./lore-harvest.ts";
 import { ASSET_LIMIT, DataStore } from "./data-store.ts";
+import { readImportReport } from "./import-report.ts";
 import { assetUsageJson, listAssetsJson } from "./assets.ts";
 import { assetThumb } from "./thumbs.ts";
 import {
@@ -152,6 +154,7 @@ export { textReport } from "./stats.ts";
  *   GET  STUDIO_API/sweep/reach?file=&line=[&from=&to=]  SweepReach（その行に届く現在地。今の道筋で届かなければ、届く道筋を探して作り直す。
  *                                         ほかの行を頼まれた・.lim が変わった・頼みが切れたら探すのをやめて cancelled）
  *   POST STUDIO_API/reload                ReloadResult（外で変わった作品を読み直す。設定か命令のプラグインが変わっていたら起動し直しを求める）
+ *   GET  STUDIO_API/import-report         ImportReportSummary | null（インポート報告の残件と先頭の項目。./import-report.ts）
  *   GET  STUDIO_API/data?name=            DataText（作品のデータの .json。プラグインの画面が使う）
  *   PUT  STUDIO_API/data                  DataWriteRequest → { ok: true, … }（200）・{ ok: false, current }（409）
  *   POST STUDIO_API/asset?kind=&path=[&overwrite=1]  本文はファイルそのもの → AssetUploadResult（同じ名前があれば 409）
@@ -473,6 +476,8 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
               return send(res, 200, readRegressImage(project, url.searchParams.get("kind") ?? "", url.searchParams.get("name") ?? ""), "image/png");
             case "GET /stats":
               return jsonGzip(req, res, JSON.stringify(textReport(ws)));
+            case "GET /import-report":
+              return json(res, 200, readImportReport(project));
             case "POST /check/severity": {
               // 「この種類を出さない」（liminalia.json の check.severity。level が null なら外す）
               const body = await readJson<{ code?: unknown; level?: unknown }>(req);
@@ -851,10 +856,11 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
               return json(res, r.ok ? 200 : 409, r);
             }
             case "POST /plugins/create": {
-              const body = await readJson<{ name?: unknown; parts?: unknown }>(req);
+              const body = await readJson<{ name?: unknown; parts?: unknown; template?: unknown }>(req);
               const parts = Array.isArray(body.parts) ? body.parts.filter((p): p is PluginPart => p === "commands" || p === "web" || p === "studio") : [];
               if (typeof body.name !== "string") return json(res, 400, { error: "name を送ってください" });
-              return json(res, 200, { spec: createPlugin(ws, body.name, parts, req.headers[STUDIO_LANGUAGE_HEADER] === "en" ? "en" : "ja") });
+              if (body.template !== undefined && !isPluginTemplate(body.template)) return json(res, 400, { error: "テンプレートは basic か minigame を指定してください" });
+              return json(res, 200, { spec: createPlugin(ws, body.name, parts, req.headers[STUDIO_LANGUAGE_HEADER] === "en" ? "en" : "ja", body.template) });
             }
             case "POST /plugins/update": {
               const body = await readJson<{ spec?: unknown; name?: unknown; description?: unknown }>(req);
@@ -1352,7 +1358,7 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
             case "POST /agents/playtests/start": {
               // AI でテストプレイを始める（待たずに返す。一度に一つだけ）。AI は読み取りだけで、作品は書かない
               if (!agents.enabled) throw new StudioError(403, "この作品では AI に任せる機能を使えません（制限付きで開いています）");
-              const body = await readJson<{ start?: unknown; persona?: unknown; personaKind?: unknown; agent?: unknown; screen?: unknown; guide?: unknown; goal?: unknown; mode?: unknown; goalStrategy?: unknown; maxRetries?: unknown; priorKnowledge?: unknown; priorScene?: unknown }>(req);
+              const body = await readJson<{ start?: unknown; persona?: unknown; personaKind?: unknown; agent?: unknown; screen?: unknown; screenExclude?: unknown; guide?: unknown; goal?: unknown; mode?: unknown; goalStrategy?: unknown; maxRetries?: unknown; priorKnowledge?: unknown; priorScene?: unknown }>(req);
               if (req.headers[LAN_PROXY_HEADER] === "1" && (body.priorKnowledge || body.priorScene)) throw new StudioError(403, "前提知識を使ったテストプレイはPCで実行してください");
               const start = parsePlaytestStart(body.start, ws);
               const persona = typeof body.persona === "string" ? body.persona.trim().slice(0, 1000) : "";
@@ -1371,8 +1377,9 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
               if (body.agent === undefined) return json(res, 400, { error: "agent を送ってください" });
               const [pick] = await agents.resolvePicks([body.agent], [APPROVAL_OPTION_ID]);
               const agent = { id: pick!.def.id, name: pick!.def.name, ...(pick!.options ? { options: pick!.options } : {}), ...(pick!.label ? { label: pick!.label } : {}) };
+              const screenExclude = Array.isArray(body.screenExclude) ? body.screenExclude.filter((x): x is string => typeof x === "string") : undefined;
               const base = serverBase(req);
-              return json(res, 200, await agents.playtests().start({ ...(start ? { start } : {}), persona: persona || PLAYTEST_PERSONA_TEXT.casual, personaKind, agent, ...(mode ? { mode } : {}), ...(mode === "goal" && goalStrategy ? { goalStrategy } : {}), ...(mode !== "goal" && rawMaxRetries !== undefined ? { maxRetries: rawMaxRetries } : {}), ...(guide ? { guide } : {}), ...(goal ? { goal } : {}), ...(priorKnowledge ? { priorKnowledge } : {}), ...(body.screen === true ? { screen: true, camera: () => openStillCamera(project, browserProvider(), base) } : {}) }));
+              return json(res, 200, await agents.playtests().start({ ...(start ? { start } : {}), persona: persona || PLAYTEST_PERSONA_TEXT.casual, personaKind, agent, ...(mode ? { mode } : {}), ...(mode === "goal" && goalStrategy ? { goalStrategy } : {}), ...(mode !== "goal" && rawMaxRetries !== undefined ? { maxRetries: rawMaxRetries } : {}), ...(guide ? { guide } : {}), ...(goal ? { goal } : {}), ...(priorKnowledge ? { priorKnowledge } : {}), ...(body.screen === true ? { screen: true, ...(screenExclude?.length ? { screenExclude } : {}), camera: () => openStillCamera(project, browserProvider(), base) } : {}) }));
             }
             case "POST /agents/playtests/resume": {
               // 失敗か中止のテストプレイを、最後に会話を引き継いだ所から再開する（待たずに返す。一度に一つだけ）。シナリオを変更したあとは 409
@@ -1384,6 +1391,20 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
               }
               const base = serverBase(req);
               return json(res, 200, await agents.playtests().resume(body.id, { camera: () => openStillCamera(project, browserProvider(), base) }));
+            }
+            case "POST /agents/playtests/pause": {
+              if (!agents.enabled) throw new StudioError(403, "この作品では AI に任せる機能を使えません（制限付きで開いています）");
+              const body = await readJson<{ id?: unknown }>(req);
+              const playtests = agents.playtests();
+              playtests.pause(typeof body.id === "string" ? body.id : undefined);
+              return json(res, 200, playtests.state());
+            }
+            case "POST /agents/playtests/unpause": {
+              if (!agents.enabled) throw new StudioError(403, "この作品では AI に任せる機能を使えません（制限付きで開いています）");
+              const body = await readJson<{ id?: unknown }>(req);
+              const playtests = agents.playtests();
+              playtests.unpause(typeof body.id === "string" ? body.id : undefined);
+              return json(res, 200, playtests.state());
             }
             case "POST /agents/playtests/cancel": {
               if (!agents.enabled) throw new StudioError(403, "この作品では AI に任せる機能を使えません（制限付きで開いています）");

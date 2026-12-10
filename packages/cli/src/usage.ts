@@ -76,6 +76,7 @@ export const USAGE_LINES: readonly string[] = [
   "lim plugin   search [キーワード…] [--category 分類] [--scope project|tool] [--json] [--lang en]",
   "lim plugin   list [プロジェクト] [--category 分類] [--scope project|tool] [--json] [--lang en]",
   "lim plugin   install [プロジェクト] <プラグインID> [--json] [--lang en]",
+  "lim plugin   new [プロジェクト] <名前> [--template basic|minigame] [--no-studio] [--json] [--lang en]",
   "lim version",
 ];
 

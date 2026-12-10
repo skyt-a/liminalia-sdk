@@ -43,6 +43,18 @@ describe("約物の検査", () => {
     expect(codes("そう……")).toEqual([]);
   });
 
+  it("ダッシュ代わりの長音記号の連続を警告し、修正案を付ける（カタカナの長音は除く）", () => {
+    expect(punctuationProblems("どうしてーー", all).map((p) => [p.code, p.severity, p.hint, p.fix])).toEqual([
+      ["prolonged-dash", "warning", "ーー を ―― にします", { kind: "replace", find: "てーー", with: "て――" }],
+    ]);
+    expect(codes("それはーー違う")).toEqual(["prolonged-dash"]);
+    expect(codes("キャーーー！")).toEqual([]);
+    expect(codes("カーテン")).toEqual([]);
+    expect(codes("どうして――")).toEqual([]);
+    const fix = punctuationProblems("キャーー！　どうしてーー", all).find((p) => p.code === "prolonged-dash")!.fix!;
+    expect(applyFix("キャーー！　どうしてーー", fix)).toMatchObject({ text: "キャーー！　どうして――" });
+  });
+
   it("構文チェックで台詞・地の文・選択肢を見て、作品の設定で外せる", () => {
     const script = parse("ユイ「こんにちは\n　そうだね。。\n@choice\n- 本当？うそ -> #a\n# a\n", "a", { speakers: ["ユイ"] });
     const found = (punctuation?: PunctuationConfig) =>

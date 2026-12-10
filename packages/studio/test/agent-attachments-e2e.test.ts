@@ -177,4 +177,89 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI コンポーザーの外
       await page.close();
     }
   });
+
+  it("インライン AI 相談と AI 欄全体へのドラッグ＆ドロップで外部画像を添付でき、素材登録にイベントを奪われない", async () => {
+    const { page, errors } = await run.open();
+    try {
+      // 1. AI 欄で、入力欄（.agents-cmp）以外の領域へ画像をドラッグ＆ドロップしても AI 添付になる
+      const col = page.locator(".ai-col:visible");
+      await col.waitFor();
+      const cmp = col.locator(".agents-cmp").first();
+      await cmp.waitFor();
+      await pickAgents(col, ["local:alpha"]);
+      await col.locator(".agents-pane.list").evaluate((el, b64) => {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        const dt = new DataTransfer();
+        dt.items.add(new File([bytes], "panel-drop.png", { type: "image/png" }));
+        el.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+        el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      }, TINY_PNG.toString("base64"));
+      const panelChip = cmp.locator('.agents-tgt-file[data-attachment="image"]', { hasText: "panel-drop.png" });
+      await panelChip.waitFor();
+      expect(await page.locator(".drop-cover").isVisible()).toBe(false);
+      expect(await page.locator(".drop-list").count()).toBe(0);
+      await panelChip.locator(".agents-tgt-x").click();
+      await panelChip.waitFor({ state: "detached" });
+
+      // 2. シナリオ行からインライン AI 相談を開き、ファイル選択とドラッグ＆ドロップで外部画像を添付する
+      await page.locator(".cm-content").click();
+      await page.keyboard.press("ControlOrMeta+Alt+KeyA");
+
+      const ask = page.locator(".cm-draft-hunk.accent .blk-ask");
+      await ask.waitFor();
+      await ask.locator(".agents-attach-input").setInputFiles({
+        name: "inline-pick.png",
+        mimeType: "image/png",
+        buffer: TINY_PNG,
+      });
+      await ask.locator('.agents-tgt-file[data-attachment="image"]', { hasText: "inline-pick.png" }).waitFor();
+
+      // エディタ内（.cm-editor 配下）のインライン相談へ画像をドラッグ＆ドロップしても素材登録に奪われない
+      await ask.evaluate((el, b64) => {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        const dt = new DataTransfer();
+        dt.items.add(new File([bytes], "inline-drop.png", { type: "image/png" }));
+        el.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+        el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      }, TINY_PNG.toString("base64"));
+      await ask.locator('.agents-tgt-file[data-attachment="image"]', { hasText: "inline-drop.png" }).waitFor();
+      expect(await page.locator(".drop-cover").isVisible()).toBe(false);
+      expect(await page.locator(".drop-list").count()).toBe(0);
+
+      // 相談モードで PDF をドロップすると警告が出て送信・クイック操作が無効になり、依頼に切り替えると送信できる
+      await ask.locator(".agents-kind .agents-seg").first().click();
+      await ask.evaluate((el) => {
+        const dt = new DataTransfer();
+        dt.items.add(new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x00])], "inline.pdf", { type: "application/pdf" }));
+        el.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+        el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      });
+      await ask.locator(".agents-attach-warn").waitFor();
+      await ask.locator(".blk-ask-prompt").fill("インラインから画像を添付して依頼");
+      expect(await ask.locator(".blk-ask-send").isDisabled()).toBe(true);
+      expect(await ask.locator(".agents-op").first().isDisabled()).toBe(true);
+
+      await ask.locator(".agents-kind .agents-seg").nth(1).click();
+      await ask.locator(".agents-attach-warn").waitFor({ state: "detached" });
+      expect(await ask.locator(".blk-ask-send").isDisabled()).toBe(false);
+
+      const beforeTasks = ((await (await run.get("agents")).json()) as { tasks: unknown[] }).tasks.length;
+      await ask.locator(".blk-ask-send").click();
+      await ask.waitFor({ state: "detached" });
+
+      await expect
+        .poll(async () => ((await (await run.get("agents")).json()) as { tasks: unknown[] }).tasks.length, { timeout: 10_000 })
+        .toBe(beforeTasks + 1);
+      const tasks = ((await (await run.get("agents")).json()) as { tasks: { attachments?: { name: string; kind: string }[] }[] }).tasks;
+      expect(tasks[0]?.attachments?.map((a) => `${a.kind}:${a.name}`)).toEqual([
+        "image:inline-pick.png",
+        "image:inline-drop.png",
+        "file:inline.pdf",
+      ]);
+
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
 });

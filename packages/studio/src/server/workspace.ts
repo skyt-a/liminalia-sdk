@@ -1499,6 +1499,7 @@ export function categoryOf(d: Diagnostic): CheckCategory {
     case "doubled-punctuation":
     case "space-after-exclamation":
     case "single-ellipsis":
+    case "prolonged-dash":
     case "aozora-ruby":
     case "tyrano-tag":
       return "syntax";

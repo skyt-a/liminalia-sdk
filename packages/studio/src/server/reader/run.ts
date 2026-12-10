@@ -81,13 +81,14 @@ export type ReadScreenNote = "shot" | "agent";
 
 /**
  * 区切りのうち、画面写真を添えるページ。舞台が前のページから変わったページで（last は前に見せた舞台の番号。無ければ、はじめのページも変わったものとする）、
- * 多ければ、はじめと終わりを含めて間を空けて max まで選ぶ。舞台の控えの無いページは選ばない。
+ * 多ければ、はじめと終わりを含めて間を空けて max まで選ぶ。舞台の控えの無いページと、exclude が true を返すページは選ばない。
  */
-export function lookPages(pages: readonly ReadPage[], last: number | null, max = LOOK_PER_TURN): ReadPage[] {
+export function lookPages(pages: readonly ReadPage[], last: number | null, max = LOOK_PER_TURN, exclude?: (page: ReadPage) => boolean): ReadPage[] {
   const changed: ReadPage[] = [];
   let prev = last;
   for (const p of pages) {
     if (p.scene === undefined) continue;
+    if (exclude?.(p)) continue;
     if (p.scene !== prev) changed.push(p);
     prev = p.scene;
   }
@@ -257,6 +258,10 @@ export interface ReadThroughRun {
   onCaughtUp?(ended: boolean): void;
   /** 画面を見せる（区切りごとに画面写真を添える）。エージェントが画像を受け取れないときと、撮れなかったときは、そこから文だけで続け、onScreenNote で知らせる。 */
   look?: ReadLook;
+  /** 画面を見せる実行で、画面写真を渡さないページか判定する（true を返したページと選択肢ではスクリーンショットを撮らない）。 */
+  screenExclude?: (page: ReadPage) => boolean;
+  /** 一時停止中に、再開または中止まで待つ。 */
+  waitIfPaused?: () => Promise<void>;
   onScreenNote?(note: ReadScreenNote): void;
 }
 
@@ -416,6 +421,12 @@ export async function readThrough(o: ReadThroughRun): Promise<ReadThroughResult>
   const live = () => {
     if (!replaying) o.onLive?.({ pages: reader.readPages, scenes: reader.scenes, reactions, choices, turns, handoffs, retries, memo: book.items, memoLog: book.log, pending });
   };
+  /** 一時停止していれば再開か中止まで待つ。 */
+  const checkPause = async (): Promise<void> => {
+    if (o.signal?.aborted) throw new Cancelled();
+    if (o.waitIfPaused) await o.waitIfPaused();
+    if (o.signal?.aborted) throw new Cancelled();
+  };
   /** 画面写真をやめて、文だけで続ける（一度だけ知らせる）。 */
   const stopLooking = (note: ReadScreenNote) => {
     if (!looking) return;
@@ -435,14 +446,16 @@ export async function readThrough(o: ReadThroughRun): Promise<ReadThroughResult>
   const shots = async (pages: readonly ReadPage[], choice: ReadPage | null): Promise<{ files: PromptAttachment[]; note: string; choice: boolean }> => {
     const look = o.look;
     if (!looking || !look) return { files: [], note: "", choice: false };
+    const exclude = o.screenExclude;
+    const choicePage = choice && !exclude?.(choice) ? choice : null;
     // 会話を先に開く（再開したときは、ここで初めて開く）。画像を受け取れない会話なら、撮らずに文だけに戻す
     session ??= await openSession();
     if (!looking) return { files: [], note: "", choice: false };
-    const want: { page: ReadPage; asPage: boolean; asChoice: boolean }[] = lookPages(pages, lastLook, choice?.scene !== undefined ? LOOK_PER_TURN - 1 : LOOK_PER_TURN).map((page) => ({ page, asPage: true, asChoice: false }));
-    if (choice?.scene !== undefined) {
+    const want: { page: ReadPage; asPage: boolean; asChoice: boolean }[] = lookPages(pages, lastLook, choicePage?.scene !== undefined ? LOOK_PER_TURN - 1 : LOOK_PER_TURN, exclude).map((page) => ({ page, asPage: true, asChoice: false }));
+    if (choicePage?.scene !== undefined) {
       const tail = want.at(-1);
-      if (tail?.page === choice) tail.asChoice = true;
-      else want.push({ page: choice, asPage: pages.at(-1) === choice, asChoice: true });
+      if (tail?.page === choicePage) tail.asChoice = true;
+      else want.push({ page: choicePage, asPage: pages.at(-1) === choicePage, asChoice: true });
     }
     const taken: typeof want = [];
     const files: PromptAttachment[] = [];
@@ -590,7 +603,7 @@ export async function readThrough(o: ReadThroughRun): Promise<ReadThroughResult>
       }
       console.warn(`読者の答えが届かないので頼み直します（${attempt + 1} 回目、${r.reason}${r.error ? `: ${r.error}` : ""}）`);
       await pause(limits.retryWait * (attempt + 1), o.signal);
-      if (o.signal?.aborted) throw new Cancelled();
+      await checkPause();
       if (r.reason === "dead" || attempt > 0) {
         text = `${await rejoin()}\n\n${prompt}`;
         // 新しい会話にも、同じ画面写真を添える（受け取れない会話には添えない）
@@ -712,9 +725,11 @@ export async function readThrough(o: ReadThroughRun): Promise<ReadThroughResult>
     return guard(undefined, async () => {
       // 記録をなぞっているあいだは聞かない（答えは記録にある）
       if (replaying) return;
+      await checkPause();
       const t = turnover;
       turnover = null;
       if (t) await handOver(t);
+      await checkPause();
       for (const p of pages) seen.add(p.n);
       const sent = new Set(pages.map((p) => p.n));
       sending(pages, null);
@@ -755,6 +770,7 @@ export async function readThrough(o: ReadThroughRun): Promise<ReadThroughResult>
         if (failure !== null) return null;
         pages = pages.filter((p) => p.n > from.pages.length);
       }
+      await checkPause();
       // 指定エンディングモード: 事前に解いたルートがあり、この選択肢が誘導対象なら自動選択する
       if (!back && solvedRoute && at) {
         let matchIdx = -1;
@@ -801,6 +817,7 @@ export async function readThrough(o: ReadThroughRun): Promise<ReadThroughResult>
       const t = turnover;
       turnover = null;
       if (t) await handOver(t);
+      await checkPause();
       for (const p of pages) seen.add(p.n);
       const sent = new Set(pages.map((p) => p.n));
       sending(pages, at);
@@ -993,6 +1010,7 @@ export async function readThrough(o: ReadThroughRun): Promise<ReadThroughResult>
     const ending = looped ? null : endingNow();
     if (settled) return result(looped ? "loop" : "done", null, undefined, ending);
     try {
+      await checkPause();
       // 最後の感想は、いまの会話で聞く（最後の区切りの前で引き継ぐと決めていても、ここまでを読んだ会話のほうが答えられる）
       turnover = null;
       const rest = reader.take();

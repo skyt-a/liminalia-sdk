@@ -216,6 +216,7 @@ export class StageFreeze {
   }
 
   private hold(a: Animation): void {
+    if (a.id === "lim-studio-camera") return;
     if (a.playState !== "running" && a.pending !== true) return;
     a.pause();
     this.animations.add(a);

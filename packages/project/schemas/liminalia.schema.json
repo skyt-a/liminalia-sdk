@@ -3764,7 +3764,7 @@
       }
     },
     "playtest": {
-      "description": "自動確認（lim playtest）と録画の選択肢の選び方。avoidChoices はこの文を含む選択肢を、avoidEndings はこの種類（プレイを終えるコマンドの ending=。\nbad など。種類でない文字なら、エンディングの名前（title=）にその文字を含むもの）のエンディングにしか到達しない選択肢を、ほかに選べるものがあれば選ばない。\nlim playtest の --avoid-choice・--avoid-ending に足して使う。",
+      "description": "自動確認（lim playtest）と録画の選択肢の選び方、および AI でテストプレイの設定。avoidChoices はこの文を含む選択肢を、avoidEndings はこの種類（プレイを終えるコマンドの ending=。\nbad など。種類でない文字なら、エンディングの名前（title=）にその文字を含むもの）のエンディングにしか到達しない選択肢を、ほかに選べるものがあれば選ばない。\nlim playtest の --avoid-choice・--avoid-ending に足して使う。screenExclude は AI でテストプレイの「画面を見せる」で画面写真を渡さない箇所（ファイル、ファイル#ラベル、#ラベル）。",
       "type": "object",
       "properties": {
         "avoidChoices": {
@@ -3774,6 +3774,12 @@
           }
         },
         "avoidEndings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "screenExclude": {
           "type": "array",
           "items": {
             "type": "string"

@@ -165,11 +165,11 @@ export interface ProjectConfig {
   /** 場面（`ファイル` か `ファイル#ラベル`）ごとの情報（視点の人物 pov・作中の日付 date・場所 place・作品の項目）。演出の決まりが読む。 */
   scenes?: Record<string, Record<string, unknown>>;
   /**
-   * 自動確認（lim playtest）と録画の選択肢の選び方。avoidChoices はこの文を含む選択肢を、avoidEndings はこの種類（プレイを終えるコマンドの ending=。
+   * 自動確認（lim playtest）と録画の選択肢の選び方、および AI でテストプレイの設定。avoidChoices はこの文を含む選択肢を、avoidEndings はこの種類（プレイを終えるコマンドの ending=。
    * bad など。種類でない文字なら、エンディングの名前（title=）にその文字を含むもの）のエンディングにしか到達しない選択肢を、ほかに選べるものがあれば選ばない。
-   * lim playtest の --avoid-choice・--avoid-ending に足して使う。
+   * lim playtest の --avoid-choice・--avoid-ending に足して使う。screenExclude は AI でテストプレイの「画面を見せる」で画面写真を渡さない箇所（ファイル、ファイル#ラベル、#ラベル）。
    */
-  playtest?: { avoidChoices?: string[]; avoidEndings?: string[] };
+  playtest?: { avoidChoices?: string[]; avoidEndings?: string[]; screenExclude?: string[] };
   /**
    * 作品が足すエンディングの種類（種類の名前 → 画面の文言。`{ "secret": "SECRET END" }`）。組み込みの種類（bad、normal、good、true、other）を書けば、
    * その作品の文言にする。文言は作品の設定の文字として訳す（@liminalia/lang の endings.ts）。

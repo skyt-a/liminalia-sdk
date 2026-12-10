@@ -40,6 +40,8 @@ describe("許可表: 通す口と通さない口", () => {
       "GET /agents/playtests/scene",
       "POST /agents/playtests/start",
       "POST /agents/playtests/resume",
+      "POST /agents/playtests/pause",
+      "POST /agents/playtests/unpause",
       "POST /agents/playtests/cancel",
       "POST /agents/playtests/ignore",
       "POST /agents/playtests/remove",

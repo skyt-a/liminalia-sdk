@@ -11,6 +11,7 @@ import { STUDIO_LANGUAGE_HEADER } from "../protocol.ts";
  */
 
 const CATALOG: readonly CatalogEntry[] = [
+  ["演出メモのコメント行を選んでください", "Select comment lines containing a direction note"],
   ["読み合わせにはシナリオの一行と、異なるキャラクターを2人以上指定してください", "Select one script line and at least two different characters for the rehearsal"],
   ["この会話では同じ参加者とエージェントで読み合わせを続けてください", "Continue the rehearsal with the same characters and agent"],
   ["読み合わせには異なる話者名を持つキャラクターを選んでください", "Choose characters with different registered speaker names for the rehearsal"],
@@ -242,6 +243,7 @@ const CATALOG: readonly CatalogEntry[] = [
   ["プラグイン {0} はインストールしたパッケージのため、ここでは編集できません", "The plugin {0} is an installed package, so it can't be edited here"],
   ["名前 {0} は使えません（英小文字、数字、- と、@スコープ/名前の形）", "The name {0} can't be used (lowercase letters, digits, - and the @scope/name form)"],
   ["名前 {0} は使えません（英小文字で始め、英小文字、数字、- だけを使います）", "The name {0} can't be used (start with a lowercase letter; use only lowercase letters, digits and -)"],
+  ["テンプレートは basic か minigame を指定してください", "Specify basic or minigame as the template"],
   ["plugins/{0} はすでにあります", "plugins/{0} already exists"],
   ["{0} はすでに追加されています", "{0} is already added"],
   ["プラグインのフォルダ（{0}）が見つかりません", "The plugin folder ({0}) wasn't found"],

@@ -90,6 +90,12 @@ export function renderAiGuideBlock(paths: GuidePaths, version = engineVersion())
       "  - Format commands and expressions: `lim fmt`",
       "  - Run script tests / route coverage when available: `lim test`, `lim coverage`",
       "- After upgrading Liminalia, run `lim ai-guide` to sync this block (use `lim ai-guide --check` in CI).",
+      "",
+      "## Custom Screen and Minigame Plugins",
+      "- Scaffold interactive screens or minigames with `lim plugin new <name> --template minigame` (or MCP `create_plugin` with `template: \"minigame\"`).",
+      "- Keep `./commands` free of DOM imports (`@liminalia/sdk/web`, `document`, `window`); share pure outcome logic via `src/shared.ts` between `targets(args, data)` and `ctx.pick(...)`.",
+      "- Never mutate `game.*` inside `./web` UI handlers: store tentative state via `openScreen(..., { key, state, allowMenu: true })` and `handle.setState(...)`, call `ctx.resumeHere()` before `ctx.present(...)`, and commit `ctx.runtime.setVariable(...)` / `jump(...)` only after `ctx.pick(...)` resolves.",
+      "- Set `autoplay: () => undefined` for headless route exploration and register `ctx.offer?.(...)` (cleaning up in `finally`) so `lim shot --video` can record the screen.",
       END_MARK,
     ].join("\n");
   }
@@ -115,6 +121,12 @@ export function renderAiGuideBlock(paths: GuidePaths, version = engineVersion())
     "  - コマンドと式のフォーマット: `lim fmt`",
     "  - シナリオテスト・全ルート確認: `lim test` / `lim coverage`",
     "- Liminalia のバージョンアップ後は `lim ai-guide` でこのセクションを更新できます（確認のみは `lim ai-guide --check`）。",
+    "",
+    "## カスタム画面とミニゲームプラグイン",
+    "- 育成画面やミニゲームを新規作成するときは `lim plugin new <名前> --template minigame`（または MCP の `create_plugin` で `template: \"minigame\"`）で標準ひな形を生成します。",
+    "- `./commands` からは DOM API や `@liminalia/sdk/web` を読み込まず、分岐候補の生成関数は `src/shared.ts` に置いて `targets(args, data)` と `ctx.pick(...)` で共有します。",
+    "- `./web` の画面操作中に `game.*` 変数を直接書き換えず、`ctx.resumeHere()` と `openScreen(..., { key, state, allowMenu: true })` の `handle.setState(...)` で途中状態を保持し、`ctx.pick(...)` 確定後に `ctx.runtime.setVariable(...)` と `jump(...)` を実行します。",
+    "- 全ルートテスト用に `autoplay: () => undefined` を設定し、自動録画（`lim shot --video`）用に `ctx.offer?.(...)` を登録して `finally` で解除します。",
     END_MARK,
   ].join("\n");
 }

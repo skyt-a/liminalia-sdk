@@ -908,6 +908,7 @@ const CATALOG: readonly CatalogEntry[] = [
   ["ダッシュ ― が一つだけです", "Only one dash ―"],
   ["三点リーダー … が一つだけです", "Only one ellipsis …"],
   ["{0} と二つ重ねます", "Write two in a row: {0}"],
+  ["ダッシュの代わりに長音記号 ー が連続しています", "Prolonged sound marks are used in place of a dash"],
   // ---- 作品の画面のテンプレート（screen-templates.ts） ----
   ["ui.templates.{0} は、テンプレートで作れる画面ではありません（使われません）", "ui.templates.{0} isn't a screen that can be made with a template (it isn't used)"],
   ["テンプレートで作れる画面: {0}", "Screens that can be made with a template: {0}"],
@@ -966,6 +967,7 @@ export const DIAGNOSTIC_CODES_EN: Readonly<Record<string, string>> = {
   "doubled-punctuation": "The punctuation is doubled",
   "space-after-exclamation": "No full-width space after ! or ? in the middle of the text",
   "single-ellipsis": "Only one ellipsis or dash (write two in a row)",
+  "prolonged-dash": "Prolonged sound marks are used in place of a dash",
   "bad-color": "A color in the text is wrong",
   "bad-command-name": "The command name is wrong",
   "bad-define": "@define is malformed",

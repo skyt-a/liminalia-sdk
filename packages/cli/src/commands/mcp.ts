@@ -11,7 +11,8 @@ import { TASK_ATTACHMENTS_DIR } from "@liminalia/editor/agent-types";
 import { containedPath } from "@liminalia/project/contained-path";
 import { readCatalog } from "@liminalia/studio/catalog";
 import { planLineEdits, type LineEdit } from "@liminalia/studio/line-edits";
-import { STUDIO_API } from "@liminalia/studio/protocol";
+import { isPluginTemplate, PLUGIN_TEMPLATES, scaffoldProjectPlugin } from "@liminalia/studio/plugin-templates";
+import { STUDIO_API, type PluginPart } from "@liminalia/studio/protocol";
 import { studioPageUrl } from "@liminalia/studio/running";
 import { uiStringTable } from "@liminalia/web/ui-strings";
 import { screenTemplateRules } from "@liminalia/web/screen-rules";
@@ -656,6 +657,59 @@ export class McpServer {
           const { installPlugin } = await studio();
           const result = await installPlugin(dir, id);
           return text(`${id} を入れました（${result.spec}）。Studio を開き直すと使えます。`);
+        },
+      },
+      {
+        name: "create_plugin",
+        description: both(
+          "プロジェクト独自の新しいプラグインを plugins/<name> に作成して liminalia.json に追加する。template に minigame を指定すると、途中セーブ、巻き戻し、全ルートテスト（autoplay）、自動録画（offer）が壊れない育成やミニゲーム画面の標準ひな形と初期データ（data/<name>.json）を生成する。",
+          "Creates a new project plugin in plugins/<name> and adds it to liminalia.json. Set template to minigame to scaffold a save-safe, rollback-safe, autoplay/coverage-safe, and video-recordable minigame or training screen plugin with initial data/<name>.json.",
+        ),
+        inputSchema: {
+          type: "object",
+          properties: {
+            project,
+            name: {
+              type: "string",
+              description: both("プラグインの名前（英小文字で始め、英小文字、数字、- のみ）", "Plugin name (start with a lowercase letter; lowercase letters, digits, and - only)"),
+            },
+            template: {
+              type: "string",
+              enum: [...PLUGIN_TEMPLATES],
+              description: both("ひな形の種類（basic: 最小コマンド、minigame: ミニゲームと育成画面。省略時は basic）", "Template kind (basic: minimal command, minigame: minigame and training screen; defaults to basic)"),
+            },
+            studio: {
+              type: "boolean",
+              description: both("Studio 用の拡張画面（./studio）も含めるか（省略時は true）", "Whether to include a Studio view entrypoint (./studio; defaults to true)"),
+            },
+            language: {
+              type: "string",
+              enum: ["ja", "en"],
+              description: both("生成するコメントと初期データの言語（省略時はプロジェクトの言語）", "Language for generated comments and sample data (defaults to project language)"),
+            },
+          },
+          required: ["project", "name"],
+        },
+        run: async (args) => {
+          const dir = this.project(args);
+          if (!this.roots.some((root) => containedPath(root, dir))) throw new ToolError("プラグインはプロジェクトの保存先の中にだけ作成できます");
+          const name = need(args, "name");
+          const tpl = str(args, "template") ?? "basic";
+          if (!isPluginTemplate(tpl)) throw new ToolError(`template は ${PLUGIN_TEMPLATES.join(" か ")} を指定してください`);
+          const includeStudio = args.studio === undefined ? true : Boolean(args.studio);
+          const parts: PluginPart[] = includeStudio ? ["commands", "web", "studio"] : ["commands", "web"];
+          const proj = loadProject(dir);
+          const projLang = proj.config.languages?.[0]?.startsWith("en") ? "en" : "ja";
+          const langArg = str(args, "language");
+          const language: "ja" | "en" = langArg === "en" || langArg === "ja" ? langArg : projLang;
+          try {
+            const created = scaffoldProjectPlugin(dir, name, { parts, language, template: tpl });
+            const cmds = created.commands.map((c) => `@${c}`).join(", ");
+            const dataLine = created.dataFile ? `\nデータ: data/${created.dataFile}` : "";
+            return text(`${created.spec}（${created.template}、${cmds}）を作成しました。${dataLine}\nStudio を開いている場合は再起動すると反映されます。`);
+          } catch (e) {
+            throw new ToolError(e instanceof Error ? e.message : String(e));
+          }
         },
       },
       {

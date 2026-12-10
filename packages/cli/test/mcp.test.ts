@@ -738,6 +738,37 @@ describe("lim mcp", () => {
     expect((await call("write_screen_file", { project: "waku", screen: "confirm", kind: "image", text: "" })).isError).toBe(true);
   });
 
+  it("create_plugin は保存先の中のプロジェクトにだけプラグインと初期データを作る", async () => {
+    const dir = mkdtempSync(join(root, "plugin-proj-"));
+    writeFileSync(join(dir, "liminalia.json"), JSON.stringify({ id: "sample", title: "見本", entry: "start" }));
+    const outside = mkdtempSync(join(tmpdir(), "liminalia-mcp-outside-"));
+    try {
+      writeFileSync(join(outside, "liminalia.json"), JSON.stringify({ id: "out", title: "外", entry: "start" }));
+      expect(await call("create_plugin", { project: outside, name: "lesson", template: "minigame" })).toMatchObject({
+        isError: true,
+        text: expect.stringContaining("の外は扱えません"),
+      });
+      expect(await call("create_plugin", { project: dir, name: "../evil", template: "minigame" })).toMatchObject({
+        isError: true,
+      });
+      expect(await call("create_plugin", { project: dir, name: "lesson", template: "unknown" })).toMatchObject({
+        isError: true,
+        text: expect.stringContaining("basic か minigame"),
+      });
+
+      const created = await call("create_plugin", { project: dir, name: "lesson", template: "minigame", studio: false });
+      expect(created.isError, created.text).toBe(false);
+      expect(created.text).toContain("./plugins/lesson（minigame、@lesson-play）");
+      expect(existsSync(join(dir, "plugins", "lesson", "src", "shared.ts"))).toBe(true);
+      expect(existsSync(join(dir, "plugins", "lesson", "src", "studio.ts"))).toBe(false);
+      expect(existsSync(join(dir, "data", "lesson.json"))).toBe(true);
+      const cfg = JSON.parse(readFileSync(join(dir, "liminalia.json"), "utf8")) as { plugins?: string[] };
+      expect(cfg.plugins).toEqual(["./plugins/lesson"]);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
   it("置き場は --root と環境変数から決まり、無ければ ~/Liminalia", () => {
     expect(mcpRoots(["/a"], "/b:/a")).toEqual(["/a", "/b"]);
     expect(mcpRoots([], undefined)[0]).toMatch(/Liminalia$/);

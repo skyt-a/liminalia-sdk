@@ -310,6 +310,11 @@ describe("危険の見立て", () => {
     expect(acpProjectMcpTool({ name: "scene_context", title: "scene_context (episode4_8:622)" }, "liminalia", "read")).toBe("liminalia.scene_context");
     expect(acpProjectMcpTool({ title: "ツール実行", _meta: { claudeCode: { toolName: "mcp__liminalia__scene_context" } } }, "liminalia", "tool")).toBe("liminalia.scene_context");
     expect(acpProjectMcpTool({ name: "scene_context" }, "liminalia", "command")).toBeNull();
+    // agy 1.5.27 などの call_mcp_tool（kind: execute / rawInput に ServerName・ToolName）を認識し、別サーバーやコマンド偽装は弾く
+    expect(acpProjectMcpTool({ name: "call_mcp_tool", title: "MCP Tool search_memory", rawInput: { ServerName: "character_memory", ToolName: "search_memory", Arguments: { query: "test" } } }, "character_memory", "command", ["search_memory"])).toBe("character_memory.search_memory");
+    expect(acpProjectMcpTool({ name: "call_mcp_tool", title: "MCP Tool scene_context", rawInput: { ServerName: "liminalia", ToolName: "scene_context" } }, "liminalia", "command")).toBe("liminalia.scene_context");
+    expect(acpProjectMcpTool({ name: "call_mcp_tool", title: "MCP Tool search_memory", rawInput: { ServerName: "other", ToolName: "search_memory" } }, "character_memory", "command", ["search_memory"])).toBeNull();
+    expect(acpProjectMcpTool({ name: "run_command", title: "MCP Tool search_memory", rawInput: { command: "rm -rf /", ServerName: "character_memory", ToolName: "search_memory" } }, "character_memory", "command", ["search_memory"])).toBeNull();
     // 書くツールと、ほかのサーバーのツールはツールのまま
     expect(assessApproval({ title: "mcp_liminalia_write_scenario", kind: "tool" }, ROOTS)).toMatchObject({ kind: "tool", keys: ["liminalia.write_scenario"], risk: { level: "unknown" } });
     expect(assessApproval({ title: "x", tool: "mcp__other__check", kind: "tool" }, ROOTS)).toMatchObject({ kind: "tool", keys: ["other.check"] });

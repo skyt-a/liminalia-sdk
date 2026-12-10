@@ -2814,6 +2814,9 @@ export class DomHost implements Host {
     const s = this.spriteEls.get(who);
     if (!s) return;
     this.spriteEls.delete(who);
+    // 退場中に applyTones が走っても色調の <filter> が先に消えないよう、this.tones から切り離して要素の削除後に片付ける
+    const leavingTone = this.tones.get(who);
+    if (leavingTone) this.tones.delete(who);
     // 消えていく間も口パク・まばたきは止める（部品は要素と一緒に消える）
     const part = s.part?.part;
     delete s.part;
@@ -2829,6 +2832,10 @@ export class DomHost implements Host {
     }
     await moving;
     s.el.remove();
+    if (leavingTone) {
+      cancelAnimationFrame(leavingTone.frame);
+      leavingTone.node.parentElement?.remove();
+    }
     s.watch?.disconnect();
     part?.dispose();
   }
@@ -3378,12 +3385,77 @@ export class DomHost implements Host {
    * 実際に当てるカメラ。縦長の舞台は幅が狭く、横長と同じ移動量では背景の端が見えてしまうので、背景が画面を覆う範囲に収める。
    * 画面より大きい背景（@bg-place）は動かす先があるので収めない。横長の作品は書いたとおり。
    */
+  private studioCameraOverride: CameraParams | null = null;
+  private studioCameraToken = 0;
+
   private cameraView(camera: StageState["camera"]): StageState["camera"] {
     if (!isPortrait(this.screen) || this.stageNow?.extra["screen.bgPlace"]) return camera;
     return { ...camera, ...coverCamera(camera, this.screen) };
   }
 
-  private moveCamera(camera: StageState["camera"], a: Record<string, Value>, time: number, ease: string): Promise<void> {
+  /** Studio の @camera 編集オーバーレイからカメラを一時的に等倍化・即時反映・動き再生する。 */
+  previewStudioCamera(msg: {
+    mode: "neutral" | "live" | "play" | "clear";
+    camera?: CameraParams;
+    from?: CameraParams;
+    durationMs?: number;
+    ease?: string;
+    yoyo?: boolean;
+    restore?: "neutral" | "live";
+  }): void {
+    const token = ++this.studioCameraToken;
+    cancelScriptedAnimations(this.camera);
+    for (const p of this.planeEls.values()) cancelScriptedAnimations(p.el);
+    const neutral: CameraParams = { zoom: 1, x: 0, y: 0, rotate: 0 };
+    const applyImmediate = (c: CameraParams, clamped: boolean) => {
+      const view = clamped ? this.cameraView(c) : c;
+      this.camera.style.transform = cameraTransform(view);
+      this.placePlanes(view);
+    };
+    if (msg.mode === "clear") {
+      this.studioCameraOverride = null;
+      applyImmediate(this.stageNow?.camera ?? neutral, true);
+      return;
+    }
+    if (msg.mode === "neutral") {
+      this.studioCameraOverride = neutral;
+      applyImmediate(neutral, false);
+      return;
+    }
+    if (msg.mode === "live") {
+      const c = msg.camera ?? this.stageNow?.camera ?? neutral;
+      this.studioCameraOverride = c;
+      applyImmediate(c, true);
+      return;
+    }
+    const start = msg.from ?? neutral;
+    const target = msg.camera ?? this.stageNow?.camera ?? neutral;
+    const duration = Math.max(0, msg.durationMs ?? 1000);
+    const ease = msg.ease ?? "ease";
+    const fromArgs: Record<string, Value> = {
+      "from-zoom": start.zoom,
+      "from-x": start.x,
+      "from-y": start.y,
+      "from-rotate": start.rotate,
+    };
+    this.studioCameraOverride = msg.yoyo ? start : target;
+    const runLeg = (to: CameraParams, a: Record<string, Value>, ms: number) => this.moveCamera(to, a, ms, ease, "lim-studio-camera");
+    const done = msg.yoyo
+      ? runLeg(target, fromArgs, duration / 2).then(() => (token === this.studioCameraToken ? runLeg(start, {}, duration / 2) : undefined))
+      : runLeg(target, fromArgs, duration);
+    void done.then(() => {
+      if (token !== this.studioCameraToken) return;
+      if (msg.restore === "neutral") {
+        setTimeout(() => {
+          if (token !== this.studioCameraToken) return;
+          this.studioCameraOverride = neutral;
+          applyImmediate(neutral, false);
+        }, 180);
+      }
+    });
+  }
+
+  private moveCamera(camera: StageState["camera"], a: Record<string, Value>, time: number, ease: string, animId?: string): Promise<void> {
     const hasFrom = ["from-zoom", "from-x", "from-y", "from-rotate"].some((k) => a[k] !== undefined);
     // 始めは今の見た目（動いている途中ならその位置）。値に戻して、拡大・回転・移動をそれぞれまっすぐ動かす
     const start: CameraParams = hasFrom ? { zoom: num(a["from-zoom"], 1), x: num(a["from-x"]), y: num(a["from-y"]), rotate: num(a["from-rotate"]) } : cameraParams(getComputedStyle(this.camera).transform);
@@ -3396,9 +3468,14 @@ export class DomHost implements Host {
       for (const old of p.el.getAnimations()) old.cancel();
       const frames = Array.from({ length: PLANE_STEPS + 1 }, (_, i) => ({ transform: planeTransform(lerpCamera(start, camera, i / PLANE_STEPS), p.depth) }));
       p.el.style.transform = frames.at(-1)!.transform;
-      if (time > 0) planes.push(p.el.animate(frames, timing));
+      if (time > 0) {
+        const anim = p.el.animate(frames, timing);
+        if (animId) anim.id = animId;
+        planes.push(anim);
+      }
     }
     const moving = this.camera.animate([{ transform: cameraTransform(start) }, { transform: end }], timing);
+    if (animId) moving.id = animId;
     // 始まる時刻をそろえる。要素ごとに始まりが決まると、重いときに別のフレームになり、動いている途中で奥行きの絵がずれる（WebKit）
     const now = document.timeline?.currentTime;
     if (planes.length && now !== null && now !== undefined) for (const animation of [moving, ...planes]) animation.startTime = now;
@@ -3584,6 +3661,11 @@ export class DomHost implements Host {
     this.sprites.replaceChildren();
     this.spriteEls.clear();
     this.leavingSprites.clear();
+    for (const t of this.tones.values()) {
+      cancelAnimationFrame(t.frame);
+      t.node.parentElement?.remove();
+    }
+    this.tones.clear();
     for (const who of this.spriteTokens.keys()) this.nextSpriteToken(who);
     this.setNvl(stage.nvl === true, stage.nvlStyle);
     this.setVertical(stage);
@@ -3613,8 +3695,9 @@ export class DomHost implements Host {
     this.mask.style.opacity = stage.mask ? "1" : "0";
     this.setMasked(!!stage.mask);
     this.setMessageVisible(stage.window);
-    this.camera.style.transform = cameraTransform(this.cameraView(stage.camera));
-    this.placePlanes(stage.camera);
+    const effectiveCamera = this.studioCameraOverride ?? stage.camera;
+    this.camera.style.transform = cameraTransform(this.studioCameraOverride ? effectiveCamera : this.cameraView(effectiveCamera));
+    this.placePlanes(effectiveCamera);
     this.textSpeed = stage.textSpeed;
     // 一時停止中の音は鳴らさない（@resume-bgm は止めた位置 bgm.pausedAt から、@resume-se は始めから鳴らす）。
     this.reconcileBgm(stage, 0);

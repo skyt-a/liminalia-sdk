@@ -44,6 +44,7 @@ import {
   PLAYTEST_KNOWLEDGE_MAX,
   PLAYTEST_MAX_RETRIES_LIMIT,
   PLAYTEST_MODES,
+  PLAYTEST_SCREEN_EXCLUDE_MAX,
 } from "@liminalia/editor/playtest-types";
 import { chatInstructions, evaluationInstructions, evaluationPrompt, parseEvaluation, readerInstructions } from "../reader/prompt.ts";
 import type { ConsultOpen } from "../agents.ts";
@@ -74,6 +75,8 @@ export interface PlaytestHost {
   entry(): Promise<string>;
   /** 作品が足す、選択肢からやり直すエンディング（liminalia.json の playtest.avoidEndings。DEFAULT_AVOID_ENDINGS に足す）。 */
   avoidEndings?(): Promise<readonly string[]>;
+  /** 作品が既定で画面を見せない箇所（liminalia.json の playtest.screenExclude。ファイル、ファイル#ラベル、#ラベル）。 */
+  screenExclude?(): Promise<readonly string[]>;
   /** 作品の地図（バッドエンドのあと、罠へ分かれた選択肢へ戻るのに使う）。作れなければ、一番新しい選択肢へ戻る。 */
   storyMap?(): Promise<StoryMap>;
   /** 読み取りだけの会話を開く（エージェントの確かめと、選んだ項目の確かめを含む。失敗すれば投げる）。 */
@@ -92,6 +95,8 @@ export interface PlaytestStart {
   agent: PlaytestRun["agent"];
   /** 画面を見せる（ページと選択肢の画面写真を AI に渡す）。 */
   screen?: boolean;
+  /** 画面を見せる実行で、画面写真を渡さない箇所（ファイル、ファイル#ラベル、#ラベル）。 */
+  screenExclude?: string[];
   /** 画面を見せるときのカメラ（無ければ撮れないので、文だけに戻す）。 */
   camera?: PlaytestCamera;
   /** 攻略メモと、目指すエンディングの場面（PlaytestRun の guide と goal）。 */
@@ -311,6 +316,7 @@ function cleanRun(raw: unknown): StoredRun | null {
     return [{ after, choices: count, ending, at: cleanPlace(v?.at), back }];
   });
   const ending = r.ending === null ? null : cleanEnding(r.ending);
+  const screenExclude = cleanScreenExclude(r.screenExclude);
   const screenNote = SCREEN_NOTES.find((x) => x === r.screenNote);
   const evaluation = cleanEvaluation(r.evaluation);
   const chat = cleanChat(r.chat);
@@ -327,6 +333,7 @@ function cleanRun(raw: unknown): StoredRun | null {
     ...(r.timeout === true ? { timeout: true as const } : {}),
     ms: int(r.ms) ?? 0,
     ...(r.screen === true ? { screen: true as const } : {}),
+    ...(r.screen === true && screenExclude.length > 0 ? { screenExclude } : {}),
     ...(r.screen === true && screenNote ? { screenNote } : {}),
     ...(text(r.guide, PLAYTEST_GUIDE_MAX) ? { guide: text(r.guide, PLAYTEST_GUIDE_MAX) } : {}),
     ...(text(r.goal, 400) ? { goal: text(r.goal, 400) } : {}),
@@ -456,6 +463,55 @@ function memoToolFor(id: string): { script: string; dir: string; file: string } 
   }
 }
 
+/** 画面を見ない箇所の配列を整える（空を除き重複を外して上限件数まで）。 */
+export function cleanScreenExclude(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim().slice(0, 200);
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+    if (out.length >= PLAYTEST_SCREEN_EXCLUDE_MAX) break;
+  }
+  return out;
+}
+
+/** そのページが screenExclude（ファイル、ファイル#ラベル、#ラベル）に当たるか。 */
+export function matchesScreenExclude(
+  page: { file: string; line: number },
+  excludes: readonly string[],
+  labels: ReadonlyMap<string, readonly { name: string; line: number }[]>,
+): boolean {
+  if (excludes.length === 0) return false;
+  let cachedScene: string | null | undefined;
+  const currentScene = (): string | null => {
+    if (cachedScene === undefined) cachedScene = sceneOf(labels.get(page.file) ?? [], page.line)?.name ?? null;
+    return cachedScene;
+  };
+  for (const raw of excludes) {
+    const entry = raw.trim();
+    if (!entry) continue;
+    if (entry.startsWith("#")) {
+      const label = entry.slice(1).trim();
+      if (label && currentScene() === label) return true;
+      continue;
+    }
+    const hash = entry.indexOf("#");
+    if (hash >= 0) {
+      const file = entry.slice(0, hash).trim().replace(/\.lim$/i, "");
+      const label = entry.slice(hash + 1).trim();
+      if (file === page.file && label && currentScene() === label) return true;
+      continue;
+    }
+    const file = entry.replace(/\.lim$/i, "");
+    if (file === page.file) return true;
+  }
+  return false;
+}
+
 /** その行を含むシーン（その行より上で一番近いラベル）。 */
 function sceneOf(labels: readonly { name: string; line: number }[], line: number): { name: string; line: number } | null {
   let found: { name: string; line: number } | null = null;
@@ -495,8 +551,11 @@ export class PlaytestRunner {
   private liveRev = 0;
   /** 実行中に後から seen（画面写真を渡した印）が付いたページ番号。 */
   private liveSeen = new Set<number>();
-  /** 動いている実行の時間の数え始めと、それまでの時間（再開した実行は、控えまでの時間から数える）。 */
-  private clock: { began: number; base: number } | null = null;
+  /** 動いている実行の時間の数え始めと、それまでの時間（再開した実行は、控えまでの時間から数える。一時停止中は began が null）。 */
+  private clock: { began: number | null; base: number } | null = null;
+  /** 一時停止中か。pauseWaiters は一時停止の解除または中止を待っている解決関数。 */
+  private paused = false;
+  private pauseWaiters: (() => void)[] = [];
   private stop: AbortController | null = null;
   private job: Promise<void> = Promise.resolve();
   private readonly closing = new AbortController();
@@ -587,15 +646,15 @@ export class PlaytestRunner {
     ) {
       return this.view(id);
     }
-    const clock = this.clock;
-    const ms = clock ? clock.base + Math.max(0, this.now() - clock.began) : live.ms;
+    const ms = this.elapsedMs(live.ms);
+    const liveStatus: "running" | "paused" = live.status === "paused" ? "paused" : "running";
     if (since.rev !== undefined && since.rev === this.liveRev && memoEdits === memoLog.length) {
       return {
         delta: true,
         id: live.id,
         rev: this.liveRev,
         ms,
-        status: "running",
+        status: liveStatus,
         ...(live.screenNote ? { screenNote: live.screenNote } : {}),
         pending: live.pending ?? null,
         pages: [],
@@ -613,7 +672,7 @@ export class PlaytestRunner {
       id: live.id,
       rev: this.liveRev,
       ms,
-      status: "running",
+      status: liveStatus,
       ...(live.screenNote ? { screenNote: live.screenNote } : {}),
       pending: live.pending ?? null,
       pages: live.pages.slice(since.pages),
@@ -641,10 +700,12 @@ export class PlaytestRunner {
     const began = this.now();
     const id = randomUUID().slice(0, 12);
     // 先に動いている実行として置く（始める支度の途中で、二つ目を始めないように）
+    const screenExclude = o.screen ? cleanScreenExclude(o.screenExclude) : [];
     const run: StoredRun = {
       id, at: new Date(began).toISOString(), start: o.start ?? "", entry: !o.start,
       persona: o.persona, personaKind: o.personaKind, agent: o.agent, status: "running", ms: 0,
       ...(o.screen ? { screen: true as const } : {}),
+      ...(o.screen && screenExclude.length > 0 ? { screenExclude } : {}),
       ...(o.guide ? { guide: o.guide } : {}),
       ...(o.goal ? { goal: o.goal } : {}),
       ...(o.mode ? { mode: o.mode } : {}),
@@ -684,6 +745,7 @@ export class PlaytestRunner {
       status: "running",
       ms: copy.ms,
       ...(copy.screen ? { screen: true as const } : {}),
+      ...(copy.screen && copy.screenExclude?.length ? { screenExclude: [...copy.screenExclude] } : {}),
       ...(copy.screen && copy.screenNote ? { screenNote: copy.screenNote } : {}),
       ...(copy.guide ? { guide: copy.guide } : {}),
       ...(copy.goal ? { goal: copy.goal } : {}),
@@ -719,10 +781,54 @@ export class PlaytestRunner {
     return { started: true, id, ...(ended ? { ended: true as const } : {}) };
   }
 
-  /** 動いている実行を止める（届いた分の反応は残す）。動いていなければ何もしない。 */
+  /** 動いている実行を一時停止する（次の区切りの前で待ち、経過時間も止める）。実行中でなければ何もしない。 */
+  pause(id?: string): void {
+    if (!this.live || (id && this.live.id !== id) || this.paused || this.live.status !== "running") return;
+    if (this.clock && this.clock.began !== null) {
+      this.clock.base += Math.max(0, this.now() - this.clock.began);
+      this.clock.began = null;
+      this.live.ms = this.clock.base;
+    }
+    this.paused = true;
+    this.live.status = "paused";
+    this.liveRev++;
+  }
+
+  /** 一時停止中の実行を再開する（同じ AI セッションのまま続きから進める）。一時停止中でなければ何もしない。 */
+  unpause(id?: string): void {
+    if (!this.live || (id && this.live.id !== id) || !this.paused) return;
+    this.paused = false;
+    this.live.status = "running";
+    if (this.clock && this.clock.began === null) this.clock.began = this.now();
+    this.liveRev++;
+    this.wakePaused();
+  }
+
+  /** 動いている実行を止める（一時停止中でも即座に中止し、届いた分の反応は残す）。動いていなければ何もしない。 */
   cancel(id?: string): void {
     if (!this.live || (id && this.live.id !== id)) return;
+    this.paused = false;
+    this.wakePaused();
     this.stop?.abort();
+  }
+
+  private wakePaused(): void {
+    const waiters = this.pauseWaiters.splice(0);
+    for (const wake of waiters) wake();
+  }
+
+  private waitIfPaused(signal: AbortSignal): Promise<void> {
+    if (!this.paused || signal.aborted) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        signal.removeEventListener("abort", done);
+        const idx = this.pauseWaiters.indexOf(done);
+        if (idx >= 0) this.pauseWaiters.splice(idx, 1);
+        resolve();
+      };
+      this.pauseWaiters.push(done);
+      signal.addEventListener("abort", done, { once: true });
+    });
   }
 
   /** 実行を動いているものとして置き、裏で動かす（終わると記録に入る）。resume は、記録の続きから再開するときの元の記録。 */
@@ -731,6 +837,8 @@ export class PlaytestRunner {
     this.live = run;
     this.liveRev++;
     this.liveSeen.clear();
+    this.paused = false;
+    this.pauseWaiters = [];
     this.clock = { began, base: run.ms };
     const stop = new AbortController();
     this.stop = stop;
@@ -866,6 +974,8 @@ export class PlaytestRunner {
 
   /** 動いている実行を止め、終わるのを待つ（開発サーバーを閉じるとき）。 */
   async close(): Promise<void> {
+    this.paused = false;
+    this.wakePaused();
     this.closing.abort();
     for (const id of [...this.chatSessions.keys()]) this.closeChatSession(id);
     await this.job;
@@ -875,6 +985,12 @@ export class PlaytestRunner {
 
   private now(): number {
     return this.host.now?.() ?? Date.now();
+  }
+
+  private elapsedMs(fallback: number): number {
+    const clock = this.clock;
+    if (!clock) return fallback;
+    return clock.began !== null ? clock.base + Math.max(0, this.now() - clock.began) : clock.base;
   }
 
   private save(): void {
@@ -892,9 +1008,9 @@ export class PlaytestRunner {
 
   private summary(r: StoredRun, ignored: ReadonlySet<string>): PlaytestSummary {
     const last = r.pages.at(-1);
-    const running = r.status === "running";
-    const clock = running && this.live === r ? this.clock : null;
-    const resume = running ? null : resumable(r);
+    const active = r.status === "running" || r.status === "paused";
+    const isLive = active && this.live === r;
+    const resume = active ? null : resumable(r);
     return {
       id: r.id,
       at: r.at,
@@ -906,10 +1022,11 @@ export class PlaytestRunner {
       status: r.status,
       ...(r.error ? { error: r.error } : {}),
       ...(r.timeout ? { timeout: true as const } : {}),
-      ms: clock ? clock.base + Math.max(0, this.now() - clock.began) : r.ms,
+      ms: isLive ? this.elapsedMs(r.ms) : r.ms,
       ...(r.upto ? { upto: r.upto } : {}),
       ...(r.loop ? { loop: r.loop } : {}),
       ...(r.screen ? { screen: true as const } : {}),
+      ...(r.screen && r.screenExclude?.length ? { screenExclude: [...r.screenExclude] } : {}),
       ...(r.screen && r.screenNote ? { screenNote: r.screenNote } : {}),
       ...(r.guide ? { guide: r.guide } : {}),
       ...(r.goal ? { goal: r.goal } : {}),
@@ -921,7 +1038,7 @@ export class PlaytestRunner {
       pages: r.pages.length,
       findings: r.reactions.filter((x) => PLAYTEST_FINDING_KINDS.includes(x.kind) && !ignored.has(x.id)).length,
       ...(resume ? ("page" in resume ? { resumeFrom: resume.page } : { resumeChoice: true as const }) : {}),
-      ...(running && this.live === r ? { rev: this.liveRev } : {}),
+      ...(isLive ? { rev: this.liveRev } : {}),
       last: last ? { file: last.file, line: last.line } : null,
     };
   }
@@ -932,7 +1049,7 @@ export class PlaytestRunner {
    * （元が最後までの記録なら、感想ごと元のまま）。記録をなぞり切れなかったときは、元の記録に触れない（再開の頼みに断りを返す）。
    */
   private finish(run: StoredRun, resume: Resuming | null): void {
-    if (run.status === "running") run.status = "failed";
+    if (run.status === "running" || run.status === "paused") run.status = "failed";
     delete run.pending;
     const base = resume?.base ?? null;
     // 断りの文は、どこで記録と合わなくなったか（画面は「テストプレイを再開できませんでした（…）」と出す）
@@ -948,6 +1065,8 @@ export class PlaytestRunner {
     }
     this.live = null;
     this.clock = null;
+    this.paused = false;
+    this.wakePaused();
     this.stop = null;
     this.save();
     // 終わった記録の蓄積型読書ノートを .liminalia/playtest-notes/<id>.md に書き出す
@@ -977,6 +1096,8 @@ export class PlaytestRunner {
     if (!run.start) run.start = await this.host.entry();
     const runtime = await this.host.runtime();
     const extra = (await this.host.avoidEndings?.()) ?? [];
+    const projectScreenExclude = (await this.host.screenExclude?.()) ?? [];
+    const allScreenExclude = cleanScreenExclude([...projectScreenExclude, ...(run.screenExclude ?? [])]);
     // 地図を作れなくても、読み通しは続ける（バッドエンドのあとは一番新しい選択肢へ戻る）
     const map = await this.host.storyMap?.().catch((e: unknown) => {
       console.warn(e);
@@ -1041,7 +1162,7 @@ export class PlaytestRunner {
       else delete run.memoLog;
       if (live.pending) run.pending = pendingOf(live.pending, live.pages.length + 1);
       else delete run.pending;
-      run.ms = base + Math.max(0, this.now() - began);
+      run.ms = this.elapsedMs(base + Math.max(0, this.now() - began));
       this.liveRev++;
     };
     // 画面を見せる（前に文だけに戻した記録の再開では、文だけで続ける）。カメラは、はじめて撮るときに開き、実行の終わりに閉じる
@@ -1083,6 +1204,7 @@ export class PlaytestRunner {
       ...(extra.length > 0 ? { avoidEndings: [...DEFAULT_AVOID_ENDINGS, ...extra] } : {}),
       limits: this.limits,
       signal,
+      waitIfPaused: () => this.waitIfPaused(signal),
       onLive: copy,
       onCaughtUp: (ended) => {
         if (!resume) return;
@@ -1092,6 +1214,7 @@ export class PlaytestRunner {
       ...(look
         ? {
             look,
+            ...(allScreenExclude.length > 0 ? { screenExclude: (p: { file: string; line: number }) => matchesScreenExclude(p, allScreenExclude, labels) } : {}),
             onScreenNote: (note: PlaytestScreenNote) => {
               run.screenNote = note;
               this.liveRev++;
@@ -1115,7 +1238,7 @@ export class PlaytestRunner {
     if (result.loop) run.loop = { ...result.loop };
     if (result.timeout) run.timeout = true;
     if (result.status === "done") run.ending = result.ending ? { ...result.ending } : null;
-    run.ms = base + result.ms;
+    run.ms = this.elapsedMs(base + result.ms);
     const where = (page: number) => run.pages[page - 1];
     const spot = (s: { page: number; why: string } | null): PlaytestFinal["best"] => {
       const p = s ? where(s.page) : undefined;

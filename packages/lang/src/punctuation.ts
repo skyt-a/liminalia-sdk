@@ -9,14 +9,15 @@ import { plainText } from "./inline.ts";
  * - space-after-exclamation（情報）: 文の途中の！？の後に全角の空白が無い（閉じ括弧・！？・…・―・行の終わりの前と、
  *   「と」「って」などで受けるとき（「都会！ってこと」「危ない！と叫ぶ」）は要らない）。半角の空白は全角にそろえる。一行の中の一つずつを知らせる
  * - single-ellipsis（情報）: 三点リーダー（…）とダッシュ（―）を一つだけ書いている（二つ重ねて「……」「――」にする）
+ * - prolonged-dash（警告）: ダッシュの代わりに長音記号（ー）を二つ以上並べている（「どうしてーー」→「どうして――」。カタカナに続く長音は除く）
  *
  * liminalia.json の check.punctuation で外す: false ならすべて、{ "off": ["single-ellipsis", …] } なら書いたものだけ。
  *
- * space-after-exclamation と single-ellipsis は日本語の組版の決まり（書き方の好み）なので、原文の言語（liminalia.json の languages の先頭。
+ * space-after-exclamation、single-ellipsis、prolonged-dash は日本語の組版の決まり（書き方の好み）なので、原文の言語（liminalia.json の languages の先頭。
  * 無ければ日本語）が日本語の作品だけにかける。英語の "Wait…" や "Hmm—" を直させない。行ごとに日本語の字があるかでは決めない
  * （日本語の作品の「…」だけの行は日本語の字を持たないが、直したい行そのもの）。括弧の食い違いと句読点の重なりは誤りなので、どの言語でも見る。
  */
-export const PUNCTUATION_CODES = ["bracket-mismatch", "doubled-punctuation", "space-after-exclamation", "single-ellipsis"] as const;
+export const PUNCTUATION_CODES = ["bracket-mismatch", "doubled-punctuation", "space-after-exclamation", "single-ellipsis", "prolonged-dash"] as const;
 export type PunctuationCode = (typeof PUNCTUATION_CODES)[number];
 
 /** liminalia.json の check.punctuation（false ですべて外す。off で一つずつ外す）。 */
@@ -30,7 +31,7 @@ const NO_SPACE_BEFORE = /[」』）】〉》\])！？!?…‥―─ー〜～\s�
 const QUOTED_AFTER = /^(?:って|っと|と|など|なんて|とか)/;
 
 /** 日本語の組版の決まり（原文の言語が日本語の作品だけにかける）。 */
-export const JAPANESE_STYLE_CODES: ReadonlySet<PunctuationCode> = new Set(["space-after-exclamation", "single-ellipsis"]);
+export const JAPANESE_STYLE_CODES: ReadonlySet<PunctuationCode> = new Set(["space-after-exclamation", "single-ellipsis", "prolonged-dash"]);
 
 /** 外していない検査の名前（config が false なら空）。language は原文の言語（省略は日本語）で、日本語でなければ日本語の組版の決まりを外す。 */
 export function punctuationCodes(config: PunctuationConfig | undefined, language?: string): Set<PunctuationCode> {
@@ -95,6 +96,20 @@ export function punctuationProblems(text: string, codes: ReadonlySet<Punctuation
       const before = text.slice(Math.max(0, m.index - 1), m.index);
       const after = text.slice(m.index + 1, m.index + 2);
       out.push({ code: "single-ellipsis", severity: "info", message: c === "―" ? "ダッシュ ― が一つだけです" : "三点リーダー … が一つだけです", hint: `${two} と二つ重ねます`, fix: { kind: "replace", find: before + c + after, with: before + two + after } });
+    }
+  }
+  if (codes.has("prolonged-dash")) {
+    const m = /(?<![ァ-ヶー])ー{2,}(?![ァ-ヶ])/.exec(text);
+    if (m) {
+      const before = text.slice(Math.max(0, m.index - 1), m.index);
+      const after = text.slice(m.index + m[0].length, m.index + m[0].length + 1);
+      out.push({
+        code: "prolonged-dash",
+        severity: "warning",
+        message: "ダッシュの代わりに長音記号 ー が連続しています",
+        hint: `${m[0]} を ―― にします`,
+        fix: { kind: "replace", find: before + m[0] + after, with: `${before}――${after}` },
+      });
     }
   }
   return out;

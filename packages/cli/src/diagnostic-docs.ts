@@ -1111,6 +1111,12 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
     "section": "9. 構文チェック / 確かめること / コマンドとパラメータ",
     "related": []
   },
+  "prolonged-dash": {
+    "severity": "警告",
+    "summary": "ダッシュの代わりに長音記号 `ー` を二つ以上並べている（`どうしてーー` → `どうして――`。カタカナに続く長音は除く）",
+    "section": "9. 構文チェック / 約物（括弧、句読点、記号）",
+    "related": []
+  },
   "redundant-cg-unlock": {
     "severity": "情報、警告",
     "summary": "表示したときに解放されるので要らない `@cg-unlock`、どのシナリオでも表示も解放もしない CG（おまけで見られない）",

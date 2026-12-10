@@ -20,6 +20,7 @@ export const RUNTIME_QUIET: ReadonlySet<string> = new Set([
   "doubled-punctuation",
   "space-after-exclamation",
   "single-ellipsis",
+  "prolonged-dash",
   "bracket-mismatch",
   // 作品の整理
   "unused-define",

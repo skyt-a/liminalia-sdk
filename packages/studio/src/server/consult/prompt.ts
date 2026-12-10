@@ -3,6 +3,7 @@ import { join, relative, resolve, sep } from "node:path";
 import type { ConsultActionId } from "@liminalia/editor/agent-types";
 import { visibleReference } from "../reference-info.ts";
 import { cleanReference } from "../../model/ai-references.ts";
+import { computeStageSnapshot, formatStageSnapshot } from "./stage-context.ts";
 
 /**
  * 相談の頼み方（AI に渡す文）。エージェントは空のフォルダで動き、プロジェクトのファイルは読めない（@liminalia/agents の startConsult）。
@@ -69,6 +70,7 @@ export const ACTION_LABELS: Record<ConsultActionId, string> = {
   expand: "描写を膨らませる",
   scenery: "情景を追加",
   direction: "演出を提案",
+  expandMemo: "演出メモを展開",
   command: "やりたいことからコマンド",
   consistency: "整合性チェック",
   proofread: "シナリオを校正",
@@ -82,6 +84,8 @@ export const INSTRUCTIONS: Record<ConsultActionId, string> = {
     "選んだ行を、直前・直後の流れ、人物像、語調、舞台に沿って自然に膨らませてください。簡潔すぎる会話には反応・間・言外の意図を、背景や情景には空間・光・音・匂い・身体の感覚など必要なものだけを補い、水増ししないでください。もとの出来事、発話の意図、視点、コマンドの行・台詞の話者・ラベルは保ってください。",
   scenery: "選んだ行の後ろに入れられる情景描写を提案してください。今のテンポを壊さず、五感と空間の把握を補ってください。",
   direction: "この場面に合う背景・立ち絵・表情・所作・音・間の演出を、プロジェクトにある素材と、プロジェクトで使っているコマンドだけで提案してください。",
+  expandMemo:
+    "選んだ行の演出メモ（// @memo または // @dir などのコメント行）に書かれた演出の意図を、「使えるコマンド」に載っているコマンドとパラメータ（@camera、@reset-camera、@quake、@se、@stop-se、@bgm、@stop-bgm、@chara、@chara-hide、@bg、@dof、@tone、@wait など）へ展開し、選んだ行とそのまま置き換えられる案を提案してください。「この行の直前のプレビュー状態」があれば現在の背景・立ち位置・表情・再生中の音を踏まえ、パラメータの名前・位置・型・時間の単位（ms・s）を守ってください。選んだ範囲に台詞や地の文が含まれる場合はその本文を残し（必要なら本文の途中に {@chara …} や {click} を入れ）、コメント行だけを選んでいる場合は本文を書かずコマンドの行だけを出してください。プロジェクトの素材にない音や画像が必要なときは架空のファイル名を書かず、`// TODO: 素材を追加（効果音: …）` のコメント行にしてください。",
   command:
     "添えた指示に書いたやりたいことを、選んだ行の後ろに入れるコマンドの行（@…）で実現してください。「使えるコマンド」に載っているコマンドとパラメータだけを使い、パラメータの名前・位置・型・時間の単位（ms・s）を守ってください。本文（台詞・地の文）は書かず、プロジェクトにない素材・人物は使わないでください。",
   consistency: "今のシナリオ全体を、正本の資料と照らし合わせてください。人物、用語、事件、時系列、素材・コマンドの参照の矛盾を具体的に挙げてください。",
@@ -245,6 +249,10 @@ export function buildContext(input: ContextInput): Context {
     const scenarioPath = relative(input.root, join(input.scenarioDir, `${input.file}.lim`)).split(sep).join("/");
     add("対象", [`シナリオ: ${scenarioPath}`, `選んだ行: ${from}-${to}`].join("\n"), 600);
     add("選んだ行（最優先）", selected, consistency ? 2000 : 5000);
+    if (input.action === "expandMemo" || input.action === "direction" || input.action === "command") {
+      const stage = formatStageSnapshot(computeStageSnapshot(lines, from - 1));
+      if (stage) add("この行の直前のプレビュー状態", stage, 1600);
+    }
   }
   if (text !== null && consistency) add("今のシナリオ全体", text, 12000);
   else if (text !== null) {
@@ -332,7 +340,9 @@ export function makePrompt(req: { mode: "chat" | "action"; action?: ConsultActio
       ? `答えは、次の JSON Schema に合う JSON だけを返してください（前後に文を書かない）。問題がなければ issues を空の配列にしてください。line はシナリオの行番号です。\n${JSON.stringify(CONSISTENCY_SCHEMA)}`
       : action === "command"
         ? "入れるコマンドの行だけを ```lim の囲みで返し、その前に何をする行かを短く説明してください。囲みの中にはコマンドの行（と必要ならコメント）だけを書きます。"
-        : action === "expand"
+        : action === "expandMemo"
+          ? "選んだ演出メモの行とそのまま置き換えられる案を ```lim の囲みで返し、その前に演出の意図を短く説明してください。囲みの中には展開したコマンドの行（素材が未登録の箇所は `// TODO: 素材を追加（…）` のコメント行、選んだ範囲に本文が含まれるときはその本文）だけを書きます（もとの `// @memo` や `// @dir` の行は残しません）。"
+          : action === "expand"
           ? "選んだ行とそのまま置き換えられる完成稿を ```lim の囲みで返し、その前に補ったものを短く説明してください。囲みの中は省略せず、選んだ行の全部と足した行を書きます。行は増やせますが、コマンドの行・台詞の話者・ラベル・コメントは一字も変えず、同じ順で残してください。"
           : "そのまま入れられる案を ```lim の囲みで返し、その前に意図を短く説明してください。囲みの中にはシナリオだけを書きます。";
   return [`操作: ${ACTION_LABELS[action]}`, INSTRUCTIONS[action], instruction ? `添えた指示: ${instruction}` : "", output, "", context.text].filter(Boolean).join("\n");
@@ -383,3 +393,34 @@ export function commandGuide(commands: readonly CommandInfo[], wish: string, det
   const others = commands.filter((c) => !near.includes(c)).map((c) => `@${c.name}: ${c.summary.split(/[。（(]/)[0]}`);
   return [...detail, "", "### そのほかのコマンド（使うなら説明どおりのパラメータで）", ...others].join("\n");
 }
+
+/** 演出メモ展開で優先して詳細仕様を渡す代表的な演出コマンド。 */
+const CORE_STAGING_COMMANDS = new Set([
+  "camera",
+  "reset-camera",
+  "quake",
+  "se",
+  "stop-se",
+  "bgm",
+  "stop-bgm",
+  "chara",
+  "chara-hide",
+  "bg",
+  "dof",
+  "tone",
+  "wait",
+  "mask",
+  "mask-off",
+  "scene-change",
+]);
+
+/** 演出メモの内容に近いコマンドと、基本的な演出コマンドの両方をパラメータ仕様つきで並べる手引き。 */
+export function stagingCommandGuide(commands: readonly CommandInfo[], wish: string, detailed = 16): string {
+  const boosted = commands.map((c) =>
+    CORE_STAGING_COMMANDS.has(c.name)
+      ? { ...c, keywords: [...(c.keywords ?? []), "__staging_core__"] }
+      : c,
+  );
+  return commandGuide(boosted, `${wish} __staging_core__`, detailed);
+}
+

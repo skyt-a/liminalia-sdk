@@ -52,10 +52,10 @@ describe("lim build の素材の参照", () => {
     const out = mkdtempSync(join(tmpdir(), "liminalia-placeholders-"));
     try {
       const made = checkAssetReferences(ctx, { placeholders: out });
-      expect(made.map((f) => f.rel).sort()).toEqual(["backgrounds/no_such_picture.webp", "sound/missing_sound.ogg"]);
+      expect(made.map((f) => f.rel).sort()).toEqual(["backgrounds/no_such_picture.webp", "se/missing_sound.ogg"]);
       const bg = imageInfoOf(readFileSync(made.find((f) => f.rel.startsWith("backgrounds/"))!.file));
       expect(bg).toMatchObject({ width: 1280, height: 720 });
-      expect(readFileSync(made.find((f) => f.rel.startsWith("sound/"))!.file).subarray(0, 4).toString()).toBe("RIFF");
+      expect(readFileSync(made.find((f) => f.rel.startsWith("se/"))!.file).subarray(0, 4).toString()).toBe("RIFF");
       // 札でない種類（動画）が無ければ、テスト版でも止める
       addLine("@movie no_such_movie.mp4");
       const again = await loadContext(dir);

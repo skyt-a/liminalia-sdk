@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { startConsult } from "../src/consult.ts";
 import type { AgentDefinition } from "../src/types.ts";
@@ -96,6 +96,43 @@ describe("相談に渡す MCP の道具", () => {
     try {
       const r = await session.ask("読んで");
       expect(r).toMatchObject({ reason: "failed", error: "Failed to authenticate: OAuth session expired" });
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("ACP の相談で call_mcp_tool（kind: execute）形式の許した MCP 道具だけを通し、別サーバーやコマンドは断る", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "liminalia-consult-acp-"));
+    dirs.push(dir);
+    const plan = join(dir, "plan.json");
+    writeFileSync(
+      plan,
+      JSON.stringify([
+        [
+          { name: "search", kind: "execute", title: "MCP Tool search_memory", rawInput: { ServerName: "character_memory", ToolName: "search_memory", Arguments: { query: "特別公開" } } },
+          { name: "other", kind: "execute", title: "MCP Tool search_memory", rawInput: { ServerName: "other_mcp", ToolName: "search_memory", Arguments: { query: "特別公開" } } },
+          { name: "cmd", kind: "execute", title: "MCP Tool search_memory", rawInput: { command: "ls", ServerName: "character_memory", ToolName: "search_memory" } },
+        ],
+      ]),
+    );
+    const def: AgentDefinition = {
+      id: "local:acp-tools",
+      name: "Antigravity",
+      protocol: "acp",
+      command: process.execPath,
+      args: [resolve(import.meta.dirname, "fixtures/fake-acp-approvals.mjs"), plan],
+      source: "local",
+    };
+    const session = await startConsult(def, {
+      instructions: "x",
+      env: process.env,
+      mcp: { name: "character_memory", command: process.execPath, args: ["memory-mcp.mjs", "memory.json"], env: {}, tools: ["search_memory", "read_memory"] },
+    });
+    try {
+      expect(session.tools).toBe(true);
+      const r = await session.ask("聞いて");
+      expect(r.reason).toBe("done");
+      expect(r.text).toBe("answers=search:ok,other:no,cmd:no");
     } finally {
       await session.close();
     }

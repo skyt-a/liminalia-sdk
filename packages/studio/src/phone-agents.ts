@@ -50,6 +50,8 @@ export const PHONE_AGENT_ROUTES: readonly PhoneAgentRoute[] = [
   { method: "GET", path: "/agents/playtests/scene", open: true, why: "LAN 接続スマホから AI テストプレイの該当ページの舞台控えを読む" },
   { method: "POST", path: "/agents/playtests/start", open: true, why: "LAN 接続スマホから AI でテストプレイを開始する" },
   { method: "POST", path: "/agents/playtests/resume", open: true, why: "LAN 接続スマホから中断した AI でテストプレイを再開する" },
+  { method: "POST", path: "/agents/playtests/pause", open: true, why: "LAN 接続スマホから実行中の AI でテストプレイを一時停止する" },
+  { method: "POST", path: "/agents/playtests/unpause", open: true, why: "LAN 接続スマホから一時停止中の AI でテストプレイを再開する" },
   { method: "POST", path: "/agents/playtests/cancel", open: true, why: "LAN 接続スマホから実行中の AI でテストプレイを中止する" },
   { method: "POST", path: "/agents/playtests/ignore", open: true, why: "LAN 接続スマホから AI でテストプレイの指摘を無視する" },
   { method: "POST", path: "/agents/playtests/remove", open: true, why: "LAN 接続スマホから AI でテストプレイの記録を削除する" },

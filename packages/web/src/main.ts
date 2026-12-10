@@ -1069,6 +1069,8 @@ function connectStudio(timers: TimerGate): void {
       });
     } else if (m?.type === "liminalia:stage-comment-state" || m?.type === "liminalia:stage-comment-mode" || m?.type === "liminalia:stage-comment-ack") {
       void stageComment?.then((h) => h.handle(m));
+    } else if (m?.type === "liminalia:stage-camera-preview") {
+      host.previewStudioCamera(m);
     }
   });
   forwardStudioInput(studioWindow);

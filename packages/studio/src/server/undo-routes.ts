@@ -109,6 +109,8 @@ export const WRITE_ROUTES: Readonly<Record<string, UndoKind>> = {
   "POST /agents/playtests/start": "output", // AI でテストプレイは読み取りだけ（作品は書かない。結果は .liminalia の記録）
   "POST /agents/character-knowledge": "output", // 読み取りだけ。結果は制作画面のキャッシュ
   "POST /agents/playtests/resume": "output", // 失敗か中止のテストプレイを記録の続きから再開する（読み取りだけ。作品は書かない。結果は .liminalia の記録）
+  "POST /agents/playtests/pause": "output", // 動いているテストプレイを一時停止するだけ（作品は書かない）
+  "POST /agents/playtests/unpause": "output", // 一時停止中のテストプレイを再開するだけ（作品は書かない）
   "POST /agents/playtests/cancel": "output", // 動いているテストプレイを止めるだけ（作品は書かない）
   "POST /agents/playtests/ignore": "output", // 無視した反応は .liminalia の記録
   "POST /agents/playtests/remove": "output", // テストプレイの記録を消す（.liminalia の記録。作品は書かない）

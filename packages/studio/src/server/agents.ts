@@ -468,6 +468,7 @@ export function agentsApi(project: Project, workspace: () => Promise<StudioWorks
           return ws.readConfig().entry || project.config.entry;
         },
         avoidEndings: async () => (await workspace()).readConfig().playtest?.avoidEndings ?? [],
+        screenExclude: async () => (await workspace()).readConfig().playtest?.screenExclude ?? [],
         storyMap: async () => (await workspace()).storyMap(),
         openConsult: (id, o) => this.openConsult(id, o),
       });

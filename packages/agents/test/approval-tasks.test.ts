@@ -37,6 +37,7 @@ function manager(rules: ApprovalRule[] = []) {
     title: "テスト",
     store: join(work, "store"),
     env: process.env,
+    mcp: () => ({ name: "liminalia", command: process.execPath, args: [], env: {} }),
     gate: async () => ({ ok: true, check: { errors: 0, warnings: 0, items: [] }, tests: { files: 0, passed: 0, failed: 0, items: [] }, unreachable: [] }),
     writer: folderWriter(root),
     changed: () => undefined,
@@ -87,11 +88,12 @@ describe("承認の規則", { timeout: 60_000 }, () => {
   it("プロジェクトの MCP の読み取りと作業コピーの中の読み取りは尋ねず、コマンドは尋ね、「この依頼の間は許可」を覚える", async () => {
     const m = manager();
     const def = agent([
-      // Antigravity は、作品の MCP の読み取りのツールを種類 other で、題をツールの名前にして尋ねる
+      // Antigravity は、作品の MCP の読み取りのツールを種類 other（または call_mcp_tool の execute）で尋ねる
       [
         { name: "guide", title: "mcp_liminalia_scenario_guide" },
         { name: "list", title: "mcp_liminalia_list_projects" },
         { name: "check", title: "mcp_liminalia_check" },
+        { name: "ctx", kind: "execute", title: "MCP Tool scene_context", rawInput: { ServerName: "liminalia", ToolName: "scene_context", Arguments: {} } },
         { name: "read", kind: "read", title: "素材を読む", locations: ["assets/backgrounds/x.png", "assets/se/y.wav"] },
       ],
       [cmd("cmd1", "lim check --json")],
@@ -103,7 +105,7 @@ describe("承認の規則", { timeout: 60_000 }, () => {
     const id = t0!.id;
     // 読み取りは尋ねずに通し、コマンドで止まる
     let t = await until(m, id, (x) => x.status === "waiting");
-    expect(auto(t)).toHaveLength(4);
+    expect(auto(t)).toHaveLength(5);
     expect(auto(t).some((s) => s.includes("mcp_liminalia_check") && s.endsWith("（作業コピーの中）"))).toBe(true);
     const c1 = open(t)[0]!;
     expect(c1).toMatchObject({ kind: "command", command: "lim check --json", keys: ["lim check"], risk: { level: "inside" } });

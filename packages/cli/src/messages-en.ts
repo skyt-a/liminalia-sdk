@@ -41,6 +41,7 @@ export const LIM_MESSAGES_EN: readonly CatalogEntry[] = [
   ["lim plugin   search [キーワード…] [--category 分類] [--scope project|tool] [--json] [--lang en]", "lim plugin   search [keywords…] [--category category] [--scope project|tool] [--json] [--lang en]"],
   ["lim plugin   list [プロジェクト] [--category 分類] [--scope project|tool] [--json] [--lang en]", "lim plugin   list [project] [--category category] [--scope project|tool] [--json] [--lang en]"],
   ["lim plugin   install [プロジェクト] <プラグインID> [--json] [--lang en]", "lim plugin   install [project] <plugin-id> [--json] [--lang en]"],
+  ["lim plugin   new [プロジェクト] <名前> [--template basic|minigame] [--no-studio] [--json] [--lang en]", "lim plugin   new [project] <name> [--template basic|minigame] [--no-studio] [--json] [--lang en]"],
   ["lim query    [プロジェクト] <label|var|asset> [名前] [--json] [--lang en]", "lim query    [project] <label|var|asset> [name] [--json] [--lang en]"],
   ["lim new      <フォルダ> [--title \"…\"] [--id …] [--size 1920x1080] [--novel] [--no-title-screen] [--blank] [--ci] [--ai] [--lang en] [--template ひな形のフォルダ]", "lim new      <folder> [--title \"…\"] [--id …] [--size 1920x1080] [--novel] [--no-title-screen] [--blank] [--ci] [--ai] [--lang en] [--template template-folder]"],
   ["lim new      <フォルダ> [--title \"…\"] [--id …] [--size 1920x1080] [--novel] [--no-title-screen] [--ci] [--ai] [--lang en] --from <ひな形の URL>", "lim new      <folder> [--title \"…\"] [--id …] [--size 1920x1080] [--novel] [--no-title-screen] [--ci] [--ai] [--lang en] --from <template URL>"],
@@ -745,6 +746,9 @@ export const LIM_MESSAGES_EN: readonly CatalogEntry[] = [
   ["[プラグイン] 制限付きで開いているので、プラグインのコードを動かしません（{0}）。--restricted か LIMINALIA_RESTRICTED=1 を外すと読みます", "[Plugin] The project is open in restricted mode, so its plugin code doesn't run ({0}). Remove --restricted or LIMINALIA_RESTRICTED=1 to load it"],
   ["[プラグイン] プラグイン {0} を読み込めません（{1}）。このプラグインを抜いて続けます", "[Plugin] Can't load the plugin {0} ({1}). Continuing without it"],
   ["[プラグイン] {0} が見つからないので読み込みません（作品の外のフォルダ）", "[Plugin] {0} wasn't found, so it isn't loaded (a folder outside the project)"],
+  ["名前 {0} は使えません（英小文字で始め、英小文字、数字、- だけを使います）", "The name {0} can't be used (start with a lowercase letter; use only lowercase letters, digits and -)"],
+  ["plugins/{0} はすでにあります", "plugins/{0} already exists"],
+  ["{0} はすでに追加されています", "{0} is already added"],
 
   // ---- 小さな部品（差し込む所に入る言葉） ----
   ["{0} ほか", "{0} and more"],

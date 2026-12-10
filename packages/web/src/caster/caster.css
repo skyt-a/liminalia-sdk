@@ -7,6 +7,26 @@
 @import "@radix-ui/colors/black-alpha.css";
 @import "@radix-ui/colors/white-alpha.css";
 
+/* Zen Kaku Gothic New の GDEF 不具合で重なる単独記号を OS のゴシックへ逃がす（studio/src/client/fonts.css と同じ） */
+@font-face {
+  font-family: "Zen Kaku Spacing";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src:
+    local("Helvetica Neue"),
+    local("Segoe UI"),
+    local("Roboto"),
+    local("Noto Sans"),
+    local("DejaVu Sans"),
+    local("Liberation Sans"),
+    local("Arial"),
+    local("JetBrains Mono"),
+    local("Menlo"),
+    local("Consolas");
+  unicode-range: U+0060, U+00A8, U+00B4, U+00B8, U+02C6, U+02DA, U+02DC;
+}
+
 :root {
   /* Atmospheric Glass — Morning Prism (Light) */
   --canvas-bg: #f5f4fb;
@@ -43,7 +63,7 @@
   --backdrop-bg: rgb(18 16 38 / 0.36);
   --blur-glass: blur(12px) saturate(1.3);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --body: "Zen Kaku Gothic New", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", system-ui, sans-serif;
+  --body: "Zen Kaku Spacing", "Zen Kaku Gothic New", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --fs-s: 12px;
   --fs-m: 14px;

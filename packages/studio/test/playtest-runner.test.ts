@@ -10,7 +10,7 @@ import { buildStoryMap, CORE_COMMANDS, createRegistry, parse } from "@liminalia/
 import { combinePlugins } from "@liminalia/plugin-host";
 import std from "@liminalia/std/commands";
 import type { StageState } from "@liminalia/runtime";
-import { locateLine, PLAYTESTS_FILE, PlaytestRunner, runsWithin, type PlaytestHost, type PlaytestStart } from "../src/server/playtest/runner.ts";
+import { locateLine, matchesScreenExclude, PLAYTESTS_FILE, PlaytestRunner, runsWithin, type PlaytestHost, type PlaytestStart } from "../src/server/playtest/runner.ts";
 import type { ReadPage } from "../src/server/reader/reader-host.ts";
 import { lookPages } from "../src/server/reader/run.ts";
 import { hashText } from "../src/server/workspace.ts";
@@ -1616,6 +1616,159 @@ describe("AI でテストプレイの記録", () => {
     expect(locateLine(lines, 4, "a")).toBe(1);
     expect(locateLine(lines, 2, "z")).toBeNull();
     expect(locateLine(lines, 2, "")).toBeNull();
+  });
+
+  it("matchesScreenExclude でファイル・ファイル#ラベル・#ラベルの除外を判定できる", () => {
+    const labels = new Map([
+      ["start", [{ name: "intro", line: 1 }, { name: "secret", line: 10 }, { name: "end", line: 20 }]],
+      ["ep2", [{ name: "open", line: 1 }, { name: "secret", line: 8 }]],
+    ]);
+    expect(matchesScreenExclude({ file: "start", line: 5 }, ["start"], labels)).toBe(true);
+    expect(matchesScreenExclude({ file: "start", line: 5 }, ["start.lim"], labels)).toBe(true);
+    expect(matchesScreenExclude({ file: "ep2", line: 5 }, ["start"], labels)).toBe(false);
+    expect(matchesScreenExclude({ file: "start", line: 12 }, ["start#secret"], labels)).toBe(true);
+    expect(matchesScreenExclude({ file: "start", line: 5 }, ["start#secret"], labels)).toBe(false);
+    expect(matchesScreenExclude({ file: "start", line: 21 }, ["start#secret"], labels)).toBe(false);
+    expect(matchesScreenExclude({ file: "ep2", line: 10 }, ["start#secret"], labels)).toBe(false);
+    expect(matchesScreenExclude({ file: "ep2", line: 10 }, ["#secret"], labels)).toBe(true);
+    expect(matchesScreenExclude({ file: "ep2", line: 3 }, ["#secret"], labels)).toBe(false);
+  });
+
+  it("screenExclude に指定した箇所ではスクリーンショットを撮らず、他の箇所だけ画面写真を渡す", async () => {
+    const seenAttachments: number[] = [];
+    const script = [
+      "# open",
+      "@bg morning.png",
+      "ハル「朝の光だ」",
+      "@choice",
+      "- 次へ -> #secret",
+      "@end",
+      "# secret",
+      "@bg secret_cg.png",
+      "ユイカ「ここは秘密の場面」",
+      "@choice",
+      "- 戻る -> #after",
+      "@end",
+      "# after",
+      "@bg night.png",
+      "ハル「夜になった」",
+    ].join("\n");
+    const f = fake(async (prompt, _n, _signal, opts) => {
+      seenAttachments.push(opts?.attachments?.length ?? 0);
+      if (isFinal(prompt)) return json({ reactions: [], interest: 2, overall: "よかった", best: null, worst: null, recommend: 3 });
+      if (isChoice(prompt)) return json({ reactions: [], interest: 2, choice: { pick: 1, reason: "進む" } });
+      return json({ reactions: [], interest: 2 });
+    });
+    f.files.set("start", script);
+    seeing(f);
+    const cam = fakeCamera();
+    const r = new PlaytestRunner(root, f.host);
+    const run = await runOnce(r, {
+      screen: true,
+      screenExclude: ["start#secret"],
+      camera: cam.camera,
+    });
+    expect(run.status).toBe("done");
+    expect(run.screenExclude).toEqual(["start#secret"]);
+    // 秘密の場面（page 2 とその選択肢）は撮られず、open（page 1）と after（page 3）だけ撮られる
+    const shotJson = cam.shots.map((s) => JSON.stringify(s));
+    expect(shotJson.some((t) => t.includes("秘密の場面"))).toBe(false);
+    expect(shotJson.some((t) => t.includes("朝の光だ"))).toBe(true);
+    expect(shotJson.some((t) => t.includes("夜になった"))).toBe(true);
+    expect(run.pages[0]?.seen).toBe(true);
+    expect(run.pages[1]?.seen).toBeUndefined();
+    expect(run.pages[2]?.seen).toBe(true);
+    expect(run.choices[0]?.seen).toBe(true);
+    expect(run.choices[1]?.seen).toBeUndefined();
+    expect(seenAttachments).toEqual([1, 0, 1]);
+  });
+
+  it("実行中に一時停止して再開でき、一時停止中の時間は経過時間に含まれない", async () => {
+    let clock = 1000;
+    let calls = 0;
+    let releaseFirst!: () => void;
+    const firstAsked = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let continueFirst!: () => void;
+    const gateFirst = new Promise<void>((resolve) => {
+      continueFirst = resolve;
+    });
+    const f = fake(async (prompt) => {
+      calls++;
+      if (calls === 1) {
+        releaseFirst();
+        await gateFirst;
+      }
+      if (isFinal(prompt)) return json({ reactions: [], interest: 2, overall: "完走", best: null, worst: null, recommend: 3 });
+      if (isChoice(prompt)) return json({ reactions: [], interest: 2, choice: { pick: 1, reason: "進む" } });
+      return json({ reactions: [], interest: 2 });
+    }, { now: () => clock });
+    const r = new PlaytestRunner(root, f.host);
+    const res = await r.start(START_OPTIONS);
+    expect(res.started).toBe(true);
+    const id = res.started ? res.id : "";
+    await firstAsked;
+    clock += 500;
+    // 一時停止を指示（進行中の 1 回目が終わったあと、2 回目の前で止まる）
+    r.pause(id);
+    expect(r.state().runs[0]?.status).toBe("paused");
+    expect(r.state().running).toBe(id);
+    continueFirst();
+    // 1 回目の回答が終わっても、一時停止中なので 2 回目は呼ばれない
+    await new Promise((done) => setTimeout(done, 40));
+    expect(calls).toBe(1);
+    // 一時停止中に 10 秒経過しても ms は増えない
+    clock += 10_000;
+    expect(r.state().runs[0]?.ms).toBe(500);
+    // 再開すると最後まで完走する
+    r.unpause(id);
+    expect(r.state().runs[0]?.status).toBe("running");
+    clock += 300;
+    await r.settled();
+    const done = await r.view(id);
+    expect(done.status).toBe("done");
+    expect(done.ms).toBe(800);
+    expect(calls).toBeGreaterThan(1);
+  });
+
+  it("一時停止中でも中止でき、届いた分の反応を残して cancelled で終わる", async () => {
+    let calls = 0;
+    let releaseFirst!: () => void;
+    const firstAsked = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let continueFirst!: () => void;
+    const gateFirst = new Promise<void>((resolve) => {
+      continueFirst = resolve;
+    });
+    const f = fake(async (prompt) => {
+      calls++;
+      if (calls === 1) {
+        releaseFirst();
+        await gateFirst;
+      }
+      if (isFinal(prompt)) return json({ reactions: [], interest: 2, overall: "完走", best: null, worst: null, recommend: 3 });
+      if (isChoice(prompt)) return json({ reactions: [{ page: 1, kind: "moved", text: "いい" }], interest: 3, choice: { pick: 1, reason: "進む" } });
+      return json({ reactions: [], interest: 2 });
+    });
+    const r = new PlaytestRunner(root, f.host);
+    const res = await r.start(START_OPTIONS);
+    expect(res.started).toBe(true);
+    const id = res.started ? res.id : "";
+    await firstAsked;
+    r.pause(id);
+    continueFirst();
+    await new Promise((done) => setTimeout(done, 40));
+    expect(calls).toBe(1);
+    expect(r.state().runs[0]?.status).toBe("paused");
+    // 一時停止中に中止
+    r.cancel(id);
+    await r.settled();
+    const cancelled = await r.view(id);
+    expect(cancelled.status).toBe("cancelled");
+    expect(cancelled.reactions).toHaveLength(1);
+    expect(calls).toBe(1);
   });
 });
 

@@ -15,3 +15,17 @@ export interface AgentPlayResult {
   file: string;
   line: number | null;
 }
+
+export type ImportReportKind = "tyrano" | "renpy" | "ink" | "yarn" | "twine";
+
+/** インポート報告（GET STUDIO_API/import-report）の要約。 */
+export interface ImportReportSummary {
+  /** プロジェクトのルートからの相対パス（import-report.md、renpy-import-report.md など）。 */
+  file: string;
+  /** インポート元の形式。 */
+  kind: ImportReportKind;
+  /** 対応が必要な項目の合計数。 */
+  count: number;
+  /** 依頼の指示に添える先頭の項目。 */
+  items: string[];
+}

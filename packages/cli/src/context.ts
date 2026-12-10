@@ -103,7 +103,7 @@ export interface Flags {
   flags: Map<string, string | true>;
 }
 
-const BOOLEAN_FLAGS = new Set(["count", "update", "json", "settle", "title", "intro", "no-import", "no-verify", "seed-overwrite", "write", "force", "check", "fresh", "zip", "dmg", "github", "strict", "dry-run", "all", "aab", "archive", "upload", "preview", "rebuild", "require-endings", "clear-rerecord", "assets", "no-assets", "fast", "log", "shots", "untranslated", "changed", "stamp-ids", "lines", "feedback", "only-used", "resume", "no-audio", "auto", "endings", "screens", "portrait", "landscape", "line"]);
+const BOOLEAN_FLAGS = new Set(["count", "update", "json", "settle", "title", "intro", "no-import", "no-verify", "seed-overwrite", "write", "force", "check", "fresh", "zip", "dmg", "github", "strict", "dry-run", "all", "aab", "archive", "upload", "preview", "rebuild", "require-endings", "clear-rerecord", "assets", "no-assets", "fast", "log", "shots", "untranslated", "changed", "stamp-ids", "lines", "feedback", "only-used", "resume", "no-audio", "auto", "endings", "screens", "portrait", "landscape", "line", "no-studio"]);
 
 /** booleans は値を取らない旗の名前（既定は lim の各コマンドのもの。lim new の --title は値を取る）。 */
 export function parseFlags(argv: string[], booleans: ReadonlySet<string> = BOOLEAN_FLAGS): Flags {

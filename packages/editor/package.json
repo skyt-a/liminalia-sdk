@@ -1,6 +1,6 @@
 {
   "name": "@liminalia/editor",
-  "version": "0.13.1",
+  "version": "0.13.2",
   "private": true,
   "type": "module",
   "description": "制作画面（Liminalia Studio）と VS Code の拡張機能が共有する、画面を持たない部品。名前の付け替えとその追従、ここからテストプレイ、開発サーバーとのやり取りの形、動いている制作画面の見つけ方",
@@ -9,6 +9,7 @@
     "./protocol": "./src/protocol.ts",
     "./protocol-sweep": "./src/protocol/sweep.ts",
     "./scene-markers": "./src/scene-markers.ts",
+    "./direction-memos": "./src/direction-memos.ts",
     "./stage-positions": "./src/stage-positions.ts",
     "./sweep": "./src/sweep.ts",
     "./running": "./src/running.ts",
@@ -34,9 +35,9 @@
     "./rewrite": "./src/rewrite.ts"
   },
   "dependencies": {
-    "@liminalia/lang": "0.13.1",
-    "@liminalia/project": "0.13.1",
-    "@liminalia/runtime": "0.13.1"
+    "@liminalia/lang": "0.13.2",
+    "@liminalia/project": "0.13.2",
+    "@liminalia/runtime": "0.13.2"
   },
   "repository": {
     "type": "git",

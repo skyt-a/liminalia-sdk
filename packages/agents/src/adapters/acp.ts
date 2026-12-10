@@ -46,9 +46,12 @@ export async function startAcp(def: AgentDefinition, start: SessionStart): Promi
       // 許可の求めの toolCall は一部だけのことがあるので、先に届いた tool_call の中身（種類、場所、入力、提案）と重ねる
       const seen = toolCalls.get(String(tool.toolCallId ?? "")) ?? {};
       const full: Record<string, unknown> = { ...seen, ...Object.fromEntries(Object.entries(tool).filter(([, v]) => v !== undefined && v !== null)) };
-      const kind = approvalKind(typeof full.kind === "string" ? full.kind : toolKinds.get(String(tool.toolCallId ?? "")));
+      const rawKind = approvalKind(typeof full.kind === "string" ? full.kind : toolKinds.get(String(tool.toolCallId ?? "")));
       const paths = acpPaths(full);
-      const mcpTool = start.mcp ? acpProjectMcpTool(full, start.mcp.name, kind, start.readOnlyMcpTools) : null;
+      const mcpTool = start.mcp ? acpProjectMcpTool(full, start.mcp.name, rawKind, start.readOnlyMcpTools) : null;
+      const command = rawKind === "command" ? acpCommand(full.rawInput) : null;
+      // agy 1.5.27 などは call_mcp_tool を kind: "execute" で送る（コマンド文字列は無い）。プロジェクト MCP と確定できればツール扱いに直す
+      const kind = rawKind === "command" && mcpTool && !command ? "tool" : rawKind;
       const options: ApprovalOption[] = [];
       if (Array.isArray(params.options)) for (const option of params.options) {
         if (!option || typeof option.optionId !== "string" || !option.optionId) continue;
@@ -69,7 +72,6 @@ export async function startAcp(def: AgentDefinition, start: SessionStart): Promi
       const key = `a${++approvalCount}`;
       approvals.set(key, id);
       const detail = toolDetail(full, start.cwd);
-      const command = kind === "command" ? acpCommand(full.rawInput) : null;
       const edit = acpEdit(full.content, start.cwd);
       const title = String(tool.title ?? full.title ?? tool.toolCallId ?? "道具を使う許可");
       const description = acpDescription(full, command, title);
@@ -111,7 +113,7 @@ export async function startAcp(def: AgentDefinition, start: SessionStart): Promi
         const status = String(u.status ?? "");
         // 終わった道具は忘れる（許可の求めは、終わる前に来る）
         if (status === "completed" || status === "failed") toolCalls.delete(id);
-        else toolCalls.set(id, { ...(toolCalls.get(id) ?? {}), ...Object.fromEntries(["kind", "title", "name", "toolName", "_meta", "locations", "rawInput", "content"].filter((k) => u[k] !== undefined && u[k] !== null).map((k) => [k, u[k]])) });
+        else toolCalls.set(id, { ...(toolCalls.get(id) ?? {}), ...Object.fromEntries(["kind", "title", "name", "toolName", "_meta", "locations", "rawInput", "args", "content"].filter((k) => u[k] !== undefined && u[k] !== null).map((k) => [k, u[k]])) });
       }
       const status = String(u.status ?? (kind === "tool_call" ? "pending" : "in_progress"));
       emit({
@@ -342,6 +344,19 @@ export function acpProjectMcpTool(
   kind: "edit" | "command" | "tool" | "read",
   readOnlyTools?: readonly string[],
 ): string | null {
+  // call_mcp_tool 形式（rawInput / args に ServerName・ToolName を持ち、コマンド文字列は無い）
+  const input = full.rawInput && typeof full.rawInput === "object"
+    ? (full.rawInput as Record<string, unknown>)
+    : full.args && typeof full.args === "object"
+      ? (full.args as Record<string, unknown>)
+      : null;
+  if (input && !acpCommand(input)) {
+    const server = [input.ServerName, input.serverName, input.server_name].find((v): v is string => typeof v === "string" && v.trim() !== "");
+    const tool = [input.ToolName, input.toolName, input.tool_name].find((v): v is string => typeof v === "string" && v.trim() !== "");
+    if (server && tool && server.trim().toLowerCase() === mcpName.toLowerCase() && /^[\w-]+$/.test(tool.trim())) {
+      return `${mcpName.toLowerCase()}.${tool.trim().toLowerCase()}`;
+    }
+  }
   const meta = full._meta && typeof full._meta === "object" ? (full._meta as Record<string, unknown>) : null;
   const cc = meta?.claudeCode && typeof meta.claudeCode === "object" ? (meta.claudeCode as Record<string, unknown>) : null;
   const nameCandidates = [meta?.toolName, meta?.tool_name, cc?.toolName, full.toolName, full.name].filter((v): v is string => typeof v === "string" && v.trim() !== "");
