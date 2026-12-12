@@ -82,7 +82,7 @@
       }
     },
     "featureProfile": {
-      "description": "機能の構成。\"minimal\" は基本機能だけを有効にし、専門の画面やジャンル別コマンドは公式プラグインで追加する。\n省略時（既存作品との互換）は \"full\"。",
+      "description": "旧バージョンの機能構成指定（後方互換のため受理のみ。現在はすべての標準コマンドと制作ツールが本体で有効）。",
       "enum": [
         "minimal",
         "full"
@@ -1384,8 +1384,66 @@
               },
               "additionalProperties": false
             },
+            "imageWidth": {
+              "description": "絵のボタンの幅（px。書くとこの幅で、高さは絵の縦横比から出す。書かなければ既定の 44×28 に収める）。",
+              "type": "number"
+            },
             "activeImages": {
               "description": "オート・スキップが動いている間の絵。",
+              "type": "object",
+              "properties": {
+                "auto": {},
+                "quick-save": {},
+                "quick-load": {},
+                "save": {},
+                "load": {},
+                "skip": {},
+                "rollback": {},
+                "rollforward": {},
+                "prev-choice": {},
+                "next-choice": {},
+                "next-unread": {},
+                "backlog": {},
+                "replay-voice": {},
+                "items": {},
+                "config": {},
+                "help": {},
+                "screenshot": {},
+                "hide": {},
+                "title": {},
+                "fullscreen": {}
+              },
+              "additionalProperties": false
+            },
+            "hoverImages": {
+              "description": "ホバー（指では触れている間）の絵。",
+              "type": "object",
+              "properties": {
+                "auto": {},
+                "quick-save": {},
+                "quick-load": {},
+                "save": {},
+                "load": {},
+                "skip": {},
+                "rollback": {},
+                "rollforward": {},
+                "prev-choice": {},
+                "next-choice": {},
+                "next-unread": {},
+                "backlog": {},
+                "replay-voice": {},
+                "items": {},
+                "config": {},
+                "help": {},
+                "screenshot": {},
+                "hide": {},
+                "title": {},
+                "fullscreen": {}
+              },
+              "additionalProperties": false
+            },
+            "pressedImages": {
+              "description": "押している間の絵。",
               "type": "object",
               "properties": {
                 "auto": {},

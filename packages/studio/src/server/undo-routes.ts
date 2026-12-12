@@ -126,6 +126,7 @@ export const WRITE_ROUTES: Readonly<Record<string, UndoKind>> = {
   "POST /agents/plan/update": "none", // 計画の記録を直す（作品は書かない）
   "POST /agents/plan/start": "none", // 子が作業コピーで動く（作品は書かない。取り込みは「反映」の口で、台本の変更履歴に前の版が残る）
   "POST /agents/plan/stop": "none", // 動いている子を止める（作品は書かない）
+  "POST /agents/plan/retry": "none", // 失敗または中止した子を別の作業コピーで動かし直す（作品は書かない）
   "POST /reviews/replay": "none", // 独立したプレイヤーで記録を再生する
   "POST /reviews/shot": "none", // コメントに付けたスクリーンショットは、コメントと一緒に、その画面で消す
   "POST /reviews/import": "none", // 取り込んだ指摘は、レビューの画面で消す

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { castAssetReferences, castProblems, resolveVariant, spriteProblem, variantLayers, variantPreview, type CastEntry } from "../src/index.ts";
+import { castAssetReferences, castProblems, resolveVariant, spriteProblem, variantLayers, variantPlacements, variantPreview, type CastEntry } from "../src/index.ts";
 
 const yui: CastEntry = {
   appearances: {
@@ -68,3 +68,47 @@ describe("パーツ合成の立ち絵", () => {
     expect(castProblems({ yui: { appearances: {}, text: "red" } as unknown as CastEntry }).map((p) => p.message)).toEqual(["キャラクター yui の text は { color, font, italic } で書きます"]);
   });
 });
+describe("パーツの位置（層の絵の x・y）", () => {
+  const placed: CastEntry = {
+    appearances: {
+      uniform: {
+        layers: [
+          { name: "body", options: { uniform: "yui/body_uniform.png" }, default: "uniform" },
+          { name: "face", options: { smile: { image: "yui/face_smile.png", x: 120, y: 80 }, plain: { image: "yui/face_plain.png" } } },
+        ],
+        variants: {
+          normal: { image: "", parts: {} },
+          smile: { image: "", parts: { face: "smile" } },
+        },
+      },
+    },
+  };
+
+  it("層の絵の置き場を下から順に返す。パスだけの絵は (0, 0)", () => {
+    const set = placed.appearances.uniform!;
+    expect(variantPlacements(set, set.variants.smile!)).toEqual([
+      { path: "yui/body_uniform.png", x: 0, y: 0 },
+      { path: "yui/face_smile.png", x: 120, y: 80 },
+    ]);
+    // x・y は省ける（0 と同じ）
+    expect(variantPlacements(set, resolveVariant(placed, "", "+plain").variant!)).toEqual([
+      { path: "yui/body_uniform.png", x: 0, y: 0 },
+      { path: "yui/face_plain.png", x: 0, y: 0 },
+    ]);
+    // パスだけの一覧は今までどおり
+    expect(variantLayers(set, set.variants.smile!)).toEqual(["yui/body_uniform.png", "yui/face_smile.png"]);
+  });
+
+  it("形を確かめ、絵を素材に入れる", () => {
+    expect(castProblems({ yui: placed })).toEqual([]);
+    expect(castAssetReferences({ yui: placed }).map((r) => r.path)).toContain("yui/face_smile.png");
+    const bad = structuredClone(placed);
+    const face = bad.appearances.uniform!.layers![1]!;
+    face.options.smile = { image: "" } as never;
+    face.options.plain = { image: "yui/face_plain.png", x: "left" } as never;
+    expect(castProblems({ yui: bad }).map((p) => p.message)).toEqual([
+      expect.stringContaining("layers の 2 番目"),
+    ]);
+  });
+});
+

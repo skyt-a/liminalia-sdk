@@ -177,7 +177,7 @@ function vibrate(ctx: RenderContext, a: Args): void {
 /** TyranoScript のレイヤー一つ分の要素（fg0 は立ち絵の層も含む）。 */
 function layerEls(ctx: RenderContext, layer: string): HTMLElement[] {
   if (layer === "base") return [ctx.layers.background];
-  if (layer === "fg0") return [ctx.layers.sprites, imageLayer(ctx, "fg0")];
+  if (layer === "fg0") return [ctx.layers.sprites];
   return [imageLayer(ctx, layer)];
 }
 

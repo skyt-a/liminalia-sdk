@@ -1,3 +1,4 @@
+import { CLIENT_VERSION } from "../env.ts";
 import { jsonRpc, LATER, RpcError, SAFE_MCP_TOOLS, startLineProcess, withTimeout } from "../rpc.ts";
 import { approvalLevel } from "../approval.ts";
 import { proposal, shortPath, unifiedToPair, type EditProposal } from "./edit-proposal.ts";
@@ -26,7 +27,7 @@ const APPROVAL_OPTIONS: ApprovalOption[] = [
 ];
 
 export async function startCodex(def: AgentDefinition, start: SessionStart): Promise<AgentSession> {
-  const proc = startLineProcess(def.command, def.args, { cwd: start.cwd, env: { ...start.env, ...def.env } });
+  const proc = startLineProcess(def.command, def.args, { cwd: start.cwd, env: start.env, overrides: def.env });
   const rpc = jsonRpc(proc, { jsonrpcField: false });
   const emit = start.onEvent;
   const approvals = new Map<string, string | number>();
@@ -141,23 +142,32 @@ export async function startCodex(def: AgentDefinition, start: SessionStart): Pro
 
   let info: { name?: string; version?: string } = {};
   try {
-    const init = await withTimeout(rpc.request<{ userAgent?: string }>("initialize", { clientInfo: { name: "liminalia_studio", title: "Liminalia Studio", version: "1" }, capabilities: null }), START_TIMEOUT, "Codex の起動（initialize）");
+    const init = await withTimeout(rpc.request<{ userAgent?: string }>("initialize", { clientInfo: { name: "liminalia_studio", title: "Liminalia Studio", version: CLIENT_VERSION }, capabilities: null }), START_TIMEOUT, "Codex の起動（initialize）");
     rpc.notify("initialized");
     if (init.userAgent) info = { name: "Codex", version: init.userAgent };
     const config: Record<string, unknown> = {};
     if (start.mcp) config[`mcp_servers.${start.mcp.name}`] = { command: start.mcp.command, args: start.mcp.args, env: start.mcp.env };
+    const threadParams = {
+      cwd: start.cwd,
+      sandbox: start.readOnly ? "read-only" : "workspace-write",
+      // 「毎回尋ねる」は untrusted（作業コピーの中の編集も尋ねる）。ほかは on-request（「すべて任せる」は作業の側で答える）
+      approvalPolicy: approvalLevel(start.options) === "ask" ? "untrusted" : "on-request",
+      ...(start.options?.model ? { model: start.options.model } : {}),
+      ...(start.options?.serviceTier ? { serviceTier: start.options.serviceTier } : {}),
+      developerInstructions: start.instructions,
+      serviceName: "liminalia_studio",
+      ...(Object.keys(config).length > 0 ? { config } : {}),
+    };
+    const openThread = start.resumeSessionId
+      ? rpc
+          .request<{ thread: { id: string } }>("thread/resume", { threadId: start.resumeSessionId, ...threadParams })
+          .catch(() => {
+            // 前のスレッドが再開できないときは新規スレッドで始める
+            return rpc.request<{ thread: { id: string } }>("thread/start", threadParams);
+          })
+      : rpc.request<{ thread: { id: string } }>("thread/start", threadParams);
     const started = await withTimeout(
-      rpc.request<{ thread: { id: string } }>("thread/start", {
-        cwd: start.cwd,
-        sandbox: start.readOnly ? "read-only" : "workspace-write",
-        // 「毎回尋ねる」は untrusted（作業コピーの中の編集も尋ねる）。ほかは on-request（「すべて任せる」は作業の側で答える）
-        approvalPolicy: approvalLevel(start.options) === "ask" ? "untrusted" : "on-request",
-        ...(start.options?.model ? { model: start.options.model } : {}),
-        ...(start.options?.serviceTier ? { serviceTier: start.options.serviceTier } : {}),
-        developerInstructions: start.instructions,
-        serviceName: "liminalia_studio",
-        ...(Object.keys(config).length > 0 ? { config } : {}),
-      }),
+      openThread,
       START_TIMEOUT,
       "作業の始まり（thread/start）",
     );
@@ -173,6 +183,9 @@ export async function startCodex(def: AgentDefinition, start: SessionStart): Pro
   return {
     capabilities,
     info,
+    get providerSessionId() {
+      return threadId || undefined;
+    },
     prompt(text, attachments) {
       const imageInputs: ({ type: "localImage"; path: string } | { type: "image"; url: string })[] = [];
       const sentImages = new Set<PromptAttachment>();
@@ -291,7 +304,7 @@ export async function codexProbe(command: string, env: Record<string, string | u
   const proc = startLineProcess(command, ["app-server"], { cwd, env });
   const rpc = jsonRpc(proc, { jsonrpcField: false });
   try {
-    await withTimeout(rpc.request("initialize", { clientInfo: { name: "liminalia_studio", title: "Liminalia Studio", version: "1" }, capabilities: null }), 15_000, "Codex の起動");
+    await withTimeout(rpc.request("initialize", { clientInfo: { name: "liminalia_studio", title: "Liminalia Studio", version: CLIENT_VERSION }, capabilities: null }), 15_000, "Codex の起動");
     rpc.notify("initialized");
     const [models, account] = await Promise.all([
       // 一覧を取れなければ選ばせない（既定のモデルで動く）

@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { applyUiTheme, COMMAND_META, MEDIA_EXTENSIONS, themeFitsScreen, UI_THEMES, type UiConfig } from "@liminalia/lang";
-import { copyUiThemeAssets, listUiThemes, loadProject } from "@liminalia/project";
+import { copyUiThemeAssets, listUiThemes, loadProject, RETIRED_BUILTIN_PLUGINS } from "@liminalia/project";
 import { TASK_ATTACHMENTS_DIR } from "@liminalia/editor/agent-types";
 import { containedPath } from "@liminalia/project/contained-path";
 import { readCatalog } from "@liminalia/studio/catalog";
@@ -143,12 +143,52 @@ function isTaskAttachment(dir: string, file: string): boolean {
   return realpathSync.native(file) === join(root, TASK_ATTACHMENTS_DIR, rel);
 }
 
+/** 複数ファイルをまとめて読む検査や書き出しにも、作業コピーの範囲を適用する。リンク先へは再帰しない。 */
+function checkWorkcopyLinks(root: string, dir = root): void {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) checkWorkcopyLinks(root, join(dir, entry.name));
+    else if (entry.isSymbolicLink() && !containedPath(root, join(dir, entry.name))) {
+      throw new ToolError("作業コピーの外を指すリンクがあります");
+    }
+  }
+}
+
+/** LIMINALIA_MCP_PROFILE=scenario のときにスキーマ注入を省く、画面テンプレート・プラグイン生成・翻訳・書き出し・動画系の重い道具。 */
+const FULL_ONLY_MCP_TOOLS: ReadonlySet<string> = new Set([
+  "open_studio",
+  "create_project",
+  "list_projects",
+  "build",
+  "set_theme",
+  "install_plugin",
+  "create_plugin",
+  "list_screens",
+  "screen_shot",
+  "copy_screen",
+  "read_screen_files",
+  "write_screen_file",
+  "diff_screen",
+  "i18n_sync",
+  "read_translation",
+  "write_translation",
+  "voice_script",
+  "migrate",
+  "record_video",
+  "read_crash_report",
+]);
+
 export class McpServer {
+  private readonly workcopy = process.env.LIMINALIA_AGENT_WORKCOPY;
+  private readonly profile = process.env.LIMINALIA_MCP_PROFILE;
+  private readonly realWorkcopy = this.workcopy ? realpathSync.native(this.workcopy) : undefined;
+  private readonly allTools: Tool[];
   private readonly tools: Tool[];
   private readonly servers = new Map<string, { child: ChildProcess; url: string }>();
 
   constructor(private readonly roots: string[]) {
-    this.tools = this.defineTools();
+    if (this.workcopy) this.roots = [resolve(this.workcopy)];
+    this.allTools = this.defineTools().filter((tool) => !this.workcopy || !["open_studio", "create_project"].includes(tool.name));
+    this.tools = this.profile === "scenario" ? this.allTools.filter((tool) => !FULL_ONLY_MCP_TOOLS.has(tool.name)) : this.allTools;
   }
 
   /** 作品のフォルダ（置き場の中にあり、liminalia.json がある）。 */
@@ -156,8 +196,10 @@ export class McpServer {
     const spec = need(args, "project");
     const candidates = isAbsolute(spec) ? [resolve(spec)] : this.roots.map((r) => resolve(r, spec));
     for (const dir of candidates) {
-      if (!this.roots.some((r) => inside(r, dir))) continue;
-      if (existsSync(join(dir, "liminalia.json"))) return dir;
+      if (this.workcopy && dir !== resolve(this.workcopy)) continue;
+      const config = join(dir, "liminalia.json");
+      if (!this.roots.some((root) => containedPath(root, dir) && containedPath(root, config))) continue;
+      if (existsSync(config)) return dir;
     }
     if (isAbsolute(spec) && !this.roots.some((r) => inside(r, resolve(spec)))) throw new ToolError(`プロジェクトの保存先（${this.roots.join("、")}）の外は扱えません: ${spec}`);
     throw new ToolError(`プロジェクトが見つかりません: ${spec}（list_projects でプロジェクト名を確認してください）`);
@@ -168,7 +210,7 @@ export class McpServer {
     const name = file.replace(/\\/g, "/").replace(/^scenario\//, "").replace(/\.lim$/, "");
     const base = loadProject(dir).paths.scenario;
     const path = resolve(base, `${name}.lim`);
-    if (!inside(base, path) || name === "" || name.split("/").some((p) => p === "" || p === "." || p === ".." || p.startsWith("."))) throw new ToolError(`シナリオは scenario/ の中の .lim だけを扱えます: ${file}`);
+    if (!containedPath(dir, path) || !containedPath(base, path) || name === "" || name.split("/").some((p) => p === "" || p === "." || p === ".." || p.startsWith("."))) throw new ToolError(`シナリオは scenario/ の中の .lim だけを扱えます: ${file}`);
     return { name, path };
   }
 
@@ -220,6 +262,7 @@ export class McpServer {
 
   /** その作品を開いている制作画面（制作アプリか lim studio。作品の .liminalia/studio-server.json）。無ければ null。 */
   private async running(dir: string) {
+    if (this.workcopy) return null;
     const { findRunningStudio } = await import("@liminalia/studio/running");
     return findRunningStudio(dir);
   }
@@ -260,7 +303,7 @@ export class McpServer {
 
   private defineTools(): Tool[] {
     const project = PROJECT_PARAM;
-    const workcopy = process.env.LIMINALIA_AGENT_WORKCOPY;
+    const workcopy = this.workcopy;
     return [
       queryTool((args) => this.project(args), (args) => this.limResult(args)),
       {
@@ -268,10 +311,14 @@ export class McpServer {
         description: both("プロジェクトの保存先にある Liminalia プロジェクトの一覧を返す。", "Lists the Liminalia projects in the project root."),
         inputSchema: { type: "object", properties: {} },
         run: async () => {
+          if (workcopy) return text(this.project({ project: "." }));
           const found: string[] = [];
           for (const root of this.roots) {
             if (!existsSync(root)) continue;
-            for (const name of readdirSync(root)) if (existsSync(join(root, name, "liminalia.json"))) found.push(join(root, name));
+            for (const name of readdirSync(root)) {
+              const file = join(root, name, "liminalia.json");
+              if (containedPath(root, file) && existsSync(file)) found.push(join(root, name));
+            }
           }
           return text(found.length ? found.join("\n") : `プロジェクトはまだありません（保存先: ${this.roots.join("、")}）。create_project で作成できます。`);
         },
@@ -317,14 +364,14 @@ export class McpServer {
         run: async (args) => {
           const dir = this.project(args);
           const walk = (base: string, depth: number): string[] => {
-            if (!existsSync(base)) return [];
+            if (!containedPath(dir, base) || !existsSync(base)) return [];
             return readdirSync(base).flatMap((n) => {
               const p = join(base, n);
-              if (n.startsWith(".")) return [];
+              if (n.startsWith(".") || !containedPath(dir, p)) return [];
               return statSync(p).isDirectory() ? (depth > 0 ? walk(p, depth - 1) : []) : [relative(dir, p).split(sep).join("/")];
             });
           };
-          const cast = existsSync(join(dir, "cast.json")) ? Object.keys((JSON.parse(readFileSync(join(dir, "cast.json"), "utf8")) as { cast?: Record<string, unknown> }).cast ?? {}) : [];
+          const cast = containedPath(dir, join(dir, "cast.json")) && existsSync(join(dir, "cast.json")) ? Object.keys((JSON.parse(readFileSync(join(dir, "cast.json"), "utf8")) as { cast?: Record<string, unknown> }).cast ?? {}) : [];
           return text([`プロジェクト: ${dir}`, "", "# シナリオ", ...walk(join(dir, "scenario"), 4), "", "# 素材", ...walk(join(dir, "assets"), 4), "", "# キャスト", cast.join("、") || "（なし）"].join("\n"));
         },
       },
@@ -654,6 +701,7 @@ export class McpServer {
             return text(items.length ? items.map((i) => `${i.entry.id}: ${i.entry.name} — ${i.entry.description}${i.dir || i.download ? "" : "（フォルダが見つかりません）"}`).join("\n") : "公式のプラグインの一覧が見つかりません");
           }
           if (!this.roots.some((root) => containedPath(root, dir))) throw new ToolError("プラグインはプロジェクトの保存先の中にだけインストールできます");
+          if (RETIRED_BUILTIN_PLUGINS.has(id)) return text(`${id} は Liminalia 本体に標準搭載されているため、プラグインのインストールは不要です。`);
           const { installPlugin } = await studio();
           const result = await installPlugin(dir, id);
           return text(`${id} を入れました（${result.spec}）。Studio を開き直すと使えます。`);
@@ -728,6 +776,7 @@ export class McpServer {
         run: async (args) => {
           const dir = this.project(args);
           const from = need(args, "file");
+          if (workcopy && !containedPath(workcopy, from)) throw new ToolError("作業コピーの外の素材は読み込めません");
           if (!isAbsolute(from) || !existsSync(from) || !statSync(from).isFile()) throw new ToolError(`ファイルが見つかりません（絶対パスで指定してください）: ${from}`);
           const kind = need(args, "kind");
           // inputSchema の enum は呼ぶ側が守るとは限らないので、ここでも照らす（kind に .. を入れて置き場の外へ書かせない）
@@ -824,9 +873,14 @@ export class McpServer {
       case "tools/list":
         return reply({ tools: this.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
       case "tools/call": {
-        const tool = this.tools.find((t) => t.name === msg.params?.name);
+        const tool = this.allTools.find((t) => t.name === msg.params?.name);
         if (!tool) return fail(-32602, `ツールがありません: ${String(msg.params?.name)}`);
         try {
+          if (this.workcopy) {
+            if (realpathSync.native(this.workcopy) !== this.realWorkcopy) throw new ToolError("作業コピーの場所が変わりました");
+            // 単一のシナリオは scenarioName が実体を確かめる。複数ファイルを扱う処理だけ全体を調べる。
+            if (!["read_scenario", "scenario_guide", "list_projects"].includes(tool.name)) checkWorkcopyLinks(this.workcopy);
+          }
           return reply(await tool.run((msg.params?.arguments as Record<string, unknown> | undefined) ?? {}));
         } catch (e) {
           return reply(text(e instanceof Error ? e.message : String(e), true));

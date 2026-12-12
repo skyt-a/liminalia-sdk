@@ -38,6 +38,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("計画（ブラウザ）", 
     // 親が分けて、確認を待つ。サブタスクの四つの行と、始める操作が出る
     const plan = mid.locator(".agents-plan");
     await mid.locator('.agents-plan[data-plan="review"]').waitFor({ timeout: 60_000 });
+    expect(await plan.locator("details").first().textContent()).toContain("変数 game.seen と #night を共有");
     const jobs = plan.locator(".agents-job");
     const states = () => jobs.evaluateAll((els) => els.map((e) => e.getAttribute("data-state")));
     expect(await jobs.count()).toBe(4);
@@ -62,7 +63,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("計画（ブラウザ）", 
     // 一つ目のサブタスクは、承認を毎回確認する設定で、素材も書く（画面の外から計画を直す。画面は記録に追いつく）
     const listed = (await (await run.get("agents")).json()) as { tasks: { id: string; plan?: { jobs: { prompt: string; agent?: unknown }[] } }[] };
     const parent = listed.tasks.find((t) => t.plan)!;
-    const edited = parent.plan!.jobs.map((j, i) => (i === 0 ? { ...j, agent: { id: "local:child", options: { approvals: "ask" } }, prompt: `${j.prompt}\n素材: backgrounds/plan_dawn.png` } : j));
+    const edited = parent.plan!.jobs.map((j, i) => (i === 0 ? { ...j, agent: { id: "local:child", options: { approvals: "ask" } }, prompt: `${j.prompt}\n置換: @bg hill_dusk.webp => @bg hill_morning.webp\n素材: backgrounds/plan_dawn.png` } : j));
     expect((await run.post("agents/plan/update", { id: parent.id, jobs: edited })).status).toBe(200);
 
     // 計画を編集: 担当を重ねると、始める操作が押せなくなり、重なりを知らせる
@@ -94,13 +95,18 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("計画（ブラウザ）", 
     await ask.locator("button.primary").click();
     await mid.locator('.agents-plan[data-plan="done"]').waitFor({ timeout: 60_000 });
     expect(await states()).toEqual(["ready", "ready", "ready", "ready"]);
-    expect((await plan.locator(".agents-job-time").allTextContents()).map((t) => t.trim())).toEqual(["+1 −1", "+1 −1", "+1 −1", "+1 −1"]);
+    expect((await plan.locator(".agents-job-time").allTextContents()).map((t) => t.trim())).toEqual(["+2 −2", "+1 −1", "+1 −1", "+1 −1"]);
     expect(await mid.locator(".agents-cmp-wrap .agents-stop-all").count()).toBe(0);
     // まとめて確認: 四つの変更を一つにまとめた変更と、チェック、反映の順
     await side.locator('.agents-plan-summary[data-phase="done"] [data-file="scenario/start.lim"]').waitFor();
     expect((await side.locator(".agents-plan-summary-top .agents-note").textContent())?.trim()).toBe("4 件が確認待ち");
-    expect((await side.locator('[data-file="scenario/start.lim"] .agents-pill').allTextContents()).map((t) => t.trim())).toEqual(["+4", "−4"]);
+    expect((await side.locator('[data-file="scenario/start.lim"] .agents-pill').allTextContents()).map((t) => t.trim())).toEqual(["+5", "−5"]);
     expect(await side.locator(".agents-plan-summary .agent-gate").count()).toBe(1);
+    for (const pane of [plan, side]) {
+      const issues = pane.locator('[data-sec="continuity"]');
+      expect(await issues.innerText()).toMatch(/start#night.*hill_dusk\.webp.*hill_morning\.webp/s);
+      expect(await issues.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    }
     expect((await side.locator(".agents-plan-secrow").allTextContents()).map((t) => t.trim())).toEqual(["担当の重なりなしタスク 1〜4 の担当は重複していません", "1タスク 1、タスク 2、タスク 3、タスク 4 の変更確認待ち"]);
     // まとめた変更のファイルを開くと、差分が出る
     await side.locator('[data-file="scenario/start.lim"] .agents-merge-row').click();

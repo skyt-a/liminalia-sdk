@@ -22,7 +22,7 @@ import { AI_REFERENCES_MAX, GAME_BASE_HEADER, LAN_PROXY_HEADER, PLAY_FROM_ROUTE,
 import { APPROVAL_OPTION_ID } from "@liminalia/editor/agent-types";
 import { RUN_TRIGGERS } from "@liminalia/editor/routine-types";
 import { PLAYTEST_GOAL_STRATEGIES, PLAYTEST_GUIDE_MAX, PLAYTEST_KNOWLEDGE_MAX, PLAYTEST_MAX_RETRIES_LIMIT, PLAYTEST_MODES, PLAYTEST_PERSONA_TEXT, PLAYTEST_PERSONAS } from "@liminalia/editor/playtest-types";
-import { adoptPicks, agentsApi } from "./agents.ts";
+import { adoptPicks, agentsApi, phoneModelOption } from "./agents.ts";
 import { AGENT_ATTACHMENT_FILE_MAX_BYTES } from "./agent-attachments.ts";
 import { selectedLines } from "./agent-selected-lines.ts";
 import { legacyTarget, parseTaskTargets, recordTargets, targetsProject } from "./agent-targets.ts";
@@ -30,9 +30,11 @@ import { adoptedAssets, adoptWithUndo, undoAdopt } from "./agent-adopt.ts";
 import { DraftCache } from "./draft-cache.ts";
 import { draftMap } from "./agent-map.ts";
 import { prepareAgentPlay } from "./agent-play.ts";
+import { planContext } from "./plan/continuity.ts";
 import { parsePlanRequest, planAgents, planFailure, planTask, startPlan } from "./agent-plan.ts";
-import { adoptAssetChanges, adoptedRewriteOf, assetChangeCount, assetChangeFile, assetContext, openDraftPlayImage, listAssetChanges, parseAssetAdopt, restoreOverwritten, rewrittenPair } from "./agent-assets.ts";
-import { phoneAdopt, phoneAnswer, phoneCancel, phoneDiff, phoneDiscard, phoneTasks } from "./phone-agents.ts";
+import { adoptAssetChanges, adoptedRewriteOf, assetChangeCount, assetChangeFile, assetContext, automaticAssetAdoptItems, openDraftPlayImage, listAssetChanges, parseAssetAdopt, restoreOverwritten, rewrittenPair } from "./agent-assets.ts";
+import { PHONE_TASK_ACTIONS } from "../phone-agents.ts";
+import { inPlan, PHONE_DENIED, phoneAdopt, phoneAnswer, phoneCancel, phoneDiff, phoneDiscard, phoneTasks } from "./phone-agents.ts";
 import { characterMissing, parseCharacterAsk, parseCharacterReach, parseConsultRequest } from "./consult-request.ts";
 import { compareKnowledge, savedKnowledge } from "./character/knowledge.ts";
 import { applyLore, extractLore, loreEnabled, parseLoreEdits, parseLoreScope, readLore, setLoreIgnored } from "./lore-harvest.ts";
@@ -309,6 +311,35 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
   };
   /** AI に任せる（server/agents.ts）。仕事が進むたびに画面へ知らせる。 */
   const agents = agentsApi(project, () => open(), (task) => announce({ type: "agent-task", task }));
+  const REQUEST_ID_TTL_MS = 120_000;
+  const REQUEST_ID_MAX = 128;
+  const recentRequests = new Map<string, { expiresAt: number; promise: Promise<import("@liminalia/editor/agent-types").TaskRecord[]> }>();
+  const runIdempotent = (
+    scope: string,
+    rawId: unknown,
+    work: () => Promise<import("@liminalia/editor/agent-types").TaskRecord[]>,
+  ): Promise<import("@liminalia/editor/agent-types").TaskRecord[]> => {
+    const id = typeof rawId === "string" && /^[\w:-]{4,128}$/.test(rawId) ? rawId : null;
+    if (!id) return work();
+    const now = Date.now();
+    for (const [k, v] of recentRequests) {
+      if (v.expiresAt <= now) recentRequests.delete(k);
+    }
+    const key = `${scope}:${id}`;
+    const hit = recentRequests.get(key);
+    if (hit) return hit.promise;
+    while (recentRequests.size >= REQUEST_ID_MAX) {
+      const firstKey = recentRequests.keys().next().value;
+      if (firstKey === undefined) break;
+      recentRequests.delete(firstKey);
+    }
+    const promise = work().catch((e: unknown) => {
+      recentRequests.delete(key);
+      throw e;
+    });
+    recentRequests.set(key, { expiresAt: now + REQUEST_ID_TTL_MS, promise });
+    return promise;
+  };
   /** 記録に出す口（configureServer で Vite の記録につなぐ）。 */
   let note: (text: string) => void = (text) => console.warn(text);
   const open = () => {
@@ -409,6 +440,7 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
             }
             if (req.method === "GET") return send(res, 200, playFromPage(playFrom.get(url.searchParams.get("id")), url.searchParams.get("start"), url.searchParams.get("skip")), "text/html; charset=utf-8");
           }
+          const remote = req.headers[LAN_PROXY_HEADER] === "1";
           const route = `${req.method ?? "GET"} ${path.slice(STUDIO_API.length)}`;
           const ws = await open();
           // この画面の頼みとして台本を書く（書いた台本を、ほかの画面にだけ読み直させる。STUDIO_WINDOW_HEADER）
@@ -1000,14 +1032,22 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
               return json(res, 200, readStudioState(project));
             case "PUT /studio-state": {
               const body = await readJson<{ state?: unknown }>(req);
+              if (remote && body.state && typeof body.state === "object") {
+                const current = readStudioState(project);
+                const state = body.state as Record<string, unknown>;
+                for (const key of ["aiApprovalRules", "aiApprovalDefault", "aiAgents", "aiRecipes", "aiInstructionsInTasks", "aiConsult"] as const) state[key] = current[key];
+              }
               return json(res, 200, writeStudioState(project, body.state));
             }
             case "GET /agents": {
               if (!agents.enabled) return json(res, 200, { enabled: false, reason: agents.reason, agents: [], tasks: [] });
               const view = url.searchParams.get("view");
-              if (view === "catalog") return json(res, 200, { agents: await agents.catalog() });
+              const visible = (entries: ReturnType<typeof agents.knownCatalog>) => remote
+                ? entries.filter((a) => a.protocol !== "cli").map(({ id, name, protocol, source, found }) => ({ id, name, protocol, source, found: found ? name : null, command: "", args: [] }))
+                : entries;
+              if (view === "catalog") return json(res, 200, { agents: visible(await agents.catalog()) });
               const entries = view === "session" ? agents.knownCatalog() : await agents.catalog(url.searchParams.get("refresh") === "1");
-              return json(res, 200, { enabled: true, scenario: agents.scenario, entry: project.config.entry, agents: entries, tasks: agents.manager().list(), ...(view === "session" && !agents.registryLoaded ? { catalogPending: true } : {}) });
+              return json(res, 200, { enabled: true, scenario: agents.scenario, entry: project.config.entry, agents: visible(entries), tasks: agents.manager().list(), ...(view === "session" && !agents.registryLoaded ? { catalogPending: true } : {}) });
             }
             case "POST /agents/attachments": {
               if (!agents.enabled) throw new StudioError(403, "この作品では AI に任せる機能を使えません（制限付きで開いています）");
@@ -1017,53 +1057,72 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
               return json(res, 200, agents.attachments.save(name, mime, raw));
             }
             case "POST /agents/tasks": {
-              const body = await readJson<{ prompt?: unknown; agents?: unknown; target?: unknown; targets?: unknown; attachments?: unknown; blind?: unknown; thread?: unknown; character?: unknown }>(req);
+              const body = await readJson<{ prompt?: unknown; agents?: unknown; target?: unknown; targets?: unknown; attachments?: unknown; blind?: unknown; thread?: unknown; character?: unknown; requestId?: unknown }>(req);
               if (typeof body.prompt !== "string" || body.prompt.trim() === "") return json(res, 400, { error: "prompt を送ってください" });
               if (!Array.isArray(body.agents) || body.agents.length === 0 || body.agents.length > 6) return json(res, 400, { error: "agents（1〜6 件）を送ってください" });
-              // 名前だけか、{ id, options }（項目を選んだとき）。選んだ値は、そのエージェントが出した候補にあるものだけ使う
-              const defs = (await agents.resolvePicks(body.agents)).map((p) => ({ ...p.def, ...(p.options ? { options: p.options, label: p.label ?? "" } : {}) }));
-              const t = body.target as { file?: unknown; line?: unknown; to?: unknown; label?: unknown; attach?: unknown } | undefined;
-              const target = t && typeof t.file === "string" ? { file: t.file, ...(Number.isInteger(t.line) ? { line: t.line as number } : {}), ...(Number.isInteger(t.line) && Number.isInteger(t.to) && (t.to as number) > (t.line as number) ? { to: t.to as number } : {}), ...(typeof t.label === "string" ? { label: t.label } : {}) } : undefined;
-              // 選んだ行の本文を添える（attach が真のとき。頼んだときの保存した台本から取り、記録に持つ。画面は、頼む前に書きかけの分を保存する）
-              // 対象の並び（固定した対象が二つ以上か、行のほかの対象があるとき。形と、知っているものかを確かめる。./agent-targets.ts）
-              const targets = parseTaskTargets(body.targets, targetsProject(project, ws));
-              const attachments = agents.attachments.resolve(body.attachments, { allowBinary: true });
-              // 対象の並びがあるときは、選んだ行の本文は並びの側に持つ（記録に二重に持たない）
-              const text = target && t?.attach === true && targets.length === 0 ? selectedLines((file) => ws.fileText(file).text, target) : undefined;
-              const first = legacyTarget(target ? (text ? { ...target, text } : target) : undefined, targets);
-              const listed = recordTargets(targets);
-              // 続ける依頼（同じ会話の新しい頼み）の id。依頼の id として使えない文字は、無いものとして扱う
-              const thread = typeof body.thread === "string" && /^[\w-]{1,64}$/.test(body.thread) ? body.thread : undefined;
-              let character: import("@liminalia/editor/agent-types").CharacterAsk | undefined;
-              if (body.character !== undefined && body.character !== null) {
-                const ask = parseCharacterAsk(body.character);
-                const castFile = ws.castFile;
-                const entry = (castFile.cast as Record<string, { speaker?: unknown } | undefined>)[ask.id];
-                if (!entry) throw new StudioError(400, characterMissing(ask.id));
-                const own = Object.values(castFile.cast).flatMap((e) => (e && typeof e === "object" && typeof (e as { speaker?: unknown }).speaker === "string" ? [(e as { speaker: string }).speaker] : []));
-                const projectSpeakers = [...new Set([...castFile.speakers, ...own])];
-                const speakers = [...new Set(ask.speakers)].filter((n) => projectSpeakers.includes(n)).slice(0, 8);
-                const display = typeof entry.speaker === "string" && entry.speaker !== "" && entry.speaker !== ask.id ? entry.speaker : speakers.includes(ask.id) || !speakers[0] ? undefined : speakers[0];
-                let until: { file: string; line: number } | undefined;
-                if (ask.until) {
-                  const fileLines = ws.fileText(ask.until.file).text.split("\n").length;
-                  until = { file: ask.until.file, line: Math.max(1, Math.min(ask.until.line, fileLines)) };
+              const promptText = body.prompt;
+              const requestedAgents = body.agents;
+              const tasks = await runIdempotent(`tasks:${remote ? "r" : "l"}`, body.requestId, async () => {
+                // 名前だけか、{ id, options }（項目を選んだとき）。選んだ値は、そのエージェントが出した候補にあるものだけ使う
+                const picks = await agents.resolvePicks(requestedAgents, [], remote);
+                const defs = picks.map((p) => {
+                  const options = remote ? { ...p.options, [APPROVAL_OPTION_ID]: "ask" } : p.options;
+                  return { ...p.def, ...(options ? { options, label: p.label ?? "" } : {}) };
+                });
+                const t = body.target as { file?: unknown; line?: unknown; to?: unknown; label?: unknown; attach?: unknown } | undefined;
+                const target = t && typeof t.file === "string" ? { file: t.file, ...(Number.isInteger(t.line) ? { line: t.line as number } : {}), ...(Number.isInteger(t.line) && Number.isInteger(t.to) && (t.to as number) > (t.line as number) ? { to: t.to as number } : {}), ...(typeof t.label === "string" ? { label: t.label } : {}) } : undefined;
+                // 選んだ行の本文を添える（attach が真のとき。頼んだときの保存した台本から取り、記録に持つ。画面は、頼む前に書きかけの分を保存する）
+                // 対象の並び（固定した対象が二つ以上か、行のほかの対象があるとき。形と、知っているものかを確かめる。./agent-targets.ts）
+                const targets = parseTaskTargets(body.targets, targetsProject(project, ws));
+                const attachments = agents.attachments.resolve(body.attachments, { allowBinary: true });
+                // 対象の並びがあるときは、選んだ行の本文は並びの側に持つ（記録に二重に持たない）
+                const text = target && t?.attach === true && targets.length === 0 ? selectedLines((file) => ws.fileText(file).text, target) : undefined;
+                const first = legacyTarget(target ? (text ? { ...target, text } : target) : undefined, targets);
+                const listed = recordTargets(targets);
+                // 続ける依頼（同じ会話の新しい頼み）の id。依頼の id として使えない文字は、無いものとして扱う
+                const thread = typeof body.thread === "string" && /^[\w-]{1,64}$/.test(body.thread) ? body.thread : undefined;
+                let character: import("@liminalia/editor/agent-types").CharacterAsk | undefined;
+                if (body.character !== undefined && body.character !== null) {
+                  const ask = parseCharacterAsk(body.character);
+                  const castFile = ws.castFile;
+                  const entry = (castFile.cast as Record<string, { speaker?: unknown } | undefined>)[ask.id];
+                  if (!entry) throw new StudioError(400, characterMissing(ask.id));
+                  const own = Object.values(castFile.cast).flatMap((e) => (e && typeof e === "object" && typeof (e as { speaker?: unknown }).speaker === "string" ? [(e as { speaker: string }).speaker] : []));
+                  const projectSpeakers = [...new Set([...castFile.speakers, ...own])];
+                  const speakers = [...new Set(ask.speakers)].filter((n) => projectSpeakers.includes(n)).slice(0, 8);
+                  const display = typeof entry.speaker === "string" && entry.speaker !== "" && entry.speaker !== ask.id ? entry.speaker : speakers.includes(ask.id) || !speakers[0] ? undefined : speakers[0];
+                  let until: { file: string; line: number } | undefined;
+                  if (ask.until) {
+                    const fileLines = ws.fileText(ask.until.file).text.split("\n").length;
+                    until = { file: ask.until.file, line: Math.max(1, Math.min(ask.until.line, fileLines)) };
+                  }
+                  character = { id: ask.id, speakers, name: display ?? ask.id, ...(until ? { until } : {}) };
                 }
-                character = { id: ask.id, speakers, name: display ?? ask.id, ...(until ? { until } : {}) };
-              }
-              return json(res, 200, { tasks: agents.manager().start({ prompt: body.prompt, agents: defs, ...(first ? { target: first } : {}), ...(listed ? { targets: listed } : {}), ...(attachments.length > 0 ? { attachments } : {}), ...(body.blind === true ? { blind: true } : {}), ...(thread ? { thread } : {}), ...(character ? { character } : {}) }) });
+                return agents.manager().start({ prompt: promptText, agents: defs, remote, ...(first ? { target: first } : {}), ...(listed ? { targets: listed } : {}), ...(attachments.length > 0 ? { attachments } : {}), ...(body.blind === true ? { blind: true } : {}), ...(thread ? { thread } : {}), ...(character ? { character } : {}) });
+              });
+              return json(res, 200, { tasks });
             }
             case "POST /agents/consult": {
               // 相談（読み取りだけ。作業コピーを作らない）。記録は依頼と同じ一覧に載り、進み具合は agent-task の知らせで届く
               if (!agents.enabled) throw new StudioError(403, "この作品では AI に任せる機能を使えません（制限付きで開いています）");
-              const { agents: asked, targets: aimed, attachments: attached, ...input } = parseConsultRequest(await readJson<unknown>(req));
+              const { agents: asked, targets: aimed, attachments: attached, rehearsalAgents: rawRehearsalAgents, requestId, ...input } = parseConsultRequest(await readJson<unknown>(req));
               if (input.rehearsal && readStudioState(project, { migrate: false }).ai?.enabled === false) {
                 throw new StudioError(403, "この作品では AI に任せる機能を使えません（制限付きで開いています）");
               }
-              // 対象の並び（形と、知っているものかを確かめる。行の範囲の本文は、保存したシナリオから取る）
-              const targets = parseTaskTargets(aimed, targetsProject(project, ws));
-              const attachments = agents.attachments.resolve(attached, { allowBinary: false });
-              return json(res, 200, { tasks: await agents.consult().start({ ...input, ...(targets.length > 0 ? { targets } : {}), ...(attachments.length > 0 ? { attachments } : {}), picks: await agents.resolvePicks(asked, [APPROVAL_OPTION_ID]) }) });
+              const tasks = await runIdempotent(`consult:${remote ? "r" : "l"}`, requestId, async () => {
+                // 対象の並び（形と、知っているものかを確かめる。行の範囲の本文は、保存したシナリオから取る）
+                const targets = parseTaskTargets(aimed, targetsProject(project, ws));
+                const attachments = agents.attachments.resolve(attached, { allowBinary: false });
+                const picks = await agents.resolvePicks(asked, [APPROVAL_OPTION_ID], remote);
+                let rehearsalAgents: Record<string, import("./consult/service.ts").ConsultPick> | undefined;
+                if (rawRehearsalAgents) {
+                  const entries = Object.entries(rawRehearsalAgents);
+                  const resolved = await agents.resolvePicks(entries.map(([, pick]) => pick), [APPROVAL_OPTION_ID], remote);
+                  rehearsalAgents = Object.fromEntries(entries.map(([who], i) => [who, resolved[i]!]));
+                }
+                return agents.consult().start({ ...input, ...(rehearsalAgents ? { rehearsalAgents } : {}), ...(targets.length > 0 ? { targets } : {}), ...(attachments.length > 0 ? { attachments } : {}), picks });
+              });
+              return json(res, 200, { tasks });
             }
             case "POST /agents/character/reach": {
               // キャラクターに聞くの話の範囲の行に、はじめから届くか（入力欄が、送る前に確かめる。保存したシナリオで）
@@ -1073,11 +1132,27 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
               return json(res, 200, { reached: await agents.consult().reaches({ file, line }) });
             }
             case "POST /agents/task": {
-              const body = await readJson<{ id?: unknown; action?: unknown; approval?: unknown; option?: unknown; text?: unknown; paths?: unknown; how?: unknown; picks?: unknown; stamp?: unknown; remember?: unknown; rule?: unknown; targets?: unknown; attachments?: unknown }>(req);
+              const body = await readJson<{ id?: unknown; action?: unknown; approval?: unknown; option?: unknown; approvalLevel?: unknown; text?: unknown; paths?: unknown; how?: unknown; picks?: unknown; stamp?: unknown; remember?: unknown; rule?: unknown; targets?: unknown; attachments?: unknown; agent?: unknown }>(req);
               if (typeof body.id !== "string") return json(res, 400, { error: "id を送ってください" });
+              if (remote && (typeof body.action !== "string" || !PHONE_TASK_ACTIONS[body.action]?.phone)) throw new StudioError(403, PHONE_DENIED);
               const m = agents.manager();
               const task = m.get(body.id);
               if (!task) return json(res, 404, { error: "その仕事はありません" });
+              // 中継から共通の口を呼んでも、専用の口と同じ条件で判断する。未知の操作は PC 専用。
+              if (remote) {
+                if (body.action === "answer" && !body.remember) return json(res, 200, { task: phoneAnswer(agents, body) });
+                if (body.action === "cancel") return json(res, 200, { task: await phoneCancel(agents, body) });
+                if (body.action === "discard") return json(res, 200, { task: await phoneDiscard(agents, body) });
+                if (body.action === "adopt") {
+                  if (body.paths !== undefined && (!Array.isArray(body.paths) || !body.paths.every((p) => typeof p === "string"))) throw new StudioError(403, PHONE_DENIED);
+                  const picks = adoptPicks(body.picks);
+                  const selection = { ...(Array.isArray(body.paths) ? { paths: body.paths } : {}), ...(picks ? { picks } : {}), stamp: body.stamp };
+                  const adopted = await phoneAdopt(agents, body, (id) => adoptedRewriteOf(agents, ws, data, id), selection);
+                  return json(res, 200, { task: adopted.result, undo: adopted.undo });
+                }
+                const follow = body.action === "follow-up" && task.remote && task.agent.options?.[APPROVAL_OPTION_ID] === "ask";
+                if (inPlan(agents, task) || !(follow || body.action === "applied" || body.action === "remove")) throw new StudioError(403, PHONE_DENIED);
+              }
               switch (body.action) {
                 case "answer":
                   if (typeof body.approval !== "string" || typeof body.option !== "string") return json(res, 400, { error: "approval と option を送ってください" });
@@ -1089,6 +1164,12 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
                   if (typeof body.rule !== "string") return json(res, 400, { error: "rule を送ってください" });
                   m.removeRule(body.id, body.rule);
                   break;
+                case "set-approval":
+                  if (body.approvalLevel !== "" && body.approvalLevel !== "ask" && body.approvalLevel !== "all") {
+                    return json(res, 400, { error: "approvalLevel（空文字、ask、all）を送ってください" });
+                  }
+                  if (task.stage === "consult") return json(res, 400, { error: "相談には承認の設定はありません" });
+                  return json(res, 200, { task: m.setApproval(body.id, body.approvalLevel) });
                 case "cancel":
                   await m.cancel(body.id);
                   break;
@@ -1099,10 +1180,20 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
                   // 追加で依頼するときの対象（入力欄の対象のタグ。送っていなければ、前の対象のまま）
                   const aimed = parseTaskTargets(body.targets, targetsProject(project, ws));
                   const attachments = agents.attachments.resolve(body.attachments, { allowBinary: true });
-                  const def = await agents.definition(task.agent.id);
+                  let def: Parameters<typeof m.followUp>[2];
+                  if (body.agent !== undefined && body.agent !== null) {
+                    const [pick] = await agents.resolvePicks([body.agent], [], remote);
+                    const prevApproval = task.agent.options?.[APPROVAL_OPTION_ID];
+                    const baseOpts = pick!.options ?? (pick!.def.id === task.agent.id ? task.agent.options : prevApproval !== undefined ? { [APPROVAL_OPTION_ID]: prevApproval } : undefined);
+                    const options = remote ? { ...baseOpts, [APPROVAL_OPTION_ID]: "ask" } : baseOpts;
+                    def = { ...pick!.def, ...(options ? { options, label: pick!.label ?? "" } : {}) };
+                  } else {
+                    def = (await agents.definition(task.agent.id)) ?? undefined;
+                  }
+                  if (remote && (!def || def.protocol === "cli" || task.agent.options?.[APPROVAL_OPTION_ID] !== "ask")) throw new StudioError(403, PHONE_DENIED);
                   // 案の中身が変わるので、前の反映は元に戻せなくなる（控えを消す）
                   agents.adoptUndo.forget(body.id);
-                  void m.followUp(body.id, body.text, def ?? undefined, aimed, attachments).catch((e: unknown) => note(`AI の仕事: ${e instanceof Error ? e.message : String(e)}`));
+                  void m.followUp(body.id, body.text, def, aimed, attachments).catch((e: unknown) => note(`AI の仕事: ${e instanceof Error ? e.message : String(e)}`));
                   break;
                 }
                 case "adopt": {
@@ -1111,19 +1202,14 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
                   // 差分のまとまりを選んだとき（picks）は、画面が差分を読んだときの案の更新（stamp）と今の案が同じときだけ反映する
                   const picks = adoptPicks(body.picks);
                   if (typeof body.stamp === "string" && body.stamp !== task.updated) throw new StudioError(409, "案が更新されました。差分を読み直してから反映してください");
-                  // すべて反映（paths・picks 指定なし）のときは、作業コピーで新しく追加された競合のない素材も一緒に反映する（cast.json 等が参照する画像が取り残されないように）
+                  // すべて反映（paths・picks 指定なし）のときは、自動的に決められる素材も一緒に反映する（新しい素材と、作者が変えていない素材の差し替え）
                   let assetCtx: ReturnType<typeof assetContext> | null = null;
-                  let newAssets: { path: string }[] = [];
+                  let automaticAssets: ReturnType<typeof automaticAssetAdoptItems> = [];
                   if (!paths && !picks && task.workcopy) {
                     try {
                       const c = assetContext(agents, ws, data, body.id);
-                      const list = listAssetChanges(c, false);
-                      if (!list.linked) {
-                        newAssets = list.items
-                          .filter((i) => !i.adopted && !i.refused && i.existing === null)
-                          .map((i) => ({ path: i.path }));
-                        if (newAssets.length > 0) assetCtx = c;
-                      }
+                      automaticAssets = automaticAssetAdoptItems(c);
+                      if (automaticAssets.length > 0) assetCtx = c;
                     } catch {
                       // 作業コピーの素材が読めないときはテキストの反映だけ進める
                     }
@@ -1138,7 +1224,7 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
                     },
                     () => {
                       const adoptedAssetResult = assetCtx
-                        ? adoptAssetChanges(assetCtx, { id: body.id as string, items: newAssets, scenario: false })
+                        ? adoptAssetChanges(assetCtx, { id: body.id as string, items: automaticAssets, scenario: false })
                         : null;
                       // 素材を別の名前や別の置き場にして反映していたら、案の台本の指定もそれに合わせて取り込む（./agent-assets.ts）
                       const rewrite = adoptedRewriteOf(agents, ws, data, body.id);
@@ -1146,7 +1232,7 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
                       return { task: adoptedTask, assets: adoptedAssetResult };
                     },
                   );
-                  return json(res, 200, { task: done.result.task, undo: done.undo });
+                  return json(res, 200, { task: done.result.task, undo: done.undo, ...(done.result.assets ? { assets: done.result.assets } : {}) });
                 }
                 case "applied": {
                   // 相談の案をシナリオに入れたしるし（how が insert か replace）。元に戻したときは how を送らず（null）に外す
@@ -1217,7 +1303,8 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
               const id = url.searchParams.get("id");
               if (!id || !agents.enabled) return json(res, 200, { options: [], login: "unknown" });
               // 項目と、ログインの見立て（ok、required、unknown。画面の「ログインが必要です」の札）
-              return json(res, 200, await agents.probe(id, url.searchParams.get("refresh") === "1"));
+              const probe = await agents.probe(id, url.searchParams.get("refresh") === "1");
+              return json(res, 200, remote ? { ...probe, options: probe.options.filter(phoneModelOption) } : probe);
             }
             case "GET /agents/preface": {
               // AI に渡る前置きの全文（相談か依頼。設定の画面の「全文を見る」）
@@ -1231,7 +1318,7 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
               const p = url.searchParams.get("path");
               if (!id || !p) return json(res, 400, { error: "id と path を送ってください" });
               // 素材を別の名前や別の置き場で反映していたら、取り込みと同じ書き換えを案の側に当てて見せる（差分のまとまりの番号が、取り込みの数え方と合う）
-              return json(res, 200, rewrittenPair(agents.pair(id, p), p, adoptedRewriteOf(agents, ws, data, id)));
+              return json(res, 200, rewrittenPair(remote ? phoneDiff(agents, id, p) : agents.pair(id, p), p, adoptedRewriteOf(agents, ws, data, id)));
             }
             case "GET /agents/lore-harvest":
             case "POST /agents/lore-harvest/run":
@@ -1340,11 +1427,11 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
                   ...(url.searchParams.has("memoEdits") ? { memoEdits: n("memoEdits") } : {}),
                   ...(rev !== undefined ? { rev } : {}),
                 });
-                if (req.headers[LAN_PROXY_HEADER] === "1" && "priorKnowledge" in view) delete view.priorKnowledge;
+                if (remote && "priorKnowledge" in view) delete view.priorKnowledge;
                 return json(res, 200, view);
               }
               const view = await agents.playtests().view(id);
-              if (req.headers[LAN_PROXY_HEADER] === "1") delete view.priorKnowledge;
+              if (remote) delete view.priorKnowledge;
               return json(res, 200, view);
             }
             case "GET /agents/playtests/scene": {
@@ -1359,7 +1446,7 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
               // AI でテストプレイを始める（待たずに返す。一度に一つだけ）。AI は読み取りだけで、作品は書かない
               if (!agents.enabled) throw new StudioError(403, "この作品では AI に任せる機能を使えません（制限付きで開いています）");
               const body = await readJson<{ start?: unknown; persona?: unknown; personaKind?: unknown; agent?: unknown; screen?: unknown; screenExclude?: unknown; guide?: unknown; goal?: unknown; mode?: unknown; goalStrategy?: unknown; maxRetries?: unknown; priorKnowledge?: unknown; priorScene?: unknown }>(req);
-              if (req.headers[LAN_PROXY_HEADER] === "1" && (body.priorKnowledge || body.priorScene)) throw new StudioError(403, "前提知識を使ったテストプレイはPCで実行してください");
+              if (remote && (body.priorKnowledge || body.priorScene)) throw new StudioError(403, "前提知識を使ったテストプレイはPCで実行してください");
               const start = parsePlaytestStart(body.start, ws);
               const persona = typeof body.persona === "string" ? body.persona.trim().slice(0, 1000) : "";
               const preset = PLAYTEST_PERSONAS.find((k) => k === body.personaKind);
@@ -1375,7 +1462,7 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
               const priorKnowledge = [priorNotes, priorScene ? playtestPriorScene(ws, priorScene) : ""].filter(Boolean).join("\n\n");
               if (priorKnowledge.length > PLAYTEST_KNOWLEDGE_MAX) throw new StudioError(400, "前提知識が長すぎます。短いメモかシーンを選んでください");
               if (body.agent === undefined) return json(res, 400, { error: "agent を送ってください" });
-              const [pick] = await agents.resolvePicks([body.agent], [APPROVAL_OPTION_ID]);
+              const [pick] = await agents.resolvePicks([body.agent], [APPROVAL_OPTION_ID], remote);
               const agent = { id: pick!.def.id, name: pick!.def.name, ...(pick!.options ? { options: pick!.options } : {}), ...(pick!.label ? { label: pick!.label } : {}) };
               const screenExclude = Array.isArray(body.screenExclude) ? body.screenExclude.filter((x): x is string => typeof x === "string") : undefined;
               const base = serverBase(req);
@@ -1386,7 +1473,7 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
               if (!agents.enabled) throw new StudioError(403, "この作品では AI に任せる機能を使えません（制限付きで開いています）");
               const body = await readJson<{ id?: unknown }>(req);
               if (typeof body.id !== "string") return json(res, 400, { error: "id を送ってください" });
-              if (req.headers[LAN_PROXY_HEADER] === "1" && agents.playtests().state().runs.some((run) => run.id === body.id && run.hasPriorKnowledge)) {
+              if (remote && agents.playtests().state().runs.some((run) => run.id === body.id && run.hasPriorKnowledge)) {
                 throw new StudioError(403, "前提知識を使ったテストプレイはPCで実行してください");
               }
               const base = serverBase(req);
@@ -1481,7 +1568,7 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
               // 直前の反映を元に戻す（反映の直前の中身は、開発サーバーが .liminalia/adopt-undo に控えている。要求からは、依頼の id と控えの id だけを受け取る）
               const body = await readJson<{ id?: unknown; undo?: unknown }>(req);
               await agents.ready();
-              return json(res, 200, undoAdopt(agents, ws, data, body.id, body.undo));
+              return json(res, 200, undoAdopt(agents, ws, data, body.id, body.undo, remote));
             }
             case "POST /agents/assets/restore": {
               // 上書きした素材を元に戻す（ごみ箱の元の素材を戻し、新しい素材はごみ箱へ）
@@ -1514,12 +1601,20 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
               // 計画を始める（確認のあと。止まった計画の続きも）。担当の重なりと台本にないシーンは、ここで断る
               const { m, task } = planTask(agents, (await readJson<{ id?: unknown }>(req)).id);
               const defs = await planAgents(agents, task);
-              return json(res, 200, { task: planFailure(() => m.planStart(task.id, defs)) });
+              return json(res, 200, { task: planFailure(() => m.planStart(task.id, defs, task.plan!.context ?? planContext(ws, task.plan!.jobs))) });
             }
             case "POST /agents/plan/stop": {
               // 全体を止める（動いている子を止め、待っている仕事は始めない）
               const { m, task } = planTask(agents, (await readJson<{ id?: unknown }>(req)).id);
               return json(res, 200, { task: await planFailure(() => m.planStop(task.id)) });
+            }
+            case "POST /agents/plan/retry": {
+              // 失敗または中止した子の仕事だけ、新しい作業コピーで再実行する
+              const body = await readJson<{ id?: unknown; job?: unknown }>(req);
+              if (typeof body.job !== "number" || !Number.isInteger(body.job)) return json(res, 400, { error: "id と job を送ってください" });
+              const { m, task } = planTask(agents, body.id);
+              const defs = await planAgents(agents, task);
+              return json(res, 200, { task: await planFailure(() => m.planRetry(task.id, body.job as number, defs)) });
             }
             case "POST /agents/local": {
               return json(res, 200, { agent: agents.addLocal(await readJson<unknown>(req)) });
@@ -1534,7 +1629,7 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
               const paths = (url.searchParams.get("paths") ?? "").split("\n").flatMap((p) => cleanReference(p) ?? []);
               return json(res, 200, { info: agents.referenceInfo(paths.slice(0, AI_REFERENCES_MAX)) });
             }
-            // つないだスマホの口（許可表は ../phone-agents.ts。中継を通った要求は、AI の口のうち、ここだけ通る）
+            // 中継からの共通 API と同じ権限で扱うスマホ専用の口。
             case "GET /agents/phone/tasks":
               return json(res, 200, phoneTasks(agents));
             case "GET /agents/phone/diff":
@@ -1544,7 +1639,7 @@ export function studioServer(project: Project, _webRoot: string, { officialPlugi
             case "POST /agents/phone/cancel":
               return json(res, 200, { task: await phoneCancel(agents, await readJson<{ id?: unknown }>(req)) });
             case "POST /agents/phone/adopt":
-              return json(res, 200, { task: await phoneAdopt(agents, await readJson<{ id?: unknown }>(req), (id) => adoptedRewriteOf(agents, ws, data, id)) });
+              return json(res, 200, { task: (await phoneAdopt(agents, await readJson<{ id?: unknown }>(req), (id) => adoptedRewriteOf(agents, ws, data, id))).result });
             case "POST /agents/phone/discard":
               return json(res, 200, { task: await phoneDiscard(agents, await readJson<{ id?: unknown }>(req)) });
             case "GET /reviews":

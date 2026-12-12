@@ -1,5 +1,6 @@
 import type { PlanAgent, TaskManager, TaskRecord } from "@liminalia/agents";
 import type { AgentsApi } from "./agents.ts";
+import { planContext } from "./plan/continuity.ts";
 import { planPrompt, PLAN_INSTRUCTIONS } from "./plan/prompt.ts";
 import { isFileName, StudioError, type StudioWorkspace } from "./workspace.ts";
 
@@ -55,7 +56,7 @@ export async function startPlan(agents: AgentsApi, ws: StudioWorkspace, body: Pl
     prompt: body.prompt,
     agent: parent,
     ...(body.target ? { target: body.target } : {}),
-    planPrompt: planPrompt(body.prompt, files, body.target),
+    planPrompt: planPrompt(body.prompt, files, body.target, planContext(ws)),
     defs,
     ask: async (prompt, signal) => {
       const session = await agents.openConsult(parent.id, { instructions: PLAN_INSTRUCTIONS, ...(pick.options ? { options: pick.options } : {}) });

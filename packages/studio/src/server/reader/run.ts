@@ -1,6 +1,6 @@
-import { isAuthMessage, type ConsultSession } from "@liminalia/agents";
+import { providerStopReason, type ConsultSession } from "@liminalia/agents";
 import type { PromptAttachment } from "@liminalia/editor/agent-types";
-import { PLAYTEST_MAX_RETRIES_LIMIT, type PlaytestGoalStrategy, type PlaytestMode } from "@liminalia/editor/playtest-types";
+import { PLAYTEST_DEFAULT_MAX_RETRIES, PLAYTEST_MAX_RETRIES_LIMIT, type PlaytestGoalStrategy, type PlaytestMode } from "@liminalia/editor/playtest-types";
 import { DEFAULT_AVOID_ENDINGS, endingMatches, endingRef, type StoryMap } from "@liminalia/lang";
 import { Runtime, type RunResult, type RuntimeOptions, type SaveData, type StageState } from "@liminalia/runtime";
 import { safeJson } from "../../model/lim-lines.ts";
@@ -47,9 +47,13 @@ export interface ReadLimits {
   retryWait: number;
   /** 止めてから、会話が応えるのを待つ時間（ミリ秒。応えなければ、その会話は閉じ、新しい会話で頼み直す）。 */
   grace: number;
+  /** 一回のテストプレイで読者（AI）へ問い合わせてよい回数の上限（循環や巨大分岐での無制限リクエスト暴走を防ぐ）。 */
+  maxAsks: number;
+  /** 連続する問い合わせのあいだに空ける待ち時間（ミリ秒。0 なら待たない）。 */
+  turnGap: number;
 }
 
-export const READ_LIMITS: ReadLimits = { chunk: 3000, turn: 4 * 60_000, idle: 1000, steps: 1_000_000, maxSteps: 5_000_000, talk: 60_000, stall: 90_000, retries: 3, retryWait: 15_000, grace: 15_000 };
+export const READ_LIMITS: ReadLimits = { chunk: 3000, turn: 4 * 60_000, idle: 1000, steps: 1_000_000, maxSteps: 5_000_000, talk: 60_000, stall: 90_000, retries: 3, retryWait: 15_000, grace: 15_000, maxAsks: 400, turnGap: 0 };
 
 /** 一つの区切りに添える画面写真の数の上限（選択肢が出たときの画面を含む）。 */
 export const LOOK_PER_TURN = 3;
@@ -244,7 +248,7 @@ export interface ReadThroughRun {
   mode?: PlaytestMode;
   /** 指定エンディングモードの選択肢の扱い（fixed: ルート固定、hybrid: 必須分岐だけ誘導）。省くと fixed。 */
   goalStrategy?: PlaytestGoalStrategy;
-  /** 初見プレイモードでのバッドエンドやり直し上限回数（0 でやり直しなし、省略時は無制限）。 */
+  /** 初見プレイモードでのバッドエンドやり直し上限回数（0 でやり直しなし、省略時は PLAYTEST_DEFAULT_MAX_RETRIES）。 */
   maxRetries?: number;
   /** シナリオの本文マップ（静的 @set 依存解析とヘッドレス経路探索に使う）。 */
   sources?: ReadonlyMap<string, string>;
@@ -291,14 +295,9 @@ interface Mark {
 /** 読めない答え（JSON でない）がこれだけ続いたら止める。 */
 const UNREADABLE_MAX = 3;
 
-/** ログインが要るときの知らせ。 */
-const loginNeeded = (detail: string): string => `AI エージェントのログインが切れているようです。ログインし直してから、もう一度始めてください（${detail.slice(0, 160)}）`;
-
+/** ログイン切れ・サブスクリプション利用不可・レート制限・アカウント制限は、リトライや新規セッション再接続をせず即座に止める。 */
 function accessError(detail: string): string | null {
-  if (/oauth_org_not_allowed|can't use your Claude subscription/i.test(detail)) {
-    return "Claude Code でサブスクリプションを利用できません。契約を確認するか、別のエージェントを選んでください";
-  }
-  return isAuthMessage(detail) ? loginNeeded(detail) : null;
+  return providerStopReason(detail)?.message ?? null;
 }
 
 /** 一回の頼みの結果。dead は、止めても会話が応えなかった（エージェントが終わっていた、固まった）。 */
@@ -567,7 +566,19 @@ export async function readThrough(o: ReadThroughRun): Promise<ReadThroughResult>
    * 頼んで答えの文を返す。答えが止まったか届かなかったときは、少し待って頼み直す（はじめは同じ会話で、続けて届かなければ新しい会話で）。
    * 頼み直しても届かなければ、止まったときは Timeout、ほかは Error を投げる。files は添える画面写真（新しい会話で頼み直すときも添える）。
    */
+  let totalAsks = 0;
+  const checkAskBudget = () => {
+    if (totalAsks >= limits.maxAsks) {
+      throw new Error(`読者への問い合わせ回数が上限（${limits.maxAsks} 回）を超えたため停止しました`);
+    }
+  };
   const ask = async (prompt: string, files: readonly PromptAttachment[] = []): Promise<string> => {
+    checkAskBudget();
+    if (totalAsks > 0 && limits.turnGap > 0) {
+      const jitter = Math.floor(Math.random() * (Math.ceil(limits.turnGap * 0.5) + 1));
+      await pause(limits.turnGap + jitter, o.signal);
+      await checkPause();
+    }
     let text = prefix ? `${prefix}\n\n${prompt}` : prompt;
     prefix = null;
     // 再開したときは、記録をなぞり終えてから会話を開く（なぞる途中で記録とずれたら、エージェントを動かさない）
@@ -583,6 +594,7 @@ export async function readThrough(o: ReadThroughRun): Promise<ReadThroughResult>
       if (tools) book.writeFile(o.memoFile!, reader.readPages.length);
       const first = tools && !noted.has(current);
       if (first) noted.add(current);
+      totalAsks++;
       const r = await askOnce(current, first ? `${MEMO_TOOLS_NOTE}\n\n${text}` : text, attach);
       if (first && r.reason !== "done") noted.delete(current);
       if (o.signal?.aborted) throw new Cancelled();
@@ -601,6 +613,7 @@ export async function readThrough(o: ReadThroughRun): Promise<ReadThroughResult>
         if (stuck) throw new Timeout(attempt > 0 ? `読者の答えが届きませんでした（${attempt + 1} 回頼み、どれも途中で止まりました）` : `読者の答えが ${Math.round(limits.turn / 60_000)} 分のうちに届きませんでした`);
         throw new Error(r.error ?? `読者の答えが届きませんでした（${r.reason}）`);
       }
+      checkAskBudget();
       console.warn(`読者の答えが届かないので頼み直します（${attempt + 1} 回目、${r.reason}${r.error ? `: ${r.error}` : ""}）`);
       await pause(limits.retryWait * (attempt + 1), o.signal);
       await checkPause();
@@ -860,7 +873,7 @@ export async function readThrough(o: ReadThroughRun): Promise<ReadThroughResult>
   const goal = o.goal && (goalNode || !o.map) ? o.goal : null;
   const mode: PlaytestMode = o.mode ?? (goal ? "goal" : "blind");
   const goalStrategy: PlaytestGoalStrategy = o.goalStrategy ?? "fixed";
-  const maxRetries = o.maxRetries !== undefined ? Math.max(0, Math.min(PLAYTEST_MAX_RETRIES_LIMIT, Math.floor(o.maxRetries))) : Number.POSITIVE_INFINITY;
+  const maxRetries = o.maxRetries !== undefined ? Math.max(0, Math.min(PLAYTEST_MAX_RETRIES_LIMIT, Math.floor(o.maxRetries))) : PLAYTEST_DEFAULT_MAX_RETRIES;
   /** 結末が起きた所が、目指すエンディングの場面か。 */
   const atGoal = (at: { file: string; line: number } | null): boolean => {
     if (!goal) return true;

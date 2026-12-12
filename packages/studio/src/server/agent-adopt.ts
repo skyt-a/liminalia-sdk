@@ -6,6 +6,7 @@ import { assetContext, restoreOverwritten } from "./agent-assets.ts";
 import type { AgentsApi } from "./agents.ts";
 import type { DataStore } from "./data-store.ts";
 import { listTrash, trashAssets } from "./manage.ts";
+import { phoneScenarioPath } from "../phone-agents.ts";
 import { StudioError, type StudioWorkspace } from "./workspace.ts";
 
 /**
@@ -64,7 +65,7 @@ export function adoptedAssets(root: string, assetsDir: string, r: { written: rea
  * - 反映のあとで編集されたファイル、変わった素材があれば、何も戻さずに断る（./agent-adopt-undo.ts の applyAdoptUndo）
  * 戻したら、記録を反映の直前の状態へ戻し（確認待ちへ）、控えを消す。
  */
-export function undoAdopt(agents: AgentsApi, ws: StudioWorkspace, data: DataStore, id: unknown, undo: unknown): { task: TaskRecord; files: string[]; assets: string[] } {
+export function undoAdopt(agents: AgentsApi, ws: StudioWorkspace, data: DataStore, id: unknown, undo: unknown, remote = false): { task: TaskRecord; files: string[]; assets: string[] } {
   if (!agents.enabled) throw new StudioError(403, "この作品では AI に任せる機能を使えません（制限付きで開いています）");
   if (typeof id !== "string" || !/^[\w-]{1,64}$/.test(id) || typeof undo !== "string" || !/^[\w-]{1,64}$/.test(undo)) throw new StudioError(400, "id と undo を送ってください");
   const m = agents.manager();
@@ -73,6 +74,9 @@ export function undoAdopt(agents: AgentsApi, ws: StudioWorkspace, data: DataStor
   const list = agents.adoptUndo.list(id);
   const entry = list.find((e) => e.id === undo);
   if (!entry) throw new StudioError(404, "反映の控えがありません（もう元に戻したか、古くなって片付けました）");
+  if (remote && (entry.assets.length || entry.files.some((f) => f.after === null || !phoneScenarioPath(f.path, agents.scenario)))) {
+    throw new StudioError(403, "この操作はPCで実行してください");
+  }
   if (list[0]!.id !== entry.id) throw new StudioError(409, "あとの反映を先に元に戻してください");
   if (!task.workcopy || !existsSync(task.workcopy.path)) throw new StudioError(409, "案を破棄したので、反映を元に戻せません");
   if (entry.after && (task.status !== entry.after.status || JSON.stringify(task.adopted ?? null) !== entry.after.adopted)) throw new StudioError(409, "反映のあとで依頼が進んだので、元に戻せません");

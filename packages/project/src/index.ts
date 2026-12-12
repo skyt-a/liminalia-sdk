@@ -10,9 +10,14 @@ import { containedPath, within } from "./contained-path.ts";
 import { outerLimit, realFilesUnder } from "./store-dir.ts";
 import { RESTRICTED_PLUGIN_MESSAGE, restrictedFromEnv } from "./trust.ts";
 import { stdWebFeaturesOf } from "./std-features.ts";
-import { enabledFeaturesFromPlugins, isStdCommandEnabled } from "./optional-features.ts";
-
-export { enabledFeaturesFromPlugins, isStdCommandEnabled, OPTIONAL_CLI_COMMANDS, OPTIONAL_STD_COMMANDS, OPTIONAL_STUDIO_VIEWS } from "./optional-features.ts";
+export {
+  enabledFeaturesFromPlugins,
+  isStdCommandEnabled,
+  OPTIONAL_CLI_COMMANDS,
+  OPTIONAL_STD_COMMANDS,
+  OPTIONAL_STUDIO_VIEWS,
+  RETIRED_BUILTIN_PLUGINS,
+} from "./optional-features.ts";
 
 export { ASSET_TEXT_SOURCES, assetAlwaysUsed, assetNameKey, assetTextFiles, assetTextFilesIn, assetTextUses, assetTextWhere, readAssetTextFiles, type AssetTextPlaces, type AssetTextSource, type AssetTextUse } from "./asset-uses.ts";
 export { exportFileNames, fileNameProblems, hostPlatform, MAX_FILE_NAME, suggestFileName, type FilePlatform, type NamedFile, type NameProblem, type NameTarget } from "./file-names.ts";
@@ -73,8 +78,7 @@ export interface ProjectConfig {
   languages?: string[];
   plugins?: string[];
   /**
-   * 機能の構成。"minimal" は基本機能だけを有効にし、専門の画面やジャンル別コマンドは公式プラグインで追加する。
-   * 省略時（既存作品との互換）は "full"。
+   * 旧バージョンの機能構成指定（後方互換のため受理のみ。現在はすべての標準コマンドと制作ツールが本体で有効）。
    */
   featureProfile?: "minimal" | "full";
   /**
@@ -836,8 +840,6 @@ export function pluginErrorReason(e: unknown, dir: string, entry: string | null)
  */
 export async function loadCommandPlugins(project: Project, o: { skipBroken?: boolean } = {}): Promise<CommandPlugin[]> {
   const out: CommandPlugin[] = [];
-  const profile = project.config.featureProfile;
-  const enabled = profile === "minimal" ? new Set(enabledFeaturesFromPlugins(project.plugins)) : null;
   for (const dir of project.plugins) {
     let entry: string | null = null;
     try {
@@ -845,23 +847,7 @@ export async function loadCommandPlugins(project: Project, o: { skipBroken?: boo
       if (!entry) continue;
       const mod = await importCommands(entry);
       if (!mod.default) throw new Error(`${entry} が CommandPlugin を default export していません`);
-      let plugin = mod.default;
-      if (enabled && resolve(dir) === resolve(STD_PLUGIN)) {
-        plugin = {
-          ...plugin,
-          commands: plugin.commands.filter((cmd) => isStdCommandEnabled(cmd.name, profile, enabled)),
-          ...(plugin.data
-            ? {
-                data: plugin.data.filter((decl) => {
-                  if (decl.file === "investigation.json") return enabled.has("std:investigate") || enabled.has("std:map-choice");
-                  if (decl.file === "archive.json") return enabled.has("std:archive");
-                  return true;
-                }),
-              }
-            : {}),
-        };
-      }
-      out.push(plugin);
+      out.push(mod.default);
     } catch (e) {
       const error = { spec: pluginSpec(project, dir), message: pluginErrorReason(e, dir, entry) };
       if (!o.skipBroken) throw new Error(pluginLoadMessage(error), { cause: e });

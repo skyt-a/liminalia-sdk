@@ -84,6 +84,16 @@ const skippableHold = `@window show
 @scene-change time=0ms hold=20s
 次の本文。
 `;
+const keepMask = `@bg hill_dusk.webp
+@window show
+@chara アカリ
+前の場面。
+@scene-change hill_night.webp fade-out=150ms hold=50ms keep-mask=true
+@particles rain layer=back time=0ms
+@wait 400ms
+@mask-off time=150ms
+雨の夜。
+`;
 
 const controlsPlugin = `import { defineWebPlugin } from "@liminalia/web";
 export default defineWebPlugin({ name: "t",
@@ -121,7 +131,7 @@ describe.skipIf(!e2e)("場面転換（ブラウザ）", { timeout: 180_000 }, ()
   let list: { name: string; browser: Browser }[];
   beforeAll(async () => {
     list = await browsers();
-    project = await startProject({ scenario: { a: scenario, b: masked, c: backgrounds, d: reshown, e: covered, e2: coveredNext, explicitHide, concurrentExit, singleExit, legacyExit, keepSprites, skippableHold }, config: { entry: "a", ui: { message: { keepText: true } }, extra: { cg: [{ id: "night", images: ["hill_night.webp"] }] } } });
+    project = await startProject({ scenario: { a: scenario, b: masked, c: backgrounds, d: reshown, e: covered, e2: coveredNext, explicitHide, concurrentExit, singleExit, legacyExit, keepSprites, skippableHold, keepMask }, config: { entry: "a", ui: { message: { keepText: true } }, extra: { cg: [{ id: "night", images: ["hill_night.webp"] }] } } });
     controls = await startProject({ scenario: { explicitHide, explicitKeep, hideWindowAtStart, hideWindowDefault, hideWindowCovered, keepWindowAtStart }, plugin: controlsPlugin, config: { entry: "explicitHide" } });
   });
 
@@ -367,6 +377,21 @@ describe.skipIf(!e2e)("場面転換（ブラウザ）", { timeout: 180_000 }, ()
       expect(await look(p), name).toMatchObject({ sprites: 1, bg: "hill_dusk.webp", mask: "0", windowHidden: false });
       expect(await p.evaluate('document.querySelector(".message .text")?.textContent ?? ""'), name).toContain("はじまり");
       expect(await p.evaluate('document.querySelectorAll(".layer.background > *").length'), name).toBe(1);
+      await p.close();
+    }
+  });
+
+  it("keep-mask=true は暗転を残したまま後続の @particles を仕込み、@mask-off で明転する", async () => {
+    for (const { name, browser } of list) {
+      const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      await p.goto(`${project.url}?autostart=1&start=keepMask`);
+      await p.waitForFunction('window.__liminalia?.host.waiting === true && document.querySelector(".message .text")?.textContent.includes("前の場面")');
+      await p.evaluate("window.__liminalia.host.advance()");
+      // 暗転と hold（150ms + 50ms）の後、@wait 400ms の間は暗転したまま背景と @particles が仕込まれている
+      await p.waitForFunction('document.querySelector(".lim-particles-back canvas.lim-particles") !== null');
+      expect(await look(p), name).toMatchObject({ sprites: 0, bg: "hill_night.webp", mask: "1", windowHidden: true });
+      await p.waitForFunction('document.querySelector(".message .text")?.textContent.includes("雨の夜")');
+      expect(await look(p), name).toMatchObject({ sprites: 0, bg: "hill_night.webp", mask: "0", windowHidden: false });
       await p.close();
     }
   });

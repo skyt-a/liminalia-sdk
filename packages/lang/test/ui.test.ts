@@ -26,6 +26,11 @@ describe("ゲームの設定（liminalia.json の ui）", () => {
     for (const theme of UI_THEMES) expect(applyUiTheme({ menuBar: { x: 120, y: 8 } }, theme).menuBar, theme.id).toMatchObject({ x: 120, y: 8 });
   });
 
+  it("帯のボタンの絵（images・activeImages・hoverImages・pressedImages）", () => {
+    expect(checkUi({ menuBar: { images: { save: "qm-save.png" }, activeImages: { auto: "qm-auto-on.png" }, hoverImages: { save: "qm-save-h.png" }, pressedImages: { save: "qm-save-p.png" } } })).toEqual([]);
+    expect(checkUi({ menuBar: { hoverImages: "x" } }).map((d) => d.message)).toEqual(["ui.menuBar.hoverImages は名前 → 文字列の組で書きます"]);
+  });
+
   it("選択肢の置き方（choice.position）", () => {
     for (const position of ["center", "top", "bottom", "avoid-faces", "inline"]) expect(checkUi({ choice: { position } }), position).toEqual([]);
     expect(checkUi({ choice: { position: "auto" } }).map((d) => d.message)).toEqual(["ui.choice.position は center、top、bottom、avoid-faces、inline のどれかを指定します"]);

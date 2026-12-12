@@ -1,4 +1,4 @@
-import type { AgentCapabilities, AgentDefinition, CharacterAsk, ConsultActionId, ConsultFailure, ConsultInfo, ConsultIssue, ConsultPhase, ConsultResult, ConsultSession, ConsultSource, PromptAttachment, TaskManager, TaskRecord } from "@liminalia/agents";
+import { providerStopReason, type AgentCapabilities, type AgentDefinition, type CharacterAsk, type ConsultActionId, type ConsultFailure, type ConsultInfo, type ConsultIssue, type ConsultPhase, type ConsultResult, type ConsultSession, type ConsultSource, type PromptAttachment, type TaskManager, type TaskRecord } from "@liminalia/agents";
 import { CONSULT_REPLACE_ONLY, REHEARSAL_CAST_MAX, REHEARSAL_SEPARATE_MAX, threadOf, type RehearsalCast, type RehearsalLine, type RehearsalMode } from "@liminalia/editor/agent-types";
 import { isPlaceTarget, primaryTarget, type TaskTargetItem } from "@liminalia/editor/agent-targets";
 import { createHash } from "node:crypto";
@@ -69,6 +69,8 @@ export interface ConsultRequest {
   character?: CharacterAsk;
   rehearsal?: readonly string[];
   rehearsalMode?: RehearsalMode;
+  /** キャラ別 AI モードでのキャラクター ID ごとの担当エージェント（省略時は picks[0]）。 */
+  rehearsalAgents?: Readonly<Record<string, ConsultPick>>;
   picks: readonly ConsultPick[];
 }
 
@@ -111,6 +113,8 @@ interface Live {
   thread: string;
   busy: boolean;
   timer: ReturnType<typeof setTimeout> | null;
+  /** このセッションに同期済みの頼みの組（group ID）。別エージェントのターンとの差分同期に使う。 */
+  syncedGroups: Set<string>;
   /** キャラクターに聞くの会話を起こしたときの、シナリオの版と前置きのハッシュ（シナリオが変わったら、前置きが同じかを見直す）。 */
   brief?: { rev: number; hash: string };
   /** セッションに紐付けた一時ファイル（過去記憶 MCP など）の後片付け。 */
@@ -294,26 +298,39 @@ export class ConsultService {
     if (!src) throw new StudioError(400, REHEARSAL_REQUEST);
     const project = await this.host.project();
     const manager = this.host.manager();
+    const group = req.thread ? manager.list().filter((t) => threadOf(t) === req.thread) : [];
+    const previous = group.at(-1);
+    const mode: RehearsalMode = req.rehearsalMode ?? previous?.consult?.rehearsalMode ?? "single";
+    if (mode === "separate" && ids.length > REHEARSAL_SEPARATE_MAX) throw new StudioError(400, REHEARSAL_SEPARATE_LIMIT);
+    if (req.rehearsalAgents && mode !== "separate") throw new StudioError(400, REHEARSAL_REQUEST);
+    for (const assigned of Object.values(req.rehearsalAgents ?? {})) {
+      if (assigned.def.protocol === "cli") throw new StudioError(400, REHEARSAL_REQUEST);
+    }
     const cast: RehearsalCast[] = ids.map((id) => {
       const entries = project.cast.cast as Record<string, { speaker?: unknown }>;
       if (!Object.hasOwn(entries, id) || !entries[id]) throw new StudioError(400, characterMissing(id));
       const configured = entries[id].speaker;
       const speaker = typeof configured === "string" && configured ? configured : id;
       if (!project.speakers.includes(speaker)) throw new StudioError(400, REHEARSAL_SPEAKERS);
-      return { id, speaker };
+      const assigned = mode === "separate" ? req.rehearsalAgents?.[id] : undefined;
+      const inherited = !req.rehearsalAgents && mode === "separate" ? previous?.consult?.rehearsal?.find((c) => c.id === id)?.agent : undefined;
+      const agent = assigned
+        ? { id: assigned.def.id, name: assigned.def.name, ...(assigned.options ? { options: assigned.options } : {}), ...(assigned.label ? { label: assigned.label } : {}) }
+        : inherited;
+      return { id, speaker, ...(agent ? { agent } : {}) };
     });
     if (new Set(cast.map((who) => who.speaker)).size !== cast.length) throw new StudioError(400, REHEARSAL_SPEAKERS);
-    const group = req.thread ? manager.list().filter((t) => threadOf(t) === req.thread) : [];
-    const previous = group[0];
-    const mode: RehearsalMode = req.rehearsalMode ?? previous?.consult?.rehearsalMode ?? "single";
-    if (mode === "separate" && ids.length > REHEARSAL_SEPARATE_MAX) throw new StudioError(400, REHEARSAL_SEPARATE_LIMIT);
     let source: ConsultSource;
     if (req.thread) {
       const origin = previous?.consult?.source;
       const prevMode: RehearsalMode = previous?.consult?.rehearsalMode ?? "single";
-      if (!origin || !previous?.consult?.rehearsal || origin.file !== req.file || origin.to !== toLine ||
+      const sameCast =
+        !!previous?.consult?.rehearsal &&
+        previous.consult.rehearsal.length === cast.length &&
+        previous.consult.rehearsal.every((c, i) => c.id === cast[i]?.id && c.speaker === cast[i]?.speaker && c.agent?.id === cast[i]?.agent?.id && sameOptions(c.agent?.options, cast[i]?.agent?.options));
+      if (!origin || !sameCast || origin.file !== req.file || origin.to !== toLine ||
           (fromLine !== toLine && origin.from !== fromLine) ||
-          JSON.stringify(previous.consult.rehearsal) !== JSON.stringify(cast) || previous.agent.id !== pick.def.id ||
+          previous.agent.id !== pick.def.id ||
           !sameOptions(previous.agent.options, pick.options) || prevMode !== mode) throw new StudioError(409, REHEARSAL_THREAD);
       if (group.some((t) => ACTIVE.has(t.status))) throw new StudioError(409, CONSULT_BUSY);
       source = origin;
@@ -448,11 +465,16 @@ export class ConsultService {
       t.status = "running";
       info.phase = "writing";
       m.touch(t);
+      const priorGroups = this.priorThreadGroups(t).map((g) => g.group);
       const result = job.kind === "character"
-        ? await this.answerCharacter(t, live.session, job, ctl, opened.fresh)
+        ? await this.answerCharacter(t, live.session, job, ctl, opened.fresh, live.syncedGroups)
         : job.kind === "rehearsal"
           ? await this.answerRehearsal(t, live.session, job, ctl, opened.fresh)
-          : await this.answer(t, live.session, job, ctl, opened.fresh);
+          : await this.answer(t, live.session, job, ctl, opened.fresh, live.syncedGroups);
+      if (job.req.mode === "chat") {
+        for (const g of priorGroups) live.syncedGroups.add(g);
+        live.syncedGroups.add(t.group);
+      }
       info.result = result;
       delete info.phase;
       delete info.failure;
@@ -544,6 +566,7 @@ export class ConsultService {
       thread: threadOf(t),
       busy: true,
       timer: null,
+      syncedGroups: new Set<string>(),
       ...(job.kind === "character" ? { brief: { rev, hash: briefHash(instructions) } } : {}),
       ...(memoryTool ? { cleanup: memoryTool.cleanup } : {}),
     };
@@ -589,10 +612,10 @@ export class ConsultService {
   }
 
   /** キャラクターに問いを渡して、台詞の答えと（聞いた行があるときの）修正提案を受け取る。 */
-  private async answerCharacter(t: TaskRecord, session: ConsultSession, job: CharacterJob, ctl: AbortController, fresh: boolean): Promise<ConsultResult> {
+  private async answerCharacter(t: TaskRecord, session: ConsultSession, job: CharacterJob, ctl: AbortController, fresh: boolean, syncedGroups: ReadonlySet<string>): Promise<ConsultResult> {
     const deadline = Date.now() + this.limits.run;
-    // 会話を新しく起こした続きの問いだけ、前のやり取りを添える（置いてあった会話は覚えている）
-    const history = fresh ? this.characterHistory(t) : [];
+    // 会話を新しく起こしたとき、または別エージェントで途中のやり取りが進んでいたときは差分を添える
+    const history = this.characterHistory(t, syncedGroups, fresh);
     const prompt = characterQuestion({ question: job.req.message, name: job.name, ...(job.shown ? { shown: job.shown } : {}), ...(history.length > 0 ? { history } : {}) });
     const raw = await this.ask(t, session, prompt, ctl, deadline, "writing");
     const commands = commandsIn(job.project.texts().join("\n"));
@@ -629,13 +652,12 @@ export class ConsultService {
     return result;
   }
 
-  /** キャラ別 AI モードの読み合わせ: 参加キャラごとに独立セッションを開き、順番に発言させて逐次配信する。 */
+  /** キャラ別 AI モードの読み合わせ: 参加キャラごとに独立セッション（キャラ別ハーネス対応）を開き、順番に発言させて逐次配信する。 */
   private async runSeparateRehearsal(t: TaskRecord, job: RehearsalJob): Promise<void> {
     const m = this.host.manager();
     const info = t.consult!;
     const ctl = new AbortController();
     m.setCanceler(t.id, () => ctl.abort());
-    const baseKey = `${threadOf(t)}|${t.agent.id}|${JSON.stringify(Object.entries(t.agent.options ?? {}).sort())}|rehearsal-separate`;
     const opened: { who: RehearsalCast; key: string; live: Live; fresh: boolean }[] = [];
     let ok = false;
     try {
@@ -654,7 +676,9 @@ export class ConsultService {
       };
       for (const who of job.cast) {
         if (ctl.signal.aborted) throw new CancelledError();
-        const key = `${baseKey}:${who.id}`;
+        const targetAgent = who.agent ?? t.agent;
+        const optKey = JSON.stringify(Object.entries(targetAgent.options ?? {}).sort());
+        const key = `${threadOf(t)}|${targetAgent.id}|${optKey}|rehearsal-separate:${who.id}`;
         const kept = this.live.get(key);
         if (kept && !kept.busy) {
           if (kept.timer) clearTimeout(kept.timer);
@@ -668,16 +692,16 @@ export class ConsultService {
           const instructions = rehearsalCharacterInstructions(job.src, who, job.cast, job.source, story, { hasMemoryTool: memoryTool !== null });
           let session: ConsultSession;
           try {
-            session = await this.host.open(t.agent.id, {
+            session = await this.host.open(targetAgent.id, {
               instructions,
-              ...(t.agent.options ? { options: t.agent.options } : {}),
+              ...(targetAgent.options ? { options: targetAgent.options } : {}),
               ...(memoryTool ? { mcp: memoryTool.mcp } : {}),
             });
           } catch (e) {
             memoryTool?.cleanup();
             throw e;
           }
-          const live: Live = { session, thread: threadOf(t), busy: true, timer: null, ...(memoryTool ? { cleanup: memoryTool.cleanup } : {}) };
+          const live: Live = { session, thread: threadOf(t), busy: true, timer: null, syncedGroups: new Set<string>(), ...(memoryTool ? { cleanup: memoryTool.cleanup } : {}) };
           const old = this.live.get(key);
           if (old && !old.busy) void this.drop(key, old);
           this.live.set(key, live);
@@ -737,26 +761,54 @@ export class ConsultService {
     }
   }
 
-  /** 会話を新しく起こした続きの問いに添える、前のやり取り（同じ会話、同じエージェントの、答えた問い）。 */
-  private characterHistory(t: TaskRecord): CharacterTurn[] {
-    return this.host
-      .manager()
-      .list()
-      .filter((x) => x.id !== t.id && x.stage === "consult" && threadOf(x) === threadOf(t) && x.agent.id === t.agent.id && x.consult?.result && ((x.consult.result.say?.length ?? 0) > 0 || !!x.consult.result.lim) && x.created < t.created)
-      .sort((a, b) => a.created.localeCompare(b.created))
-      .map((x) => ({
+  /** 同じ会話（thread）の中で既に完了している頼みの組を、古い順に返す。 */
+  private priorThreadGroups(t: TaskRecord): { group: string; list: TaskRecord[] }[] {
+    const groups = new Map<string, TaskRecord[]>();
+    const thread = threadOf(t);
+    for (const x of [...this.host.manager().list()].reverse()) {
+      if (x.id === t.id || x.group === t.group || threadOf(x) !== thread || ACTIVE.has(x.status)) continue;
+      const completedConsult = x.stage === "consult" && !!x.consult?.result;
+      const completedTask = x.stage !== "consult" && (x.status === "ready" || x.status === "adopted");
+      if (!completedConsult && !completedTask) continue;
+      const bucket = groups.get(x.group);
+      if (bucket) bucket.push(x);
+      else groups.set(x.group, [x]);
+    }
+    return [...groups.entries()].map(([group, list]) => ({ group, list }));
+  }
+
+  /** 組の中から引き継ぎに使う代表の案を選ぶ（反映済み → 同じエージェント → 先頭）。 */
+  private pickGroupRecord(list: readonly TaskRecord[], agentId: string): TaskRecord {
+    return (
+      list.find((x) => x.consult?.applied || x.status === "adopted") ??
+      list.find((x) => x.agent.id === agentId) ??
+      list[0]!
+    );
+  }
+
+  /** 会話を新しく起こしたとき、または別エージェントのターンが挟まったときに添える前のやり取り（キャラクターに聞く用）。 */
+  private characterHistory(t: TaskRecord, syncedGroups: ReadonlySet<string>, fresh: boolean): CharacterTurn[] {
+    const groups = this.priorThreadGroups(t).filter((g) => fresh || !syncedGroups.has(g.group));
+    const turns: CharacterTurn[] = [];
+    for (const { list } of groups) {
+      const candidates = list.filter((x) => x.stage === "consult" && x.consult?.result && ((x.consult.result.say?.length ?? 0) > 0 || !!x.consult.result.lim));
+      if (candidates.length === 0) continue;
+      const x = this.pickGroupRecord(candidates, t.agent.id);
+      turns.push({
         question: x.consult!.message ?? x.prompt,
         answer: x.consult!.result!.say ?? [],
         ...(x.consult!.result!.lim ? { lim: x.consult!.result!.lim } : {}),
-      }));
+      });
+    }
+    return turns;
   }
 
   /** 頼んで、結果を作る（案は校閲を通す。コマンドの案は、チェックのエラーを一度だけ直させる）。 */
-  private async answer(t: TaskRecord, session: ConsultSession, job: Job, ctl: AbortController, fresh: boolean): Promise<ConsultResult> {
+  private async answer(t: TaskRecord, session: ConsultSession, job: Job, ctl: AbortController, fresh: boolean, syncedGroups: ReadonlySet<string>): Promise<ConsultResult> {
     const { req, context } = job;
     const deadline = Date.now() + this.limits.run;
-    // 会話を新しく起こした続きの相談だけ、前のやり取りを添える（置いてあった会話は覚えている）
-    const history = req.mode === "chat" && fresh ? this.history(t) : "";
+    // 新規セッションは全履歴、再利用セッションは未同期の他モデルターン（と依頼の変更要約）だけをデルタ注入する
+    const history = req.mode === "chat" ? this.history(t, syncedGroups, fresh) : "";
     const first = await this.ask(t, session, makePrompt(req, context, history, req.file !== undefined, job.many), ctl, deadline, "writing", job.attachments);
     // 行の範囲なしの相談は、答えの文だけ（```lim の囲みが返っても、入れる場所が無いので、案にしない。校閲とチェックも通さない）
     if (req.file === undefined) return { kind: "text", text: first.trim(), lim: "", issues: [], warnings: [], review: null };
@@ -833,16 +885,28 @@ export class ConsultService {
       .map((d) => ({ line: d.line - start, message: d.message, ...(d.hint ? { hint: d.hint } : {}) }));
   }
 
-  /** 会話を新しく起こした続きの相談に添える、前のやり取り（同じ依頼、同じエージェントの、終わった相談）。 */
-  private history(t: TaskRecord): string {
-    const prior = this.host
-      .manager()
-      .list()
-      .filter((x) => x.id !== t.id && x.stage === "consult" && threadOf(x) === threadOf(t) && x.agent.id === t.agent.id && x.consult?.result && x.created < t.created)
-      .sort((a, b) => a.created.localeCompare(b.created));
-    if (prior.length === 0) return "";
+  /** 会話に添える前のやり取り（fresh ならスレッド全体、継続セッションなら未同期の他エージェント相談・作業完了ターン差分のみ）。 */
+  private history(t: TaskRecord, syncedGroups: ReadonlySet<string>, fresh: boolean): string {
+    const groups = this.priorThreadGroups(t).filter((g) => fresh || !syncedGroups.has(g.group));
+    if (groups.length === 0) return "";
     const clip = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n)}…`);
-    return ["## これまでのやり取り（この会話の前の分）", ...prior.flatMap((x) => [`作者: ${clip(x.prompt, 800)}`, `AI: ${clip(displayText(x.consult!.result!), 1500)}`])].join("\n").slice(-6000);
+    const heading = fresh ? "## これまでのやり取り（この会話の前の分）" : "## 直近の別エージェントとのやり取り（未同期の差分）";
+    const lines = groups.flatMap((g) => {
+      const x = this.pickGroupRecord(g.list, t.agent.id);
+      if (x.stage === "consult" && x.consult?.result) {
+        const who = x.agent.name ?? x.agent.id;
+        const label = x.agent.id === t.agent.id ? "AI" : `AI (${who})`;
+        return [`作者: ${clip(x.prompt, 800)}`, `${label}: ${clip(displayText(x.consult.result), 1500)}`];
+      }
+      const who = x.agent.name ?? x.agent.id;
+      const files = x.changes.map((f) => f.path).slice(0, 6).join("、");
+      const lastMsg = [...x.events].reverse().find((e) => e.type === "message");
+      return [
+        `作者（作業依頼 → ${who}）: ${clip(x.prompt, 600)}`,
+        `作業結果 (${who}): ${files ? `変更ファイル: ${files} ` : ""}${lastMsg && lastMsg.type === "message" ? clip(lastMsg.text.trim(), 900) : x.status}`,
+      ];
+    });
+    return [heading, ...lines].join("\n").slice(-6000);
   }
 
   private timeout(): ConsultFailureError {
@@ -866,7 +930,7 @@ export class ConsultService {
       ...(attachments && attachments.length > 0 ? { attachments } : {}),
     });
     if (r.reason === "cancelled") throw ctl.signal.aborted ? new CancelledError() : this.timeout();
-    if (r.reason === "failed") throw new Error(r.error ?? "AI の相談が失敗しました");
+    if (r.reason === "failed") throw new Error((r.error ? providerStopReason(r.error)?.message : undefined) ?? r.error ?? "AI の相談が失敗しました");
     if (r.reason === "refused") throw new ConsultFailureError("AI が答えるのを断りました", { code: "refused" });
     if (r.reason === "limit") throw new Error("AI が答えられる長さか回数の上限に届きました");
     return r.text;
@@ -881,9 +945,10 @@ function buildResult(raw: string, action: ConsultActionId | undefined, context: 
     if (structured && Array.isArray(structured.issues)) return { ...base, kind: "issues", text: typeof structured.summary === "string" ? structured.summary : "", issues: cleanIssues(structured.issues) };
     return { ...base, kind: "issues", warnings: [{ line: null, message: "整合性チェックの結果を読み取れませんでした（答えをそのまま出しています）" }] };
   }
-  const lim = extractLim(raw);
+  const explicit = action === undefined;
+  const lim = extractLim(raw, { explicit });
   if (!lim) return base;
-  return { ...base, kind: "lim", text: withoutFence(raw), lim, warnings: lintProposal(lim, context.speakers, context.commands, context.assets) };
+  return { ...base, kind: "lim", text: withoutFence(raw, { explicit }), lim, warnings: lintProposal(lim, context.speakers, context.commands, context.assets) };
 }
 
 /** 校閲の結果が行の作りを保っていれば、校閲済みの案にする。保てていなければ、点検していない案を出さずに止める。 */

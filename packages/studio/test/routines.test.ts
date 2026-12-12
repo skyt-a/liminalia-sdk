@@ -331,4 +331,38 @@ describe("履歴と無視", () => {
     expect(Object.keys(state.last)).toEqual(["b"]);
     expect(JSON.parse(readFileSync(join(root, ROUTINE_RUNS_FILE), "utf8")).ignored).toBeDefined();
   });
+
+  it("AI の読み直しを含む自動実行は 15 分未満の連続起動を断り、本文が未変更なら AI を再起動せず前回の指摘を再利用する（手動実行は毎回問い合わせる）", async () => {
+    let scripts = [{ file: "start", text: START.join("\n") }];
+    const f = fake([routine({ run: ["aiReview"] })], {
+      scripts: async () => scripts,
+      answer: JSON.stringify({
+        findings: [{ kind: "variant", file: "start", line: 3, more: 1, message: "表記の揺れ" }],
+      }),
+    });
+    const r = new RoutineRunner(root, f.host);
+    expect((await runOnce(r, "night", "save")).started).toEqual({ started: true });
+    expect(f.opened).toHaveLength(1);
+    expect(r.state().runs[0]?.findings).toHaveLength(1);
+
+    // 10 分後では AI 自動実行の最小間隔（15 分）に満たないため recent で断る
+    f.clock.now += 10 * 60_000;
+    expect(r.start("night", "save")).toEqual({ started: false, reason: "recent" });
+
+    // 16 分後に自動実行しても、本文が変わっていなければ AI セッションを開かずに前回の指摘を返す
+    f.clock.now += 6 * 60_000;
+    expect((await runOnce(r, "night", "save")).started).toEqual({ started: true });
+    expect(f.opened).toHaveLength(1);
+    expect(r.state().runs[0]?.findings).toHaveLength(1);
+
+    // 手動実行（今すぐ実行）は未変更でも AI に問い合わせ直す
+    expect((await runOnce(r, "night", "manual")).started).toEqual({ started: true });
+    expect(f.opened).toHaveLength(2);
+
+    // 本文が変わったあとの自動実行は新しく AI に問い合わせる
+    scripts = [{ file: "start", text: `${START.join("\n")}\nアカリ「新しい行」` }];
+    f.clock.now += 16 * 60_000;
+    expect((await runOnce(r, "night", "save")).started).toEqual({ started: true });
+    expect(f.opened).toHaveLength(3);
+  });
 });

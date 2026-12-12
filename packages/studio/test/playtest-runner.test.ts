@@ -329,6 +329,25 @@ describe("AI でテストプレイの実行", () => {
     expect(blocked.error).toContain("サブスクリプション");
     expect(subscription.asked).toHaveLength(1);
 
+    // レート制限・利用上限エラーもリトライや新規セッション再接続をせず 1 回で即座に止める
+    const rateLimited = fake(async () => ({ text: "", reason: "failed", error: "HTTP 429" }));
+    const limitedRun = await runOnce(new PlaytestRunner(join(root, "ratelimit"), rateLimited.host, { retries: 3, retryWait: 1 }));
+    expect(limitedRun).toMatchObject({ status: "failed", choices: [] });
+    expect(limitedRun.error).toContain("レート制限");
+    expect(rateLimited.asked).toHaveLength(1);
+
+    const offline = fake(async () => ({ text: "", reason: "failed", error: "connection reset" }));
+    const capped = await runOnce(new PlaytestRunner(join(root, "capped"), offline.host, { maxAsks: 1, retries: 3, retryWait: 1 }));
+    expect(capped.error).toContain("上限");
+    expect(offline.asked).toHaveLength(1);
+    expect(offline.opened).toHaveLength(1);
+
+    const quotaText = fake(async () => ({ text: "You've hit your usage limit. Resets at 9pm.", reason: "done" }));
+    const quotaRun = await runOnce(new PlaytestRunner(join(root, "quotatext"), quotaText.host, { retries: 3, retryWait: 1 }));
+    expect(quotaRun).toMatchObject({ status: "failed", choices: [] });
+    expect(quotaRun.error).toContain("レート制限");
+    expect(quotaText.asked).toHaveLength(1);
+
     // JSON でない答えが続いたら、三回で止める（答えの頭を理由に残す）
     const garbled = fake(async () => ({ text: "すみません、うまく読めませんでした。", reason: "done" }));
     const r3 = new PlaytestRunner(join(root, "garbled"), garbled.host);

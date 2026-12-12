@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { CONFIG_FILE } from "@liminalia/project";
+import { CONFIG_FILE, RETIRED_BUILTIN_PLUGINS } from "@liminalia/project";
 import { readCatalog } from "@liminalia/studio/catalog";
 import { installPlugin } from "@liminalia/studio/manage-catalog";
 import { filterCatalogPlugins, PLUGIN_CATEGORIES } from "@liminalia/studio/plugin-search";
@@ -54,8 +54,20 @@ export async function runPluginCommand(opts: PluginCommandOptions): Promise<numb
   if (sub === "install") {
     const id = opts.args[0];
     if (!id) {
-      console.error(en ? "Specify a plugin ID to install (example: lim plugin install std-adventure)" : "インストールするプラグインの ID を指定してください（例: lim plugin install std-adventure）");
+      console.error(en ? "Specify a plugin ID to install (example: lim plugin install live2d)" : "インストールするプラグインの ID を指定してください（例: lim plugin install live2d）");
       return 2;
+    }
+    if (RETIRED_BUILTIN_PLUGINS.has(id)) {
+      if (opts.json) {
+        console.log(JSON.stringify({ id, builtin: true }, null, 2));
+      } else {
+        console.log(
+          en
+            ? `${id} is built into Liminalia by default; installing a plugin is not needed.`
+            : `${id} は Liminalia 本体に標準搭載されているため、プラグインのインストールは不要です。`,
+        );
+      }
+      return 0;
     }
     const dir = opts.projectDir ?? (existsSync(CONFIG_FILE) ? resolve(".") : null);
     if (!dir) {

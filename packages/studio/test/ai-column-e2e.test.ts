@@ -126,8 +126,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("右の欄の AI（ブラウ
     await col.locator(".consult-issues li").first().waitFor({ timeout: 60_000 });
     expect(await col.locator(".agent-card-name").last().textContent()).toBe("整合性チェック");
     expect(await col.locator(".consult-issues li strong").allTextContents()).toEqual(["呼び方", "時系列"]);
-    // 「依頼に変換」: 同じ依頼の入力欄のまま、種類が依頼になる（送信しない）
-    await col.locator(".agents-cmp-wrap .agents-to-task").click();
+    // 続きの自由入力は最初から依頼になる
     expect(await col.locator(".agents-cmp-wrap .agents-cmp").getAttribute("data-kind")).toBe("task");
     // 開いた依頼の入力欄の、行の対象のタグ（固定）を押すと、シナリオのその行を開く（カーソルがほかの行にあっても）
     const cursorLine = () => page.evaluate(() => (window as unknown as { __liminaliaStudioApp: { debug: { editor: { cursorLine(): number } } } }).__liminaliaStudioApp.debug.editor.cursorLine());
@@ -171,7 +170,6 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("右の欄の AI（ブラウ
     const ask = page.locator(".cm-draft-hunk.accent .blk-ask");
     await ask.waitFor();
     expect(await ask.locator(".blk-ask-target .agents-tgt-text").textContent()).toBe(`start.lim ${from}〜${from + 1} 行`);
-    expect(await ask.locator(".agents-kind .agents-seg.on").textContent()).toBe("相談");
     expect(await page.locator(".topbar-ai").getAttribute("aria-pressed")).toBe("false");
     await pickAgents(ask, ["local:consult"]);
     expect(await ask.locator(".agents-op").allTextContents()).toEqual(["表現を磨く", "続きを提案", "描写を膨らませる", "演出を提案", "整合性チェック"]);

@@ -265,3 +265,31 @@ export class StageMute {
     m.muted = true;
   }
 }
+
+/**
+ * Studio プレビューでの台本テキストキャッシュ。
+ * HMR が無い環境（ビルド済み Studio アプリ）でも古い台本を誤用しないよう、
+ * 同じファイルかつ空でない版ハッシュ（source）の一致が確認できたときだけキャッシュを返す。
+ */
+export class StudioSourceCache {
+  private readonly entries = new Map<string, { text: string; hash: string }>();
+
+  get(file: string, sourceFile: string, sourceHash: string): string | null {
+    if (!sourceHash || file !== sourceFile) return null;
+    const cached = this.entries.get(file);
+    return cached && cached.hash === sourceHash ? cached.text : null;
+  }
+
+  set(file: string, text: string, sourceFile: string, sourceHash: string): void {
+    if (file === sourceFile && sourceHash) {
+      this.entries.set(file, { text, hash: sourceHash });
+    } else {
+      this.entries.delete(file);
+    }
+  }
+
+  invalidate(file?: string): void {
+    if (file) this.entries.delete(file);
+    else this.entries.clear();
+  }
+}

@@ -1,4 +1,4 @@
-import { autoDelay, DEFAULT_SETTINGS, PAD_BUTTONS, PLAYER_FONTS, SETTING_RANGES, WINDOW_SCALES, type InactiveAction, type Settings } from "./settings.ts";
+import { autoDelay, DEFAULT_SETTINGS, fontFamilyOf, PAD_BUTTONS, SETTING_RANGES, WINDOW_SCALES, type InactiveAction, type Settings } from "./settings.ts";
 import { UI_KEY_ACTIONS, type UiKeyAction } from "@liminalia/lang";
 import type { Value } from "@liminalia/runtime";
 import { fullscreen } from "./fullscreen.ts";
@@ -52,6 +52,8 @@ export interface ConfigOptions {
    * all は並べる人物（キャストの話者）、masked なら聞いていない人物の名前を伏せる。
    */
   speakers?: { all: readonly string[]; masked: boolean };
+  /** 作品の書体（ui.fonts の family。「書体」の見本に当てる）。 */
+  fontFamilies?: readonly string[];
 }
 
 /**
@@ -156,6 +158,15 @@ export function createConfig(templates: ScreenTemplates, initial: Settings, chan
   /** 選択と切り替えで結ぶ値（設定の名前。作品独自の設定は custom.名前）。 */
   const valueOf = (key: string): ValueSpec | null => {
     const plain = (k: keyof Settings): ValueSpec => ({ get: () => s[k] as Value, put: (v) => set({ [k]: v }), parse: (raw) => parseLike(DEFAULT_SETTINGS[k], raw) });
+    // 確認の種類ごとの行（data-setting="confirm.title" など）。真は尋ねる、偽は省く
+    if (key.startsWith("confirm.")) {
+      const kind = key.slice(8);
+      return {
+        get: () => !s.confirmOff.includes(kind),
+        put: (v) => set({ confirmOff: v === true ? s.confirmOff.filter((k) => k !== kind) : [...new Set([...s.confirmOff, kind])] }),
+        parse: (raw) => raw === "true",
+      };
+    }
     switch (key) {
       case "readColor":
         // 遊ぶ人が決めていなければ、作品が決めているかどうか
@@ -166,6 +177,9 @@ export function createConfig(templates: ScreenTemplates, initial: Settings, chan
         return { get: () => s.windowScale, put: (v) => set({ windowScale: v as number, fullscreen: false }), parse: Number };
       case "whenHidden":
         return { get: () => s.whenHidden || hiddenDefault, put: (v) => set({ whenHidden: v as InactiveAction }), parse: (raw) => raw };
+      case "hideCursor":
+        // 時間（ミリ秒）。標準の行の data-value="true"/"false" は、5 秒と隠さないに読み替える
+        return { get: () => s.hideCursor, put: (v) => set({ hideCursor: v as number }), parse: (raw) => (raw === "true" ? 5000 : raw === "false" ? 0 : Number(raw)) };
       case "analytics":
         // 設定の値ではなく、この端末に別に覚える（初期設定に戻しても変えない）
         return { get: () => o.analytics?.get() ?? false, put: (v) => o.analytics?.set(v === true), parse: (raw) => raw === "true" };
@@ -276,7 +290,7 @@ export function createConfig(templates: ScreenTemplates, initial: Settings, chan
     },
     lists: {
       ...Object.fromEntries(Object.values(options).map((x) => [x.list, x.items])),
-      speakers: speakers.map((who) => ({ fields: { label: speakerLabel(who) } })),
+      speakers: speakers.map((who) => ({ fields: { label: speakerLabel(who), who }, state: { unheard: !heard.has(who) } })),
       ...(o.controls ? { keys: keyItems(), buttons: padItems() } : {}),
     },
   });
@@ -378,7 +392,7 @@ export function createConfig(templates: ScreenTemplates, initial: Settings, chan
     }
     if (JSON.stringify([s.keys, s.pad, s.padStyle]) !== listed) relist();
     // 見本の文字に書体を当てる（大きさは本文と同じ倍率の --text-scale。設定を変えるとすぐ舞台に載る）
-    if (sample) sample.style.fontFamily = s.font && PLAYER_FONTS[s.font] ? PLAYER_FONTS[s.font]! : "";
+    if (sample) sample.style.fontFamily = fontFamilyOf(s.font, o.fontFamilies ?? []) ?? "";
   }
 
   // プレビュー: 文字を設定の速さで出し、オートの待ちのあと出し直す

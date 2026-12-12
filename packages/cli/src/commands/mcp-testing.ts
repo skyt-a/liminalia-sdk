@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { containedPath } from "@liminalia/project/contained-path";
+import { join, relative, resolve } from "node:path";
 import { loadProject } from "@liminalia/project";
 import { both, flag, need, needOperand, operand, PROJECT_PARAM as project, str, text, ToolError, type Tool, type ToolResult } from "./mcp-tools.ts";
 
@@ -21,15 +22,10 @@ export const RENAME_KINDS = ["label", "file", "variable", "character", "speaker"
 /** 一度に返すテストプレイの記録の行の上限。 */
 const LOG_PAGE = 200;
 
-const inside = (base: string, path: string) => {
-  const rel = relative(base, path);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-};
-
 /** 作品の中のパス（作品の外を指せば断る）。 */
 function within(dir: string, given: string, what: string): string {
   const path = resolve(dir, given);
-  if (!inside(dir, path)) throw new ToolError(`${what}はプロジェクトのフォルダの中だけを指せます: ${given}`);
+  if (!containedPath(dir, path)) throw new ToolError(`${what}はプロジェクトのフォルダの中だけを指せます: ${given}`);
   return path;
 }
 
@@ -190,13 +186,14 @@ export function testingTools(host: TestingHost): Tool[] {
       run: async (args) => {
         const dir = host.project(args);
         const out = loadProject(dir).paths.out;
+        if (!containedPath(out, join(out, "playtest"))) throw new ToolError("書き出し先の外の記録は読めません");
         const runs = playtestRuns(out);
         if (runs.length === 0) throw new ToolError("テストプレイの記録がありません。playtest（lim playtest --log）を実行すると残ります");
         const n = typeof args.run === "number" ? args.run : runs.at(-1)!;
         if (!runs.includes(n)) throw new ToolError(`${n} 通り目の記録はありません（あるもの: ${runs.join("、")}）`);
         const rows: Record<string, unknown>[] = [];
         let end: Record<string, unknown> | null = null;
-        for (const line of readFileSync(join(out, "playtest", `run-${n}.jsonl`), "utf8").split("\n")) {
+        for (const line of readFileSync(within(out, `playtest/run-${n}.jsonl`, "記録のファイル"), "utf8").split("\n")) {
           if (line.trim() === "") continue;
           let row: Record<string, unknown>;
           try {
@@ -241,7 +238,7 @@ export function testingTools(host: TestingHost): Tool[] {
         const base = loadProject(dir).paths.out;
         const name = str(args, "out") ?? (split ? "video" : "video.mp4");
         const out = resolve(base, name);
-        if (!inside(base, out) || out === base) throw new ToolError(`out は書き出し先（${relative(dir, base) || "."}）の中の名前にしてください: ${name}`);
+        if (!containedPath(base, out) || out === base) throw new ToolError(`out は書き出し先（${relative(dir, base) || "."}）の中の名前にしてください: ${name}`);
         const pages = args.pages === "all" ? "all" : typeof args.pages === "number" && Number.isInteger(args.pages) && args.pages > 0 ? String(args.pages) : undefined;
         return run(
           host,

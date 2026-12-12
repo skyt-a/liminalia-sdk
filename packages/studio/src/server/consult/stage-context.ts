@@ -1,15 +1,20 @@
 import { parseArgs, splitLineId } from "@liminalia/lang";
 
 /**
- * 指定した行の直前時点におけるプレビューの状態（背景、表示中のキャラクターと立ち位置、カメラ、再生中の BGM、ループ効果音）を
+ * 指定した行の直前時点におけるプレビューの状態（背景、表示中のキャラクターと立ち位置・姿勢・繰り返し所作、カメラ、再生中の BGM、ループ効果音）を
  * シナリオの先頭から畳み込んで要約する。演出の相談やト書きメモ展開で、その時点の立ち位置や音と矛盾しないコマンド案を作るために使う。
  */
+
+const CHARA_POSES: ReadonlySet<string> = new Set(["step-in", "step-back", "slide-left", "slide-right", "crouch"]);
+const CHARA_LOOPS: ReadonlySet<string> = new Set(["shiver", "breathe"]);
 
 export interface CharacterStageState {
   who: string;
   appearance?: string;
   variant?: string;
   at: string;
+  pose?: string;
+  loop?: string;
 }
 
 export interface StageSnapshot {
@@ -67,15 +72,15 @@ function extractLineCommands(rawLine: string): ParsedCmd[] {
  * シナリオの 1 行目から `beforeLine`（1 始まり、その行を含む）までのコマンドを順に畳み込み、直前のプレビュー状態を返す。
  * `beforeLine` が 0 以下のときは初期状態を返す。
  */
-export function computeStageSnapshot(lines: readonly string[], beforeLine: number): StageSnapshot {
-  let bg: StageSnapshot["bg"] = null;
-  const chars = new Map<string, CharacterStageState>();
-  let camera: { zoom?: string; x?: string; y?: string; rotate?: string } | null = null;
-  let bgm: string | null = null;
-  const loopSe = new Map<string, string>();
-  let tone: string | null = null;
-  let dof: string | null = null;
-  let masked = false;
+export function computeStageSnapshot(lines: readonly string[], beforeLine: number, initial?: StageSnapshot): StageSnapshot {
+  let bg: StageSnapshot["bg"] = initial?.bg ?? null;
+  const chars = new Map<string, CharacterStageState>(initial?.characters.map((c) => [c.who, { ...c }]));
+  let camera: StageSnapshot["camera"] = initial?.camera ?? null;
+  let bgm = initial?.bgm ?? null;
+  const loopSe = new Map<string, string>(initial?.loopSe.map((s) => [s.channel, s.file]));
+  let tone = initial?.tone ?? null;
+  let dof = initial?.dof ?? null;
+  let masked = initial?.masked ?? false;
   let inScript = false;
 
   const limit = Math.min(Math.max(0, beforeLine), lines.length);
@@ -128,7 +133,7 @@ export function computeStageSnapshot(lines: readonly string[], beforeLine: numbe
           if (get("stop-bgm") === "true") bgm = null;
           const nextBgm = get("bgm");
           if (nextBgm) bgm = nextBgm;
-          masked = false;
+          masked = get("keep-mask") === "true";
           break;
         }
         case "chara": {
@@ -167,7 +172,28 @@ export function computeStageSnapshot(lines: readonly string[], beforeLine: numbe
             ...(appearance ? { appearance } : {}),
             ...(variant ? { variant } : {}),
             at,
+            ...(prev?.pose ? { pose: prev.pose } : {}),
+            ...(prev?.loop ? { loop: prev.loop } : {}),
           });
+          break;
+        }
+        case "chara-act": {
+          const who = get("who", 0);
+          const act = get("act", 1);
+          const cur = who ? chars.get(who) : undefined;
+          if (!cur || !act) break;
+          if (CHARA_POSES.has(act)) cur.pose = act;
+          else if (CHARA_LOOPS.has(act)) cur.loop = act;
+          break;
+        }
+        case "chara-act-off": {
+          const who = get("who", 0);
+          const only = get("only") ?? "all";
+          for (const [k, cur] of chars) {
+            if (who && k !== who) continue;
+            if (only !== "loop") delete cur.pose;
+            if (only !== "pose") delete cur.loop;
+          }
           break;
         }
         case "chara-hide": {
@@ -282,7 +308,13 @@ export function formatStageSnapshot(snap: StageSnapshot): string {
   if (snap.characters.length > 0) {
     const list = snap.characters
       .map((c) => {
-        const parts = [c.appearance ? `セット=${c.appearance}` : "", c.variant ? `差分=${c.variant}` : "", `位置=${c.at}`].filter(Boolean).join("、");
+        const parts = [
+          c.appearance ? `セット=${c.appearance}` : "",
+          c.variant ? `差分=${c.variant}` : "",
+          `位置=${c.at}`,
+          c.pose ? `姿勢=${c.pose}` : "",
+          c.loop ? `所作=${c.loop}` : "",
+        ].filter(Boolean).join("、");
         return `${c.who}（${parts}）`;
       })
       .join("、");

@@ -10,7 +10,7 @@ import type { LayoutMessage, Origin, PlayMessage, RouteStep, StageDraft, StageIn
 import { commandPlugins, project, webPlugins as installedPlugins } from "virtual:liminalia/project";
 import { DomHost, type AssetKind, type CastEntry, type DomHostOptions, type Extensions } from "./dom-host.ts";
 import { newerWebPlugins, PLUGIN_API_VERSION, renderSystem, themeRootClasses, withActiveTheme, type SeedSave, type SystemController, type Transitions } from "./plugin.ts";
-import { blockInputWhilePaused, StageFreeze, StageMute, TimerGate, windowTimers } from "./studio-stage.ts";
+import { blockInputWhilePaused, StageFreeze, StageMute, StudioSourceCache, TimerGate, windowTimers } from "./studio-stage.ts";
 import { fetchPlayFrom } from "./studio-play-from.ts";
 import { StageVariables } from "./studio-vars.ts";
 import { createDefaultSystem } from "./system/default.ts";
@@ -382,7 +382,7 @@ function previewImageUrl(src: string): string {
 
 let stageDraft: StageDraft | undefined;
 /** Studio プレビューでの台本テキストキャッシュ（ファイル → { text, hash }）。シナリオ更新 HMR と source 版で無効化する。 */
-const studioSourceCache = new Map<string, { text: string; hash: string }>();
+const studioSourceCache = new StudioSourceCache();
 let stageSourceFile = "";
 let stageSourceHash = "";
 /** shownAt() を即座に起こすための通知口（ページ表示・終了・選択肢表示で呼ぶ）。 */
@@ -406,15 +406,18 @@ const hostOptions: DomHostOptions = {
     if (uiPreview && file === PREVIEW_FILE) return screenPreview ? screenPreview.script() : previewScript();
     const pack = packScenario.get(file);
     if (studio && !draftId && !pack) {
-      const cached = studioSourceCache.get(file);
-      if (cached && (file !== stageSourceFile || !stageSourceHash || cached.hash === stageSourceHash)) return cached.text;
+      const cached = studioSourceCache.get(file, stageSourceFile, stageSourceHash);
+      if (cached !== null) return cached;
     }
     // AI の案で遊ぶ（?draft=<仕事の id>。開発サーバーのときだけ）: 台本はその作業コピーから読む
-    const r = await fetch(draftId ? `/__liminalia/studio/api/agents/draft?id=${encodeURIComponent(draftId)}&file=${encodeURIComponent(file)}` : pack ? packUrl(pack, `scenario/${file}.lim`) : `project/scenario/${file.split("/").map(encodeURIComponent).join("/")}.lim`);
+    const r = await fetch(
+      draftId ? `/__liminalia/studio/api/agents/draft?id=${encodeURIComponent(draftId)}&file=${encodeURIComponent(file)}` : pack ? packUrl(pack, `scenario/${file}.lim`) : `project/scenario/${file.split("/").map(encodeURIComponent).join("/")}.lim`,
+      studio ? { cache: "no-store" } : undefined,
+    );
     if (!r.ok) throw new Error(`${file}.lim を読み込めません（${r.status}）`);
     const text = await r.text();
     if (studio && !draftId && !pack) {
-      studioSourceCache.set(file, { text, hash: file === stageSourceFile ? stageSourceHash : "" });
+      studioSourceCache.set(file, text, stageSourceFile, stageSourceHash);
     }
     return text;
   },
@@ -721,8 +724,7 @@ if (import.meta.hot) {
   import.meta.hot.on("liminalia:player-reload", () => location.reload());
   // シナリオが保存されたらキャッシュを消す
   import.meta.hot.on("liminalia:scenario-changed", (data?: { file?: string }) => {
-    if (data?.file) studioSourceCache.delete(data.file);
-    else studioSourceCache.clear();
+    studioSourceCache.invalidate(data?.file);
   });
   // 変数の初期値とコマンドの既定値（次の「はじめから」・ロードから効く）と見た目と操作の設定（すぐ効く）が変わった
   import.meta.hot.on("liminalia:live-config", (sent: { variables?: Record<string, Value>; ui?: UiConfig; templates?: Record<string, string>; extra?: ExtraConfig; items?: ItemsConfig; languages?: string[]; commandDefaults?: CommandDefaults; autoLayout?: unknown; version?: string }) => {
@@ -885,6 +887,7 @@ function connectStudio(timers: TimerGate): void {
   let stageAt: { file: string; line: number } | null = null;
   let live = false;
   let stillNext: SaveData | null = null;
+  let stillSource: string | undefined;
   /** 別ウィンドウで開いたプレビュー（popup）の中だけで出す、コメント追加 UI。 */
   const stageComment: Promise<import("./stage-comment.ts").StageCommentHandle> | null =
     window.parent === window && window.opener ? import("./stage-comment.ts").then((m) => m.installStageComment({ reply, currentAt: () => stageAt })) : null;
@@ -989,8 +992,10 @@ function connectStudio(timers: TimerGate): void {
   host.stage.addEventListener("click", (event) => {
     if (!stillNext || freeze.paused || (event.target instanceof Element && event.target.closest("button, a, input, select, textarea"))) return;
     const next = stillNext;
+    const source = stillSource;
     stillNext = null;
-    showSave(next, stageDraft);
+    stillSource = undefined;
+    showSave(next, stageDraft, undefined, source);
   }, { capture: true });
   window.addEventListener("message", (e: MessageEvent<StageMessage>) => {
     if (e.origin !== studioOrigin || e.source !== studioWindow) return;
@@ -1001,6 +1006,7 @@ function connectStudio(timers: TimerGate): void {
       // 変えて試した値は組み立て直すと元に戻す
       live = false;
       stillNext = null;
+      stillSource = undefined;
       stageVars = new StageVariables();
     }
     if (m?.type === "liminalia:stage-show") {
@@ -1018,6 +1024,7 @@ function connectStudio(timers: TimerGate): void {
         await showStill(m.stage);
         if (seq === shows) {
           stillNext = m.next ?? null;
+          stillSource = m.source;
           reply({ type: "liminalia:stage-still-shown" });
         }
       });

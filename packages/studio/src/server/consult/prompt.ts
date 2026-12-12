@@ -330,7 +330,7 @@ export function rangesSection(ranges: readonly { path: string; from: number; to:
 export function makePrompt(req: { mode: "chat" | "action"; action?: ConsultActionId; message?: string; instruction?: string }, context: Context, history = "", ranged = true, many = false): string {
   const instruction = (req.instruction ?? "").trim();
   if (req.mode === "chat") {
-    const how = ranged ? "シナリオの案を返すときだけ ```lim の囲みを使ってください。" : many ? MANY_RANGES_NOTE : NO_RANGE_NOTE;
+    const how = ranged ? "シナリオの書き換え案・追加案を返すときだけ ```lim の囲みを使ってください。画像生成のプロンプトやメモなど、シナリオにそのまま入れない文章には ```lim を使わないでください。" : many ? MANY_RANGES_NOTE : NO_RANGE_NOTE;
     return ["次のプロジェクトの文脈を踏まえて、シナリオ制作の相談に答えてください。", how, "", context.text, ...(history ? ["", history] : []), "", "## 相談", (req.message ?? "").trim()].join("\n");
   }
   const action = req.action!;

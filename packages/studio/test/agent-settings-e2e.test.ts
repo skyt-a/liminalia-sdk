@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Locator, Page } from "playwright-core";
-import { fakeAcp, fakeCli, openAiTab, pickAgents, setKind, startStudio, type StudioRun } from "./ai-e2e.ts";
+import { fakeAcp, fakeCli, openAiTab, setKind, startStudio, type StudioRun } from "./ai-e2e.ts";
 
 /**
  * AI の設定（docs/design/ai-mode.md 第 17 章。画面案「設定」。agent-settings*.tsx）を、偽のエージェントで通す。
@@ -212,7 +212,6 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI の設定（ブラウザ
       const form = d.locator(".agents-recipe-form");
       await form.locator(".agents-recipe-name").fill("口調をそろえる");
       await form.locator(".agents-recipe-prompt").fill("選んだ範囲の台詞の語尾をそろえてください。");
-      await form.locator(".agents-seg").nth(1).click();
       await form.locator("select").first().selectOption("scene");
       // エージェントを一つ足す
       await form.locator(".agents-add-agent select").selectOption("local:alpha");
@@ -261,7 +260,6 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI の設定（ブラウザ
       const form = d.locator(".agents-recipe-form");
       await form.locator(".agents-recipe-name").fill("語尾をそろえる");
       await form.locator(".agents-recipe-prompt").fill("選んだ範囲の台詞の語尾をそろえてください。");
-      await form.locator(".agents-seg").nth(1).click();
       await form.locator("select").first().selectOption("project");
       await form.locator(".agents-add-agent select").selectOption("local:alpha");
       await form.locator(".agents-recipe-save").click();
@@ -300,74 +298,6 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI の設定（ブラウザ
       await until(() => Array.isArray(shared().aiRecipes) && (shared().aiRecipes as unknown[]).length === 2);
       const added = (shared().aiRecipes as { prompt: string; kind: string; target: string }[])[1]!;
       expect(added).toMatchObject({ prompt: "結びの台詞を短くしてください。", kind: "task" });
-      expect(errors).toEqual([]);
-    } finally {
-      await page.close();
-    }
-  });
-
-  it("相談で渡す範囲: 読み取りのタグから、前後の行、未保存の本文、渡す資料を切り替え、頼みに添う", async () => {
-    const { page, errors, d } = await open();
-    try {
-      // 設定の資料を一つ足し、Alpha を最初から選んでおく
-      await section(d, "context");
-      if ((await d.locator('.agents-references li[data-path="docs/world.md"]').count()) === 0) {
-        await d.getByRole("button", { name: "ファイルを追加" }).click();
-        await d.locator(".agents-reference-add input").fill("docs/world.md");
-        await d.locator(".agents-reference-add input").press("Enter");
-      }
-      await d.locator('.agents-references li[data-path="docs/world.md"]').waitFor();
-      await close(page);
-
-      // 右の欄の AI の入力欄を相談にする。対象は、いまの選択（カーソルの行）。読み取りの行に、選んだ行と、参照資料 1 件が並ぶ
-      const col = page.locator("aside.right .ai-col");
-      await col.locator(".agents-prompt").waitFor();
-      await setKind(col, "consult");
-      await pickAgents(col, ["local:alpha"]);
-      const wrap = col.locator(".agents-scope-wrap");
-      await wrap.locator(".agents-scope-chip.is-selected").waitFor();
-      expect(await wrap.locator(".agents-scope-chip.is-selected").textContent()).toBe("選んだ行 1 行");
-      expect(await wrap.locator(".agents-scope-chip.is-refs").textContent()).toBe("参照資料 1 件");
-      // 書き込みは、相談では「なし」
-      expect(await wrap.locator(".agents-lbl.write + .agents-chip").textContent()).toBe("なし");
-
-      // タグを押すと欄が開く。前後の行を「前後 10 行」に、未保存の本文と、資料を外す
-      await wrap.locator(".agents-scope-chip").first().click();
-      const pop = col.locator(".agents-scope-pop");
-      await pop.waitFor();
-      await pop.locator('[data-scope="around"] select').selectOption({ label: "前後 10 行" });
-      await pop.locator('[data-scope="unsaved"]').getByRole("checkbox").click();
-      expect(await pop.locator('[data-scope="unsaved"]').getByRole("checkbox").getAttribute("aria-checked")).toBe("false");
-      await pop.locator('[data-path="docs/world.md"] .agents-pop-count', { hasText: "30 B" }).waitFor();
-      await pop.locator('[data-path="docs/world.md"]').getByRole("checkbox").click();
-      expect(await pop.textContent()).toContain("提案を返すのみで、ファイルは変更しません");
-      await page.keyboard.press("Escape");
-      await pop.waitFor({ state: "detached" });
-      expect(await wrap.locator(".agents-scope-chip.is-refs").textContent()).toBe("参照資料 なし");
-
-      // 送信すると、前後の行と、渡す資料の選び（空）が頼みに添う
-      let sent: { around?: number; references?: string[]; mode?: string } | null = null;
-      await page.route("**/agents/consult", async (route) => {
-        sent = route.request().postDataJSON() as typeof sent;
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ tasks: [] }) });
-      });
-      await col.locator(".agents-cmp .agents-prompt").fill("この場面は、どう思う？");
-      await col.locator(".agents-cmp .agents-prompt").press("ControlOrMeta+Enter");
-      await expect.poll(() => sent, { timeout: 10_000 }).not.toBeNull();
-      expect(sent).toMatchObject({ mode: "chat", around: 10, references: [] });
-      await page.unroute("**/agents/consult");
-
-      // 資料を足す: 欄の「資料を追加」から。設定の資料と同じ一覧（共有する）に入る
-      await wrap.locator(".agents-scope-chip").first().click();
-      await pop.waitFor();
-      await pop.locator(".agents-scope-add").click();
-      await pop.locator(".agents-reference-add input").fill("docs");
-      await pop.locator(".agents-reference-add input").press("Enter");
-      await until(() => JSON.stringify(shared().aiReferences) === JSON.stringify(["docs/world.md", "docs"]));
-      await pop.locator('[data-path="docs"]').waitFor();
-      // 欄の「設定で変更」で、設定の「参照資料と指示」が開く
-      await pop.locator(".agents-scope-settings").click();
-      await dialog(page).locator('.agents-set-item.on[data-section="context"]').waitFor();
       expect(errors).toEqual([]);
     } finally {
       await page.close();

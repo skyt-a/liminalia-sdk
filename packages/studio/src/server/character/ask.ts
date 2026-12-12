@@ -100,9 +100,9 @@ export function characterResult(
   names: readonly string[],
   options?: { ranged?: boolean; speakers?: readonly string[]; commands?: ReadonlySet<string>; assets?: ReadonlySet<string> },
 ): ConsultResult | null {
-  const lim = options?.ranged ? extractLim(answer) : "";
+  const lim = options?.ranged ? extractLim(answer, { explicit: true }) : "";
   if (lim) {
-    const say = answerLines(withoutFence(answer), names);
+    const say = answerLines(withoutFence(answer, { explicit: true }), names);
     const warnings = options?.speakers && options?.commands && options?.assets ? lintProposal(lim, options.speakers, options.commands, options.assets) : [];
     return { kind: "lim", text: say.map((l) => `「${l}」`).join("\n"), lim, issues: [], warnings, review: null, say };
   }

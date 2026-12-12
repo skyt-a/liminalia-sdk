@@ -68,6 +68,11 @@ export interface Settings {
    * （セーブの削除・読み込み・引き継ぎ・止まったときの記録を送る、は省かない）。
    */
   confirm: boolean;
+  /**
+   * 確認を省く種類（"title"、"exit"、"overwrite"、"load" など ask の kind。confirm が true のとき個別に省く）。
+   * 取り返しのつかないもの（スロットを消す・読み込むなど）は、ここに並べても必ず尋ねる。
+   */
+  confirmOff: string[];
   /** 遊ぶ人のキーの割り当て（操作 → キーの名前。作品の ui.keys と既定の上に重ねる）。 */
   keys: Record<string, string[]>;
   /** ゲームパッドのボタンの入れ替え（押したボタン → その役目のボタン。a・b・x・y・lb・rb・lt・rt・start・select・l3・r3）。 */
@@ -78,8 +83,11 @@ export interface Settings {
   captions: boolean;
   /** 色覚の補正（"" はしない。protan・deutan・tritan。color-vision.ts）。 */
   colorVision: string;
-  /** ゲーム中、マウスを動かさずに 3 秒たったらカーソルを隠すか。 */
-  hideCursor: boolean;
+  /**
+   * ゲーム中、マウスを動かさずにいたらカーソルを隠すまでの時間（ミリ秒。0 なら隠さない）。
+   * 前の版の真偽（true は 3 秒）は、読み込みで数に直す。
+   */
+  hideCursor: number;
   /** ボイスを鳴らしている間、BGM を下げるか。 */
   duckBgm: boolean;
   /**
@@ -163,7 +171,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   whenHidden: "",
   whenUnfocused: "play",
   confirm: true,
-  hideCursor: false,
+  confirmOff: [],
+  hideCursor: 0,
   colorVision: "",
   captions: false,
   keys: {},
@@ -177,7 +186,10 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   custom: {},
 };
 
-/** 遊ぶ人が選べる本文の書体（設定画面の「書体」）。 */
+/**
+ * 遊ぶ人が選べる本文の書体（設定画面の「書体」）のうち、エンジンのもの。
+ * 作品の ui.fonts にある書体も family の名前で選べる（fontFamilyOfFont で引く）。
+ */
 export const PLAYER_FONTS: Record<string, string> = {
   mincho: '"Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif JP", serif',
   gothic: '"Hiragino Sans", "Yu Gothic", "YuGothic", "Noto Sans JP", sans-serif',
@@ -185,6 +197,18 @@ export const PLAYER_FONTS: Record<string, string> = {
   // 読みやすさのために作られた UD 書体（無ければゴシック）
   ud: '"BIZ UDPGothic", "BIZ UDGothic", "UD Digi Kyokasho NK-R", "UDデジタル教科書体 NK-R", "Hiragino Sans", "Noto Sans JP", sans-serif',
 };
+/**
+ * 設定の書体の名前から、CSS の font-family の値を引く。
+ * 標準の書体（PLAYER_FONTS の鍵）か、作品の ui.fonts の family（そのまま返す。読み込みはエンジンが済ませている）。
+ * どちらでもなければ null（作品の既定の書体）。
+ */
+export function fontFamilyOf(font: string, projectFamilies: readonly string[] = []): string | null {
+  if (font === "") return null;
+  if (font in PLAYER_FONTS) return PLAYER_FONTS[font]!;
+  if (projectFamilies.includes(font)) return font;
+  return null;
+}
+
 /** 入れ替えられるゲームパッドのボタン（十字キーは入れ替えない）。 */
 export const PAD_BUTTONS: readonly string[] = ["a", "b", "x", "y", "lb", "rb", "lt", "rt", "start", "select", "l3", "r3"];
 
@@ -273,7 +297,10 @@ export function normalizeSettings(raw: unknown, base: Readonly<Settings> = DEFAU
   if (o.whenHidden === "" || (INACTIVE_ACTIONS as readonly unknown[]).includes(o.whenHidden)) out.whenHidden = o.whenHidden as Settings["whenHidden"];
   if ((INACTIVE_ACTIONS as readonly unknown[]).includes(o.whenUnfocused)) out.whenUnfocused = o.whenUnfocused as InactiveAction;
   if (typeof o.confirm === "boolean") out.confirm = o.confirm;
-  if (typeof o.hideCursor === "boolean") out.hideCursor = o.hideCursor;
+  if (Array.isArray(o.confirmOff)) out.confirmOff = o.confirmOff.filter((k): k is string => typeof k === "string");
+  // 前の版は真偽（true は 3 秒で隠す）。数はミリ秒（0 なら隠さない）
+  if (typeof o.hideCursor === "boolean") out.hideCursor = o.hideCursor ? 3000 : 0;
+  if (typeof o.hideCursor === "number" && Number.isFinite(o.hideCursor)) out.hideCursor = Math.max(0, Math.min(60000, o.hideCursor));
   if (typeof o.captions === "boolean") out.captions = o.captions;
   if (o.keys && typeof o.keys === "object" && !Array.isArray(o.keys)) {
     for (const [action, list] of Object.entries(o.keys as Record<string, unknown>)) {
@@ -288,7 +315,8 @@ export function normalizeSettings(raw: unknown, base: Readonly<Settings> = DEFAU
   if (typeof o.selfVoicing === "boolean") out.selfVoicing = o.selfVoicing;
   if (typeof o.highContrast === "boolean") out.highContrast = o.highContrast;
   if (typeof o.contentFilter === "boolean") out.contentFilter = o.contentFilter;
-  if (typeof o.font === "string" && (o.font === "" || o.font in PLAYER_FONTS)) out.font = o.font;
+  // 標準の書体（PLAYER_FONTS）のほか、作品の ui.fonts の family も選べるので、名前は白リストで絞らない
+  if (typeof o.font === "string") out.font = o.font;
   if (typeof o.systemVoice === "string") out.systemVoice = o.systemVoice;
   if (o.speakerVoice && typeof o.speakerVoice === "object") {
     for (const [who, v] of Object.entries(o.speakerVoice as Record<string, unknown>)) if (typeof v === "number" && Number.isFinite(v)) out.speakerVoice[who] = Math.min(100, Math.max(0, Math.round(v)));

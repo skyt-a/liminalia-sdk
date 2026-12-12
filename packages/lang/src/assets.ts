@@ -249,7 +249,12 @@ export function castAssetReferences(cast: Readonly<Record<string, unknown>>): { 
     const appearances = (c as Partial<Cast[string]> | null)?.appearances ?? {};
     for (const a of Object.values(appearances)) {
       // パーツ合成の層の絵
-      for (const l of Array.isArray(a?.layers) ? a.layers : []) for (const p of Object.values(l?.options ?? {})) if (typeof p === "string" && p !== "") out.push({ who, path: p });
+      for (const l of Array.isArray(a?.layers) ? a.layers : []) {
+        for (const p of Object.values(l?.options ?? {})) {
+          const path = typeof p === "string" ? p : (p && typeof p === "object" && typeof (p as { image?: unknown }).image === "string" ? (p as { image: string }).image : "");
+          if (path !== "") out.push({ who, path });
+        }
+      }
       for (const v of Object.values(a?.variants ?? {})) {
         if (v?.image) out.push({ who, path: v.image });
         if (typeof v?.face === "string" && v.face !== "") out.push({ who, path: v.face });

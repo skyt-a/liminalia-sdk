@@ -101,14 +101,12 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("複数の固定した対象
       await cmp.locator(".agents-prompt").waitFor();
       expect(await tags(cmp)).toEqual(["live"]);
 
-      // 追加で依頼: 開いた依頼の入力欄に、破線のタグと「@ 対象を追加」。シーンを固定しても、いまの選択の破線のタグは横に並ぶ
+      // 追加で依頼: 開いた依頼の入力欄は、いまのカーソル行を自動追従しない（別作業で移動した行が誤って付かない）。「@ 対象を追加」で明示的に付けた対象だけを送る
       await page.locator(".agents-pane.list .agents-item").first().click();
       const follow = mid.locator('.agents-cmp[data-kind="follow-up"]');
       await follow.locator(".agents-prompt").waitFor();
-      expect(await tags(follow)).toEqual(["live"]);
+      expect(await tags(follow)).toEqual([]);
       await addTarget(page, follow, "#night");
-      expect(await tags(follow)).toEqual(["fixed", "live"]);
-      await follow.locator('.agents-tgt[data-target="live"] .agents-tgt-x').click();
       expect(await tags(follow)).toEqual(["fixed"]);
       await follow.locator(".agents-prompt").fill("足す: 追加で頼んだ行。");
       await follow.locator(".agents-send").click();
@@ -120,22 +118,21 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("複数の固定した対象
       const asked = after.events.find((e) => e.type === "status" && e.text?.startsWith("続けて頼みました: "))!;
       expect(asked.text).toBe("続けて頼みました: 足す: 追加で頼んだ行。");
       expect(asked.targets).toMatchObject([{ kind: "scene", file: "start", label: "night" }]);
-      // 追加の頼みの下に、対象の札が出る。送ったあとは、破線のタグへ戻る
+      // 追加の頼みの下に、対象の札が出る。送ったあとは、固定した対象が片付いて空へ戻る
       await mid.locator(".agents-me-follow .agents-me-meta .agents-chip").first().waitFor();
-      expect(await tags(follow)).toEqual(["live"]);
+      expect(await tags(follow)).toEqual([]);
       expect(errors).toEqual([]);
     } finally {
       await page.close();
     }
   });
 
-  it("行の範囲が二つ以上の相談は、回答の文だけを受け取る（置き換えの案にしない）。クイック操作は使えない", async () => {
+  it("行の範囲が二つ以上のときはクイック操作が使えず、自由入力は依頼として二つのシーンを送る", async () => {
     const { page, errors } = await run.open();
     try {
       const mid = await openAiTab(page);
       const cmp = mid.locator(".agents-new-request .agents-cmp");
       await cmp.locator(".agents-prompt").waitFor();
-      await setKind(mid, "consult");
       await pickAgents(mid, ["local:consult"]);
       await addTarget(page, cmp, "#night");
       await addTarget(page, cmp, "#menu");
@@ -147,30 +144,18 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("複数の固定した対象
       await page.locator('.agents-quick-pop .agents-pop-item[data-action="polish"]').click();
       await page.locator(".notice", { hasText: "クイック操作は、行の範囲が一つのときに使えます" }).waitFor();
       expect((await records()).length).toBe(before);
-      // 自由な相談は送れる
+      // 自由入力は依頼として二つのシーンを送れる
       const prompt = "この二つのシーンで、口調はそろっていますか";
       await send(mid, prompt);
       await mid.locator(".agents-title", { hasText: prompt }).waitFor();
       const made = (await records()).find((t) => t.prompt.startsWith(prompt))!;
       await waitStatus(run, made.id, ["ready", "failed"]);
       const t = (await records()).find((x) => x.id === made.id)!;
-      expect(t.status).toBe("ready");
-      // 記録: 行の範囲なしの相談と同じに、出どころを持たず、答えは文だけ。対象の並びに、二つのシーン（選んだ行の本文つき）
-      expect(t.consult!.source).toBeUndefined();
-      expect(t.consult!.result).toMatchObject({ kind: "text", lim: "" });
       expect(t.targets!.map((x) => [x.kind, x.label])).toEqual([
         ["scene", "night"],
         ["scene", "menu"],
       ]);
       expect(t.targets!.every((x) => !!x.text)).toBe(true);
-      // 回答のカードに、置き換えるボタンは出ない
-      await mid.locator(".consult-card").first().waitFor();
-      expect(await mid.locator(".consult-card .consult-actions .agent-inline-show").count()).toBe(0);
-      expect(await mid.locator(".consult-card .consult-actions button.primary").count()).toBe(0);
-      // 追加の相談の入力欄は、同じ二つのシーンを固定している（続きも、同じ対象を送り直す）
-      const next = mid.locator(".agents-cmp-wrap .agents-cmp");
-      await next.locator(".agents-prompt").waitFor();
-      expect(await tags(next)).toEqual(["fixed", "fixed", "live"]);
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -213,7 +198,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("複数の固定した対象
       await waitStatus(run, first.id, ["ready", "failed"]);
 
       // もう一度、キャラクターを固定して置く。⌘K のクイック操作は、いまの選択（カーソルの行）だけを対象にする
-      await page.locator(".right-tabs .right-ai-back").click();
+      await page.locator(".ai-dock-back").click();
       await cmp.locator(".agents-prompt").waitFor();
       await addTarget(page, cmp, "アカリ");
       expect(await tags(cmp)).toEqual(["thing", "live"]);

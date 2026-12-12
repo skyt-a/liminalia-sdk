@@ -883,8 +883,8 @@
 
 /* 絵のボタン（ui.menuBar.images）。文字は読み上げのために残し、見た目だけ隠す */
 .lm-menubar-button.has-image {
-  width: calc(44px * var(--lm-menubar-fit, 1));
-  height: calc(28px * var(--lm-menubar-fit, 1));
+  width: calc(var(--lm-bar-image-w, 44px) * var(--lm-menubar-fit, 1));
+  height: calc(var(--lm-bar-image-h, 28px) * var(--lm-menubar-fit, 1));
   padding: 0;
   font-size: 0;
   background-image: var(--lm-bar-image);
@@ -901,6 +901,16 @@
 .lm-menubar-button.has-image:hover,
 .lm-menubar-button.has-image:focus-visible {
   filter: brightness(1.25);
+  background-image: var(--lm-bar-hover-image, var(--lm-bar-image));
+}
+
+.lm-menubar-button.has-image.has-hover-image:hover,
+.lm-menubar-button.has-image.has-hover-image:focus-visible {
+  filter: none;
+}
+
+.lm-menubar-button.has-image:active {
+  background-image: var(--lm-bar-pressed-image, var(--lm-bar-hover-image, var(--lm-bar-image)));
 }
 
 .lm-menubar-button:hover,

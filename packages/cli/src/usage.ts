@@ -80,7 +80,7 @@ export const USAGE_LINES: readonly string[] = [
   "lim version",
 ];
 
-/** 日常の制作と移行の入口で使う基本コマンド。残りは公式プラグインで拡張できる専門コマンドとして分けて表示する。 */
+/** 日常の制作と移行の入口で使う基本コマンド。残りは専門と配信のコマンドとして分けて表示する。 */
 export const CORE_CLI_COMMANDS: ReadonlySet<string> = new Set([
   "new",
   "import",
@@ -128,7 +128,7 @@ export const USAGE = [
   "使い方（基本コマンド）:",
   ...coreUsageLines.map((l) => `  ${l}`),
   "",
-  "拡張コマンド（書き戻し、PSD、収録、翻訳、校正、画面編集、CI、配信。公式プラグインは lim plugin search で探せます）:",
+  "専門と配信のコマンド（書き戻し、PSD、収録、翻訳、校正、画面編集、CI、配信）:",
   ...pluginUsageLines.map((l) => `  ${l}`),
   "",
   COMMON_FLAGS_NOTE,

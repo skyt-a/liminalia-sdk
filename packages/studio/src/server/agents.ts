@@ -3,9 +3,10 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join, relative, sep } from "node:path";
-import { ACP_REGISTRY_URL, agentInstructionsPreview, agentProbe, buildCatalog, findOnPath, startConsult, filePair, workFile, workcopyAssets, localAgent, openWorkcopy, registryAgents, TaskManager, type AgentDefinition, type AgentOption, type AdoptWriter, type CatalogEntry, type ChangedFile, type ConsultSession, type GateResult, type LoginState, type TaskRecord } from "@liminalia/agents";
+import { ACP_REGISTRY_URL, AgentGuard, agentInstructionsPreview, agentProbe, buildCatalog, cleanAgentEnv, findOnPath, startConsult, filePair, workFile, workcopyAssets, localAgent, openWorkcopy, registryAgents, TaskManager, type AgentDefinition, type AgentOption, type AdoptWriter, type CatalogEntry, type ChangedFile, type ConsultSession, type GateResult, type LoginState, type TaskRecord } from "@liminalia/agents";
 import { AdoptUndoStore, type AdoptUndoFile, type AdoptUndoHost } from "./agent-adopt-undo.ts";
 import { AgentAttachmentStore } from "./agent-attachments.ts";
+import { checkPlanContinuity } from "./plan/continuity.ts";
 import { consultInstructions } from "./consult/prompt.ts";
 import type { Project } from "@liminalia/project";
 import { trashScenario } from "./manage.ts";
@@ -47,6 +48,9 @@ export interface ConsultOpen {
   options?: Record<string, string>;
   mcp?: { name: string; script: string; args: string[]; tools: readonly string[] };
 }
+
+/** 中継ではモデルと推論設定だけを渡す。エージェント独自の動作モードは PC で選ぶ。 */
+export const phoneModelOption = (o: AgentOption): boolean => o.id !== APPROVAL_OPTION_ID && (o.category === "model" || o.category === "model_config");
 
 interface LimLaunch {
   command: string;
@@ -155,7 +159,7 @@ export interface AgentsApi {
    * 頼まれたエージェント（名前か { id, options }）を、定義と、候補にある項目の値にする。見つからなければ 400。
    * except の項目は選べない（相談は読み取りだけなので、承認の設定を外す）。
    */
-  resolvePicks(raw: readonly unknown[], except?: readonly string[]): Promise<ConsultPick[]>;
+  resolvePicks(raw: readonly unknown[], except?: readonly string[], remote?: boolean): Promise<ConsultPick[]>;
   /** 相談の会話を開く（エージェントの定義の確認と、選んだ項目の確かめを含む。プラグインの ctx.agents.consult と同じ）。 */
   openConsult(id: string, o: ConsultOpen): Promise<ConsultSession>;
   /** 相談（読み取りだけの頼み。記録は依頼と同じ TaskManager に載る）。 */
@@ -188,15 +192,34 @@ export function agentsApi(project: Project, workspace: () => Promise<StudioWorks
   const store = agentStore(project.root);
   const localFile = join(store, "..", "agents.json");
   const path = process.env.LIMINALIA_AGENT_PATH || process.env.PATH || "";
-  const env = { ...process.env, PATH: path };
+  const env = cleanAgentEnv({ ...process.env, PATH: path });
+  const guard = new AgentGuard();
   let registry: AgentDefinition[] | null = null;
   let fetchingRegistry: Promise<void> | undefined;
   let manager: TaskManager | null = null;
   let consult: ConsultService | null = null;
   let routineRunner: RoutineRunner | null = null;
   let playtestRunner: PlaytestRunner | null = null;
-  /** 項目とログインの見立て。エージェントが答えたものだけ覚える（起動できない、ログインが要る、答えないものは次に聞き直す）。 */
-  const optionCache: Record<string, Promise<{ options: AgentOption[]; login: LoginState }>> = {};
+  /** 未ログイン・応答なしのエージェントを画面開閉のたびに連続起動しないための負のキャッシュ保持時間。 */
+  const PROBE_RETRY_TTL_MS = 60_000;
+  /** 異なるエージェントへの同時プローブ上限（大量の一斉起動を防ぎつつ、複数選択時は並べて確かめる）。 */
+  const PROBE_CONCURRENCY = 3;
+  /** 項目とログインの見立て（成功時は永続、未ログイン・未応答でも短時間は保持し、明示の refresh=true で即時更新）。 */
+  const optionCache: Record<string, { promise: Promise<{ options: AgentOption[]; login: LoginState }>; expiresAt: number | null }> = {};
+  let activeProbes = 0;
+  const probeWaiters: (() => void)[] = [];
+  const withProbeSlot = async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (activeProbes >= PROBE_CONCURRENCY) {
+      await new Promise<void>((resolve) => probeWaiters.push(resolve));
+    }
+    activeProbes++;
+    try {
+      return await fn();
+    } finally {
+      activeProbes--;
+      probeWaiters.shift()?.();
+    }
+  };
   /** プロジェクトの指示（依頼に添えるのは、手元で aiInstructionsInTasks を入にしたときだけ）。 */
   const taskInstructions = (): string => {
     const state = readStudioState(project);
@@ -319,9 +342,11 @@ export function agentsApi(project: Project, workspace: () => Promise<StudioWorks
         title: String(project.config.title ?? ""),
         store,
         env,
+        guard,
         assets: relativeTo(project.root, project.paths.assets),
         scenario: scenarioRel,
-        ...(lim ? { mcp: (w: string) => ({ name: "liminalia", command: lim.command, args: [...lim.args, "mcp", "--root", w], env: { ...lim.env, ...agentEnv(w) } }) } : {}),
+        ...(lim ? { mcp: (w: string, profile?: "scenario" | "full") => ({ name: "liminalia", command: lim.command, args: [...lim.args, "mcp", "--root", w], env: { ...lim.env, ...agentEnv(w), ...(profile ? { LIMINALIA_MCP_PROFILE: profile } : {}) } }) } : {}),
+        checkPlan: async (base, merged, jobs) => checkPlanContinuity(await workspace(), scenarioRel, base, merged, jobs),
         gate: async (w, changes) => {
           const wc = openWorkcopy(w);
           const lines = changedLines(w, changes, scenarioRel, wc?.base ?? new Map());
@@ -368,15 +393,35 @@ export function agentsApi(project: Project, workspace: () => Promise<StudioWorks
       return (await this.probe(id, refresh)).options;
     },
     async probe(id, refresh = false) {
-      if (refresh) delete optionCache[id];
-      const def = await this.definition(id);
-      if (!def) return { options: [], login: "unknown" };
-      // ACP のエージェントは軽くセッションを作って読む（作品は読ませない。空のフォルダで）
-      optionCache[id] ??= agentProbe(def, env, emptyDir).then((p) => {
-        if (!p.reached || p.login === "required") delete optionCache[id];
+      if (refresh) {
+        delete optionCache[id];
+        guard.clearCooldown(id);
+      }
+      const cached = optionCache[id];
+      if (cached && (cached.expiresAt === null || Date.now() < cached.expiresAt)) return cached.promise;
+      delete optionCache[id];
+      // 同じエージェントへの同時問い合わせが一つのプロセス起動に合流するよう、await の前に控えを入れる
+      const entry: { promise: Promise<{ options: AgentOption[]; login: LoginState }>; expiresAt: number | null } = {
+        expiresAt: null,
+        promise: Promise.resolve({ options: [], login: "unknown" }),
+      };
+      entry.promise = (async () => {
+        const def = await this.definition(id);
+        if (!def) {
+          delete optionCache[id];
+          return { options: [], login: "unknown" as const };
+        }
+        // レート制限・規約拒否のクールダウン中は、自動プローブで余計なセッションを作らない
+        if (!refresh && guard.cooldownOf(def.id)) {
+          entry.expiresAt = Date.now() + PROBE_RETRY_TTL_MS;
+          return { options: [], login: "unknown" as const };
+        }
+        const p = await withProbeSlot(() => agentProbe(def, env, emptyDir));
+        if (!p.reached || p.login === "required") entry.expiresAt = Date.now() + PROBE_RETRY_TTL_MS;
         return { options: p.options, login: p.login };
-      });
-      return optionCache[id]!;
+      })();
+      optionCache[id] = entry;
+      return entry.promise;
     },
     preface(kind) {
       if (kind === "consult") return consultInstructions(readStudioState(project).aiInstructions ?? "");
@@ -397,7 +442,7 @@ export function agentsApi(project: Project, workspace: () => Promise<StudioWorks
       const p = join(w, scenarioRel, `${file}.lim`);
       return existsSync(p) ? readFileSync(p, "utf8") : null;
     },
-    async resolvePicks(raw, except = []) {
+    async resolvePicks(raw, except = [], remote = false) {
       // 選んだエージェントは並べて確かめる（一つずつ待つと、項目を読むためにエージェントを起動する時間が足し算になる）
       return Promise.all(
         raw.map(async (pick): Promise<ConsultPick> => {
@@ -406,9 +451,12 @@ export function agentsApi(project: Project, workspace: () => Promise<StudioWorks
           const id = typeof pick === "string" ? pick : typeof p?.id === "string" ? p.id : null;
           const def = id ? await this.definition(id) : null;
           if (!def) throw new StudioError(400, `エージェント ${String(id)} が見つかりません`);
+          if (remote && (def.protocol === "cli" || (p?.options as Record<string, unknown> | undefined)?.[APPROVAL_OPTION_ID] === "all")) {
+            throw new StudioError(403, "この操作はPCで実行してください");
+          }
           // 項目を一つも選んでいなければ、そのエージェントが出す候補と照らす必要がない（エージェントを起動して項目を読まない）
           const chosen = p?.options && typeof p.options === "object" && Object.values(p.options as Record<string, unknown>).some((v) => typeof v === "string" && v !== "");
-          const { options, labels } = chosen ? pickOptions((await this.options(def.id)).filter((o) => !except.includes(o.id)), p?.options) : { options: {}, labels: [] };
+          const { options, labels } = chosen ? pickOptions((await this.options(def.id)).filter((o) => !except.includes(o.id) && (!remote || phoneModelOption(o))), p?.options) : { options: {}, labels: [] };
           return { def, ...(Object.keys(options).length > 0 ? { options, label: labels.join(" ") } : {}) };
         }),
       );
@@ -421,7 +469,31 @@ export function agentsApi(project: Project, workspace: () => Promise<StudioWorks
       const { options } = pickOptions((await this.options(id)).filter((x) => x.id !== APPROVAL_OPTION_ID), o.options);
       // 渡す MCP は、lim と同じ動かし方（Node か、Node として動く Electron）で、依存の無い .mjs を動かす
       const mcp = o.mcp && lim ? { name: o.mcp.name, command: lim.command, args: [o.mcp.script, ...o.mcp.args], env: { ...(lim.env ?? {}) }, tools: o.mcp.tools } : undefined;
-      return startConsult(def, { instructions: o.instructions, options, env, ...(mcp ? { mcp } : {}) });
+      const raw = await guard.run(def.id, async () => {
+        try {
+          return await startConsult(def, { instructions: o.instructions, options, env, ...(mcp ? { mcp } : {}) });
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          const friendly = guard.recordError(def.id, msg);
+          if (friendly) throw new Error(friendly);
+          throw e;
+        }
+      });
+      return {
+        ...(raw.images !== undefined ? { images: raw.images } : {}),
+        ...(raw.tools !== undefined ? { tools: raw.tools } : {}),
+        async ask(prompt, a) {
+          return guard.run(def.id, async () => {
+            const res = await raw.ask(prompt, a);
+            if (res.reason === "failed") {
+              const friendly = guard.recordError(def.id, res.error);
+              if (friendly) return { ...res, error: friendly };
+            }
+            return res;
+          }, a?.signal);
+        },
+        close: () => raw.close(),
+      };
     },
     consult() {
       consult ??= new ConsultService({
@@ -471,7 +543,7 @@ export function agentsApi(project: Project, workspace: () => Promise<StudioWorks
         screenExclude: async () => (await workspace()).readConfig().playtest?.screenExclude ?? [],
         storyMap: async () => (await workspace()).storyMap(),
         openConsult: (id, o) => this.openConsult(id, o),
-      });
+      }, { turnGap: 1500 });
       return playtestRunner;
     },
     adoptUndo,

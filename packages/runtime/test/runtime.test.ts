@@ -475,6 +475,37 @@ describe("状態とセーブ", () => {
     if (scene?.type === "command") expect(scene.args["hide-at"]).toBeUndefined();
   });
 
+  it("@scene-change は bg-at・bgm-at・stop-bgm-at と fade-in・end のタイミング指定を受け付ける", async () => {
+    const { host, runtime } = setup({
+      a: [
+        "@bgm day.ogg",
+        "@scene-change room.jpg bg-at=fade-in stop-bgm=true stop-bgm-at=start bgm-fade=500ms hide-chara-at=fade-in hide-window-at=end",
+        "@scene-change night.jpg bgm=night.ogg bgm-at=end",
+      ].join("\n"),
+    });
+    await runtime.start("a");
+    const scenes = host.trace.filter((t) => t.type === "command" && t.name === "scene-change");
+    expect(scenes).toHaveLength(2);
+    expect(scenes[0]).toMatchObject({
+      args: {
+        "bg-at": "fade-in",
+        "stop-bgm": true,
+        "bgm-at": "start",
+        "hide-chara-at": "fade-in",
+        "hide-window-at": "end",
+      },
+    });
+    expect(scenes[1]).toMatchObject({
+      args: {
+        "bg-at": "covered",
+        bgm: "night.ogg",
+        "bgm-at": "end",
+        "hide-chara-at": "covered",
+        "hide-window-at": "start",
+      },
+    });
+  });
+
   it("@chara は、出ている人物の書かなかった差分・立ち絵セット・位置・反転を保ち、出ていなければ既定にする。if-hidden=true は表示中なら何もしない", async () => {
     const src = [
       "@chara ユイカ normal",
@@ -1482,6 +1513,26 @@ describe("場面転換（@scene-change）", () => {
     expect(runtime.state.stage.sprites).toEqual({});
     expect(runtime.state.stage.background).toBe("b.png");
     expect(runtime.state.stage.mask).toBeNull();
+  });
+
+  it("keep-mask=true は明転せず暗転（stage.mask）を残し、次の @mask-off で外れる", async () => {
+    const masks: (string | null)[] = [];
+    let runtime: Runtime | null = null;
+    class Watch extends HeadlessHost {
+      override present(event: Parameters<HeadlessHost["present"]>[0]) {
+        if (event.type === "command" && (event.name === "scene-change" || event.name === "mask-off")) masks.push(runtime!.state.stage.mask);
+        return super.present(event);
+      }
+    }
+    const host = new Watch({ loadSource: async () => "@bg a.png\n@chara ユイ\n@scene-change b.png fade-out=1800ms hold=100ms color=#111111 keep-mask=true\n@mask-off time=2s\n終わり" });
+    runtime = new Runtime(host, { speakers });
+    await runtime.start("a");
+    expect(masks).toEqual(["#111111", null]);
+    expect(runtime.state.stage.sprites).toEqual({});
+    expect(runtime.state.stage.background).toBe("b.png");
+    expect(runtime.state.stage.mask).toBeNull();
+    const scene = host.trace.find((t) => t.type === "command" && t.name === "scene-change");
+    expect(scene).toMatchObject({ args: { "keep-mask": true, color: "#111111", "fade-out": 1800, hold: 100 } });
   });
 
   it("暗転の後ろで BGM を止める（stop-bgm）・替える（bgm。おまけの音楽にも数える）", async () => {

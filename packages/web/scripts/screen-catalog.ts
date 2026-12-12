@@ -13,7 +13,6 @@ const repo = resolve(import.meta.dirname, "../../..");
 /** 表を入れる資料（リポジトリの直下から）と、その言語。 */
 export const SCREEN_CATALOG_DOCS = [
   { file: "docs/screens.md", lang: "ja" },
-  { file: "site/src/content/en/docs/screens.md", lang: "en" },
 ] as const;
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {

@@ -56,6 +56,10 @@ rl.on("line", async (line) => {
   if (m.method === "session/cancel") { cancelled = true; return; }
   if (m.method === "session/prompt") {
     const text = m.params.prompt[0].text;
+    if (/^共有事項を確認$/m.test(text)) {
+      const shared = text.split("共有する変数、ラベル、シーン間の演出").at(1) ?? "";
+      send({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: shared } } } });
+    }
     const replace = /^添付で差し替え: (.+)$/m.exec(text);
     if (replace) {
       // 依頼に付いた原本のパスと Studio が起動する本物の MCP で、作業コピーの画像だけを差し替える。

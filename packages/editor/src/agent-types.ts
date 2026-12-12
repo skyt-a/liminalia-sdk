@@ -143,7 +143,7 @@ export interface PromptAttachment extends TaskAttachment {
 }
 
 export type AgentEvent =
-  | { type: "status"; text: string; /** 追加で依頼したときの対象（./agent-targets.ts。対象を渡さなければ無い）。 */ targets?: TaskTargetItem[]; /** 追加で依頼したときに添えた添付ファイル。 */ attachments?: TaskAttachment[] }
+  | { type: "status"; text: string; /** 追加で依頼したときの対象（./agent-targets.ts。対象を渡さなければ無い）。 */ targets?: TaskTargetItem[]; /** 追加で依頼したときに添えた添付ファイル。 */ attachments?: TaskAttachment[]; /** 追加で依頼したときに切り替えたエージェント。 */ agent?: TaskRecord["agent"] }
   | { type: "message"; text: string; id?: string; done?: boolean }
   | { type: "thought"; text: string }
   | { type: "tool"; id: string; title: string; kind?: string; status: "pending" | "running" | "done" | "failed"; detail?: string }
@@ -210,6 +210,8 @@ export interface SessionStart {
    * AI でテストプレイの読書メモの道具など、渡した MCP の道具だけを使わせるときに使う。
    */
   readOnlyMcpTools?: readonly string[];
+  /** 前回のネイティブセッションを引き継ぐときのセッション ID（対応していないか失敗したら新しく始める）。 */
+  resumeSessionId?: string;
 }
 
 /** 動いている一つのエージェント。 */
@@ -217,6 +219,8 @@ export interface AgentSession {
   readonly capabilities: AgentCapabilities;
   /** エージェント自身が名乗った名前と版（分かれば）。 */
   readonly info: { name?: string; version?: string };
+  /** エージェント側のネイティブセッション ID（Claude Code の session_id、Codex の thread.id、ACP の sessionId）。 */
+  readonly providerSessionId?: string | undefined;
   /** 頼む。終わったら（止めた・失敗したも）解決する。 */
   prompt(text: string, attachments?: readonly PromptAttachment[]): Promise<AgentEvent & { type: "turn-end" }>;
   /** 止める（capabilities.cancel のときだけ効く。ほかは close）。 */
@@ -259,6 +263,8 @@ export interface ChangedFile {
 
 export interface TaskRecord {
   id: string;
+  /** 中継から始めた依頼は PC の自動許可の規則を引き継がない。 */
+  remote?: boolean;
   /** 頼んだこと（作者が書いた文）。 */
   prompt: string;
   /** 並べて比べる組（同じ頼みを複数のエージェントに出したとき同じ値）。 */
@@ -326,6 +332,8 @@ export interface TaskRecord {
   character?: CharacterAsk;
   /** 「この依頼の間は許可」で覚えた規則（origin が request。依頼が終わると外れる）。空なら持たない。 */
   approvalRules?: ApprovalRule[];
+  /** ハーネスごとのネイティブセッション ID と同期済みのターン位置（モデル切り替え時の2層デルタ同期と再起動後の再開に使う）。 */
+  providerThreads?: Record<string, { sessionId?: string; turnCursor: number; name?: string }>;
   /**
    * 計画（親の記録だけが持つ。省けば普通の依頼）。大きな依頼を、親が子の仕事の一覧に分け、作者が確認してから、子が別々の作業コピーで動く。
    * 子の記録は普通の依頼で、親の thread を持ち、一つの group（plan.group）に並ぶ。親の workcopy、changes、gate は、子の結果をまとめた作業コピー
@@ -364,8 +372,14 @@ export interface PlanJob {
  */
 export type PlanPhase = "planning" | "review" | "running" | "merging" | "done" | "paused" | "stopped" | "failed";
 
+/** 統合後に確認する変数、ラベル、シーン間で引き継ぐ演出。 */
+export type PlanIssue =
+  | { kind: "variable" | "label"; file: string; line: number; name: string }
+  | { kind: "stage"; file: string; line: number; name: string; before: string; after: string };
+
 /** 子の結果をまとめた状態（作り直すたびに替わる）。 */
 export interface PlanMerge {
+  issues?: PlanIssue[];
   /** まとめた子の番号。 */
   merged: number[];
   /** まとめられなかったファイル（作者が子ごとに確認して反映する）。 */
@@ -375,6 +389,10 @@ export interface PlanMerge {
 }
 
 export interface Plan {
+  /** 親が決めた新しい名前やシーン間の取り決め。 */
+  shared?: string;
+  /** 実行開始時のシナリオから作った共通の参照情報。再開時も引き継ぐ。 */
+  context?: string;
   phase: PlanPhase;
   jobs: PlanJob[];
   /** 同時に動かす子の数（1 から PLAN_PARALLEL_MAX）。 */
@@ -462,6 +480,8 @@ export interface RehearsalLine {
 export interface RehearsalCast {
   id: string;
   speaker: string;
+  /** キャラ別 AI モードでこのキャラクターを担当するエージェント（省くと会話全体のエージェント）。 */
+  agent?: { id: string; name?: string; options?: Record<string, string>; label?: string };
 }
 
 /**
@@ -554,6 +574,10 @@ export interface ConsultRequestBody {
   rehearsal?: string[];
   /** 読み合わせの進め方（single か separate。省いたときは single）。 */
   rehearsalMode?: RehearsalMode;
+  /** キャラ別 AI モードでのキャラクター ID ごとの担当エージェント（省いたキャラクターは agents[0] を使う）。 */
+  rehearsalAgents?: Record<string, string | AgentPick>;
+  /** 通信リトライ時の重複起動を防ぐクライアント要求 ID（任意）。 */
+  requestId?: string;
 }
 
 /**
@@ -588,12 +612,24 @@ export const FOLLOW_UP_PREFIX = "続けて頼みました: ";
 /** 記録に残った、続けて頼んだ頼みの文（頼んだ順）。出来事は古いものから削られるので、長く続いた仕事では先の分が無いことがある。 */
 export const followUpsOf = (t: Pick<TaskRecord, "events">): string[] => t.events.flatMap((e) => (e.type === "status" && e.text.startsWith(FOLLOW_UP_PREFIX) ? [e.text.slice(FOLLOW_UP_PREFIX.length)] : []));
 
-/** 記録に残った、続けて頼んだ頼み（頼んだ順。文と、そのときの対象の並び、添付ファイル）。 */
-export const followUpAsksOf = (t: Pick<TaskRecord, "events">): { text: string; targets: TaskTargetItem[]; attachments: TaskAttachment[] }[] =>
-  t.events.flatMap((e) => (e.type === "status" && e.text.startsWith(FOLLOW_UP_PREFIX) ? [{ text: e.text.slice(FOLLOW_UP_PREFIX.length), targets: e.targets ?? [], attachments: e.attachments ?? [] }] : []));
+/** 記録に残った、続けて頼んだ頼み（頼んだ順。文と、そのときの対象の並び、添付ファイル、切り替えたエージェント）。 */
+export const followUpAsksOf = (t: Pick<TaskRecord, "events">): { text: string; targets: TaskTargetItem[]; attachments: TaskAttachment[]; agent?: TaskRecord["agent"] }[] =>
+  t.events.flatMap((e) => (e.type === "status" && e.text.startsWith(FOLLOW_UP_PREFIX) ? [{ text: e.text.slice(FOLLOW_UP_PREFIX.length), targets: e.targets ?? [], attachments: e.attachments ?? [], ...(e.agent ? { agent: e.agent } : {}) }] : []));
 
 /** 相談の記録か（stage が consult で、中身がある）。 */
 export const isConsult = (t: Pick<TaskRecord, "stage" | "consult">): t is Pick<TaskRecord, "stage" | "consult"> & { stage: "consult"; consult: ConsultInfo } => t.stage === "consult" && !!t.consult;
 
 /** キャラクターに聞く（相談または依頼）の記録なら、聞いた相手と話の範囲（いつもの相談と依頼は null）。 */
 export const characterOf = (t: Pick<TaskRecord, "stage" | "consult" | "character">): CharacterAsk | null => (t.stage === "consult" ? (t.consult?.character ?? null) : (t.character ?? null));
+
+/** 個人サブスクリプションの OAuth 流用が規約違反になりうるサードパーティ製ハーネスの組込 ID。 */
+export const THIRD_PARTY_HARNESS_IDS: ReadonlySet<string> = new Set([
+  "acp:opencode",
+  "acp:kilo",
+  "acp:goose",
+  "cli:aider",
+]);
+
+/** サードパーティ製ハーネス（組込の外部ハーネスまたは ACP Registry 由来）か判定する。 */
+export const isThirdPartyHarness = (a: Pick<AgentDefinition, "id" | "source">): boolean =>
+  a.source === "registry" || THIRD_PARTY_HARNESS_IDS.has(a.id);

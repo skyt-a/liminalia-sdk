@@ -49,7 +49,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("承認のルール（ブラ
     expect(await box.locator("li").allTextContents()).toEqual(["素材を読む 1", "素材を読む 2"]);
     expect(await box.locator(".agents-appr-head b").textContent()).toBe("素材の読み取りの承認リクエスト");
     expect(await box.locator(".agents-appr-head .agents-pill").textContent()).toBe("2 件");
-    expect(await box.locator(".agent-approval-actions button").allTextContents()).toEqual(["2 件を許可", "この依頼中は読み取りを許可", "拒否"]);
+    expect(await box.locator(".agent-approval-actions button").allTextContents()).toEqual(["2 件を許可", "この依頼中は読み取りを許可", "以後はすべて自動許可", "拒否"]);
     // どこを読むか分からないものには、見立てのタグを付けない
     expect(await box.locator(".agents-appr-chip").count()).toBe(0);
     await box.locator(".agents-appr-remember").click();
@@ -85,13 +85,13 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("承認のルール（ブラ
     expect(await cmd.locator(".agents-appr-head b").textContent()).toBe("コマンド実行");
     expect(await cmd.locator(".agents-chip.ok").textContent()).toBe("作業コピー内");
     expect(await cmd.locator(".agents-code").textContent()).toBe("lim check --json");
-    expect(await cmd.locator(".agent-approval-actions button").allTextContents()).toEqual(["許可", "この依頼中は許可", "拒否"]);
+    expect(await cmd.locator(".agent-approval-actions button").allTextContents()).toEqual(["許可", "この依頼中は許可", "以後はすべて自動許可", "拒否"]);
     // ネットワークに出るコマンド: 赤い箱、警告の見出し、ネットワークのタグ、「許可」「拒否」だけと添え書き
     const net = boxes.filter({ hasText: "npm install sharp" });
     expect(await net.getAttribute("class")).toContain("agents-appr-risk");
     expect(await net.locator(".agents-appr-head b").textContent()).toBe("作業コピー外にアクセスするコマンド");
     expect(await net.locator(".agents-chip.err").textContent()).toBe("ネットワーク");
-    expect(await net.locator(".agent-approval-actions button").allTextContents()).toEqual(["許可", "拒否"]);
+    expect(await net.locator(".agent-approval-actions button").allTextContents()).toEqual(["許可", "以後はすべて自動許可", "拒否"]);
     expect(await net.locator(".agents-appr-note").textContent()).toBe("「この依頼中は許可」は選択できません");
     expect(await net.locator(".agents-appr-remember").count()).toBe(0);
     // 編集: 毎回確認の設定のタグ、パスと追加の行数、「差分を表示」で差分を開く
@@ -100,7 +100,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("承認のルール（ブラ
     expect(await edit.locator(".agents-appr-edit .agents-pill.ok").textContent()).toBe("+1");
     // パスは編集の行にだけ出す（一覧に重ねない）
     expect(await edit.locator(".agents-paths").count()).toBe(0);
-    expect(await edit.locator(".agent-approval-actions button").allTextContents()).toEqual(["許可", "差分を表示", "拒否"]);
+    expect(await edit.locator(".agent-approval-actions button").allTextContents()).toEqual(["許可", "以後はすべて自動許可", "差分を表示", "拒否"]);
     await edit.locator(".agents-appr-diff-open").click();
     await edit.locator(".agents-appr-diff .agents-dl.add").waitFor();
     expect(await edit.locator(".agents-appr-diff .agents-dl.add .tx").textContent()).toBe("足した行");

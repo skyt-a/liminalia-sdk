@@ -164,9 +164,10 @@ export function planAnswerJson(answer: string): unknown {
 }
 
 /** 親の答え（文）を、子の仕事の一覧にする。形に合わない答えは null。 */
-export function parsePlanAnswer(answer: string, known: (file: string) => readonly string[] | null): { jobs: PlanJob[]; dropped: number } | null {
+export function parsePlanAnswer(answer: string, known: (file: string) => readonly string[] | null): { jobs: PlanJob[]; dropped: number; shared?: string } | null {
   const v = planAnswerJson(answer);
   if (!v || typeof v !== "object") return null;
   const r = cleanJobs((v as { jobs?: unknown }).jobs, known);
-  return r.jobs.length > 0 ? r : null;
+  const shared = text((v as { shared?: unknown }).shared, 2000);
+  return r.jobs.length > 0 ? { ...r, ...(shared ? { shared } : {}) } : null;
 }

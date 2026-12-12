@@ -18,6 +18,7 @@ import {
   type CastFrame,
   type CastVariant,
 } from "@liminalia/lang";
+import { containedPath } from "@liminalia/project/contained-path";
 import { loadProject } from "@liminalia/project";
 import { DEFAULT_COVERAGE_RUNS, type Value } from "@liminalia/runtime";
 import type { StudioWorkspace } from "@liminalia/studio/server";
@@ -158,13 +159,18 @@ export function studioTools(host: StudioToolHost): Tool[] {
         const sprites = Array.isArray(args.sprites) ? (args.sprites as { file?: unknown; variant?: unknown }[]) : [];
         if (sprites.length > 0) {
           const characters = join(loaded.paths.assets, "characters");
-          const info = (path: string) => imageInfoOf(readFileSync(join(characters, path)));
+          const spritePath = (path: string) => {
+            const file = resolve(characters, path);
+            if (!containedPath(characters, file) || (process.env.LIMINALIA_AGENT_WORKCOPY && !containedPath(dir, file))) throw new ToolError("立ち絵のフォルダの外は扱えません");
+            return file;
+          };
+          const info = (path: string) => imageInfoOf(readFileSync(spritePath(path)));
           // 基準の差分（この立ち絵セットのもの、無ければほかの立ち絵セットのもの）。prepareVariants と同じ
           let reference: CastVariant | undefined;
           const refKey = referenceVariantKey(appearance);
           if (refKey) reference = appearance.variants[refKey];
           else for (const a of Object.values(entry.appearances)) reference ??= a.variants[referenceVariantKey(a) ?? ""];
-          let refInfo = reference && existsSync(join(characters, reference.image)) ? info(reference.image) : null;
+          let refInfo = reference && existsSync(spritePath(reference.image)) ? info(reference.image) : null;
           const folder = (() => {
             for (const a of Object.values(entry.appearances)) for (const v of Object.values(a.variants)) return folderOf(v.image);
             return sanitizeFileBase(id);
@@ -176,18 +182,19 @@ export function studioTools(host: StudioToolHost): Tool[] {
             if (!(SPRITE_IMAGE_EXTENSIONS as readonly string[]).includes(ext)) throw new ToolError(`立ち絵に使えるのは ${SPRITE_IMAGE_EXTENSIONS.join("、")} です: ${s.file}`);
             let path: string;
             if (isAbsolute(s.file) && !resolve(s.file).startsWith(characters + sep)) {
+              if (process.env.LIMINALIA_AGENT_WORKCOPY && !containedPath(dir, s.file)) throw new ToolError("作業コピーの外の素材は読み込めません");
               if (!existsSync(s.file) || !statSync(s.file).isFile()) throw new ToolError(`ファイルが見つかりません: ${s.file}`);
               // 隠しフォルダの中のファイルは写さない（作品へ写して外へ出させない）
               if (s.file.split(/[\\/]/).some((part) => part.startsWith("."))) throw new ToolError(`隠しフォルダの中のファイルは立ち絵に使えません: ${s.file}`);
               const name = `${sanitizeFileBase(s.file.split(/[\\/]/).pop()!)}.${ext}`;
               path = folder ? `${folder}/${name}` : name;
-              const to = join(characters, path);
+              const to = spritePath(path);
               if (existsSync(to) && !readFileSync(to).equals(readFileSync(s.file))) throw new ToolError(`assets/characters/${path} に別の絵があります。上書きしないので、ファイルの名前を変えてから登録してください`);
               mkdirSync(join(to, ".."), { recursive: true });
               if (!existsSync(to)) copyFileSync(s.file, to);
             } else {
               path = (isAbsolute(s.file) ? relative(characters, resolve(s.file)) : s.file.replace(/\\/g, "/").replace(/^(assets\/)?characters\//, "")).split(sep).join("/");
-              const at = resolve(characters, path);
+              const at = spritePath(path);
               if (!at.startsWith(characters + sep) || !existsSync(at)) throw new ToolError(`assets/characters に ${path} がありません（このコンピューターの画像なら絶対パスで渡してください）`);
             }
             const next = info(path);

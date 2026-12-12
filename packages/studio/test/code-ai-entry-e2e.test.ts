@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Page } from "playwright-core";
-import { fakeCli, startStudio, type StudioRun } from "./ai-e2e.ts";
+import { fakeCli, openAiSide, pickAgents, startStudio, type StudioRun } from "./ai-e2e.ts";
 
 /**
  * コード表示の行から開く AI の入口（docs/design/ai-mode.md）。行番号の右クリックの「AI に相談」「（名前）に聞く」「クイック操作…」と、⌘⌥A。
@@ -110,6 +110,77 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("コード表示の行から
       await pick(page, "話者を変更");
       await page.locator(".speaker-choice", { hasText: /^アカリ$/ }).click();
       await expect.poll(() => lineAt(page, LINE).textContent()).toBe(SAY);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("行選択から校正してもインライン AI の UI は選択状態にならず、入力欄内の選択は保たれる", async () => {
+    const { page, errors } = await run.open();
+    try {
+      const col = await openAiSide(page);
+      await pickAgents(col, ["local:alpha"]);
+      await lineAt(page, LINE).waitFor();
+      await lineAt(page, LINE).click();
+      await page.keyboard.press("ControlOrMeta+KeyL");
+      const proofread = page.locator('.cm-selection-menu-btn[data-action="proofread"]');
+      await proofread.waitFor();
+      await proofread.click();
+
+      const sent = page.locator(".cm-draft-hunk.accent .blk-sent");
+      await sent.waitFor();
+      const afterProofread = await page.evaluate(() => {
+        const hunk = document.querySelector(".cm-draft-hunk.accent") as HTMLElement;
+        const status = hunk.querySelector(".blk-sent-status") as HTMLElement;
+        return {
+          selected: window.getSelection()?.toString() ?? "",
+          hunkUserSelect: getComputedStyle(hunk).userSelect,
+          statusSelBg: getComputedStyle(status, "::selection").backgroundColor,
+        };
+      });
+      expect(afterProofread.selected).toContain(SAY);
+      expect(afterProofread.selected).not.toContain("シナリオを校正");
+      expect(afterProofread.selected).not.toContain("AI 欄で見る");
+      expect(afterProofread.hunkUserSelect).toBe("none");
+      expect(afterProofread.statusSelBg).toBe("rgba(0, 0, 0, 0)");
+
+      // 送信済みカードを閉じてインライン入力を開き、textarea 内の選択と跨ぎ選択を確かめる
+      await sent.locator(".icon-btn").click();
+      await sent.waitFor({ state: "detached" });
+      await lineAt(page, LINE).click();
+      await page.keyboard.press("ControlOrMeta+Alt+KeyA");
+      const prompt = page.locator(".cm-draft-hunk.accent textarea.blk-ask-prompt");
+      await prompt.waitFor();
+      await expect.poll(() => prompt.evaluate((el) => el === document.activeElement)).toBe(true);
+      await prompt.fill("短く整えて");
+      await page.keyboard.press("ControlOrMeta+KeyA");
+      const focusedPrompt = await prompt.evaluate((el: HTMLTextAreaElement) => ({
+        start: el.selectionStart,
+        end: el.selectionEnd,
+        userSelect: getComputedStyle(el).userSelect,
+        selBg: getComputedStyle(el, "::selection").backgroundColor,
+      }));
+      expect(focusedPrompt.start).toBe(0);
+      expect(focusedPrompt.end).toBe(5);
+      expect(focusedPrompt.userSelect).toBe("text");
+      expect(focusedPrompt.selBg).not.toBe("rgba(0, 0, 0, 0)");
+
+      // エディタへ戻ってインライン入力をまたぐ範囲を選んでも、カード内と非フォーカス textarea の選択色は透明のまま
+      const across = await page.evaluate((line) => {
+        const ed = (window as any).__liminaliaStudioApp.debug.editor;
+        ed.view.focus();
+        ed.view.dispatch({ selection: { anchor: ed.state.doc.line(line - 1).from, head: ed.state.doc.line(line + 1).to } });
+        const ta = document.querySelector(".cm-draft-hunk.accent textarea.blk-ask-prompt") as HTMLTextAreaElement;
+        return {
+          selected: window.getSelection()?.toString() ?? "",
+          taSelBg: getComputedStyle(ta, "::selection").backgroundColor,
+        };
+      }, LINE);
+      expect(across.selected).toContain(SAY);
+      expect(across.selected).not.toContain("AI 欄で開く");
+      expect(across.selected).not.toContain("短く整えて");
+      expect(across.taSelBg).toBe("rgba(0, 0, 0, 0)");
       expect(errors).toEqual([]);
     } finally {
       await page.close();

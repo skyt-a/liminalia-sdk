@@ -1349,6 +1349,7 @@ export interface CastUsage {
   cast: Record<string, { file: string; line: number }[]>;
   speakers: Record<string, number>;
   variants?: Record<string, Record<string, Record<string, number>>>;
+  variantUses?: Record<string, Record<string, Record<string, { file: string; line: number; preview?: string }[]>>>;
 }
 
 /**
@@ -1460,16 +1461,31 @@ export interface ReviewStageBox {
   height: number;
 }
 
+/** プレビューでドラッグ指定した矢印の終点（始点 x, y からの移動や向きの指示。画面の中の割合 0 から 1）。 */
+export interface ReviewStageArrow {
+  toX: number;
+  toY: number;
+}
+
+/** プレビューで選択した要素を出したコマンドの行（表示中の行と異なる定義元をたどるために保持）。 */
+export interface ReviewStageSource {
+  file: string;
+  line: number;
+}
+
 /**
  * プレビューで付けたコメントの場所。x と y は、プレビューの画面の中の割合（0 から 1。左上が 0）。
- * box はドラッグで囲んだ範囲（ピンだけのときは無い）。
+ * box はドラッグで囲んだ範囲、arrow は移動や向きを示す矢印の終点（ピンだけのときはどちらも無い）。
  * element は、その場所にあった要素の種類（メッセージウィンドウ、名前欄、顔、背景、立ち絵、選択肢、メニュー、画像、UI パーツ）と名前。
+ * sourceAt は、その要素を出したコマンドのファイルと行番号。
  */
 export interface ReviewStageMark {
   x: number;
   y: number;
   box?: ReviewStageBox;
+  arrow?: ReviewStageArrow;
   element?: { kind: PickDetailKind; name?: string };
+  sourceAt?: ReviewStageSource;
 }
 
 export interface ReviewComment {
@@ -1591,7 +1607,7 @@ export type StageMessage =
    * 本文を出さずに、この舞台の様子の画面だけを組み立てる（命令の行を実行した直後）。プレイヤーは実行器を進めず、
    * 今のプレイを止めてから、描画側の組み立て直し（ロードと同じ restore と、プラグインの restorers）だけで出す。メッセージ枠の本文は空。
    */
-  | { type: "liminalia:stage-still"; stage: StageState; next?: SaveData; draft?: StageDraft }
+  | { type: "liminalia:stage-still"; stage: StageState; next?: SaveData; draft?: StageDraft; /** 元の台本の版（still からクリックで進めたときのキャッシュ判定に使う）。 */ source?: string }
   | { type: "liminalia:stage-cast"; cast: Cast }
   | { type: "liminalia:stage-images"; paths?: string[] }
   /**
@@ -1625,7 +1641,7 @@ export type StageMessage =
       open: number;
       ai: boolean;
       line: { file: string; line: number } | null;
-      pins: { id: string; n: number; x: number; y: number; box?: ReviewStageBox }[];
+      pins: { id: string; n: number; x: number; y: number; box?: ReviewStageBox; arrow?: ReviewStageArrow }[];
       labels?: Partial<Record<PickDetailKind, string>>;
     }
   /** 制作画面の「コメント」ボタンから、別ウィンドウのコメントモードを切り替える。 */

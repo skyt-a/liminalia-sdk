@@ -20,6 +20,8 @@ export interface StandardScreen {
   template: string;
   /** 押すと起きること（data-role）として働く値。 */
   roles: readonly string[];
+  /** data-role の値として働く接頭辞（"jump:" など。この値で始まる data-role は未知の値の知らせを出さない）。 */
+  rolePrefixes?: readonly string[];
   /** 画面の値（data-field）の名前。一覧の一行の値も入れる。 */
   fields: readonly string[];
   /** 要る data-role（組ごとに、どれか一つがあればよい）。閉じる手段（close、cancel、ok）もここに書く。 */
@@ -247,7 +249,7 @@ const quoteList = (names: readonly string[]) => names.map((n) => `"${n}"`).join(
  * 画面の JS が受け取る api の口の名前（@liminalia/web の system/screen-script.ts の ScreenScriptApi と同じ。web のテストがそろうことを確かめる）。
  * 口を足したら、ここと ScreenScriptApi と資料を一緒に直す。
  */
-export const SCREEN_SCRIPT_API = ["version", "screen", "values", "press", "close", "result", "render", "text"] as const;
+export const SCREEN_SCRIPT_API = ["version", "screen", "values", "press", "close", "result", "render", "text", "perform"] as const;
 
 /** 登録したテンプレートのファイル（作品のフォルダからのパス。.html で、フォルダの中を指すものだけ）。 */
 function registeredTemplate(templates: unknown, screen: string): string | null {
@@ -382,7 +384,7 @@ function checkTemplateFile(screen: string, file: string, html: string, std: Stan
       styleIssues(tag);
       const attr = (name: string) => tag.attrs.find((a) => a.name === name)?.value;
       const role = attr("data-role");
-      if (role !== undefined && !roles.has(role)) unknown(tag.line, "data-role", role, std.roles);
+      if (role !== undefined && !roles.has(role) && !(std.rolePrefixes ?? []).some((p) => role.startsWith(p))) unknown(tag.line, "data-role", role, std.roles);
       const field = attr("data-field");
       if (field !== undefined && !fields.has(field)) unknown(tag.line, "data-field", field, std.fields);
       const text = attr("data-text");

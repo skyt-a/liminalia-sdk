@@ -76,15 +76,14 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("プロジェクトの状態
       // 未到達の行: 依頼になり、未到達の行が書かれる。対象のタグは外れる（プロジェクト全体への依頼）
       await unreached.locator(".agents-sug-action").click();
       expect(await mid.locator(".agents-cmp").getAttribute("data-kind")).toBe("task");
-      expect(await mid.locator(".agents-cmp .agents-kind .agents-seg.on").textContent()).toBe("依頼");
       const prompt = await mid.locator(".agents-cmp .agents-prompt").inputValue();
       expect(prompt).toContain("全ルートテストで未到達の行");
       expect(prompt).toMatch(/- orphan\.lim:\d+/);
       expect(await mid.locator('.agents-cmp .agents-tgt[data-target="fixed"]').count()).toBe(0);
 
-      // 表記ゆれ: 相談になり、候補の書き方が書かれる
+      // 表記ゆれ: 依頼になり、候補の書き方が書かれる
       await variants.locator(".agents-sug-action").click();
-      expect(await mid.locator(".agents-cmp").getAttribute("data-kind")).toBe("consult");
+      expect(await mid.locator(".agents-cmp").getAttribute("data-kind")).toBe("task");
       expect(await mid.locator(".agents-cmp .agents-prompt").inputValue()).toContain("表記ゆれの候補");
       // 入力欄に書くだけで、送信はしない（依頼は一つも増えていない）
       expect(await page.locator(".agents-pane.list .agents-item").count()).toBe(0);

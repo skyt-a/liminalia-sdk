@@ -28,16 +28,15 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("案について質問（ブ
       await wrap.locator(".agents-ask").click();
       await wrap.locator(".agents-about").waitFor({ timeout: 30_000 });
       expect(await wrap.locator(".agents-about").textContent()).toContain("案 A の変更について");
-      expect(await wrap.locator(".agents-cmp").getAttribute("data-kind")).toBe("consult");
-      expect(await wrap.locator(".agents-kind .agents-seg.on").textContent()).toBe("相談");
+      expect(await wrap.locator(".agents-cmp").getAttribute("data-kind")).toBe("task");
       expect(await wrap.locator(".agents-agent-chip").textContent()).toContain("Alpha");
       expect(await wrap.locator('.agents-tgt[data-target="fixed"]').count()).toBe(1);
       // 質問しているあいだは、「この案について質問」のボタンを出さない
       expect(await wrap.locator(".agents-ask").count()).toBe(0);
 
-      // 送ると、質問の文の下に案の変更が添わる（相談の答えは見ないので、送る口を差し替える）。送ったあと、タグは消える
-      let sent: { mode?: string; message?: string; file?: string; agents?: { id: string }[] } | null = null;
-      await page.route("**/agents/consult", async (route) => {
+      // 送ると、質問の文の下に案の変更が添わる（依頼の口を差し替えて確認する）。送ったあと、タグは消える
+      let sent: { prompt?: string; target?: { file?: string }; agents?: ({ id: string } | string)[] } | null = null;
+      await page.route("**/agents/tasks", async (route) => {
         sent = route.request().postDataJSON() as typeof sent;
         await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ tasks: [] }) });
       });
@@ -45,16 +44,15 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("案について質問（ブ
       await wrap.locator(".agents-prompt").press("ControlOrMeta+Enter");
       await expect.poll(() => sent, { timeout: 10_000 }).not.toBeNull();
       const body = sent!;
-      expect(body.mode).toBe("chat");
-      expect(body.message).toMatch(/^この台詞は、アカリらしいですか？\n\n---\n以下は、案 A の変更です。この案について質問します。/);
-      expect(body.message).toContain("[scenario/start.lim]");
-      expect(body.message).toMatch(/\n\+ *アカリ「あ、流れ星」/);
-      expect(body.agents?.map((a) => a.id)).toEqual(["local:alpha"]);
-      expect(body.file).toBe("start");
+      expect(body.prompt).toMatch(/^この台詞は、アカリらしいですか？\n\n---\n以下は、案 A の変更です。この案について質問します。/);
+      expect(body.prompt).toContain("[scenario/start.lim]");
+      expect(body.prompt).toMatch(/\n\+ *アカリ「あ、流れ星」/);
+      expect(body.agents?.map((a) => (typeof a === "string" ? a : a.id))).toEqual(["local:alpha"]);
+      expect(body.target?.file).toBe("start");
       await wrap.locator(".agents-about").waitFor({ state: "detached" });
 
       // 質問している案のタグは、外せる（×）
-      await page.unroute("**/agents/consult");
+      await page.unroute("**/agents/tasks");
       await wrap.locator(".agents-ask").click();
       await wrap.locator(".agents-about").waitFor({ timeout: 30_000 });
       await wrap.locator(".agents-about .agents-tgt-x").click();

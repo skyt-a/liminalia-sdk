@@ -2,27 +2,30 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { enabledFeaturesFromPlugins, OPTIONAL_STUDIO_VIEWS } from "../src/index.ts";
+import {
+  enabledFeaturesFromPlugins,
+  isStdCommandEnabled,
+  OPTIONAL_CLI_COMMANDS,
+  OPTIONAL_STD_COMMANDS,
+  OPTIONAL_STUDIO_VIEWS,
+  RETIRED_BUILTIN_PLUGINS,
+} from "../src/index.ts";
 
-/**
- * プラグインで有効にする任意機能の表。AI エージェントモード（docs/design/ai-mode.md）は本体の機能なので、
- * 「プラグインを入れたときだけ出る画面」の表には載せない（featureProfile: "minimal" の作品でも AI は出る）。
- */
-
-describe("プラグインで有効にする Studio の画面", () => {
-  it("AI の画面（agents）は載せない。本体の機能で、プラグインの有無で出し分けない", () => {
-    expect(Object.keys(OPTIONAL_STUDIO_VIEWS)).not.toContain("agents");
-    expect(Object.values(OPTIONAL_STUDIO_VIEWS)).not.toContain("studio:ai");
+describe("標準機能への統合", () => {
+  it("標準コマンド、Studio の組み込み画面、CLI サブコマンドはすべてプラグイン不要で有効になる", () => {
+    expect(OPTIONAL_STD_COMMANDS).toEqual({});
+    expect(OPTIONAL_STUDIO_VIEWS).toEqual({});
+    expect(OPTIONAL_CLI_COMMANDS).toEqual({});
+    expect(isStdCommandEnabled("investigate", "minimal", new Set())).toBe(true);
+    expect(isStdCommandEnabled("speedlines", "minimal", new Set())).toBe(true);
   });
 
-  it("ほかの任意の画面は、これまでどおり載っている", () => {
-    expect(OPTIONAL_STUDIO_VIEWS).toEqual({
-      timeline: "studio:timeline",
-      voices: "studio:voices",
-      reviews: "studio:reviews",
-      screens: "studio:screens",
-      variables: "studio:variables",
-    });
+  it("本体へ統合済みの旧公式プラグイン 16 本が登録されており、現行の公式プラグインは含まれない", () => {
+    expect(RETIRED_BUILTIN_PLUGINS.size).toBe(16);
+    expect(RETIRED_BUILTIN_PLUGINS.has("std-adventure")).toBe(true);
+    expect(RETIRED_BUILTIN_PLUGINS.has("live2d")).toBe(false);
+    expect(RETIRED_BUILTIN_PLUGINS.has("spine")).toBe(false);
+    expect(RETIRED_BUILTIN_PLUGINS.has("remote-connect")).toBe(false);
   });
 });
 

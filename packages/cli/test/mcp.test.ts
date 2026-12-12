@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -67,6 +67,38 @@ async function call(name: string, args: Record<string, unknown> = {}, endpoint =
 }
 
 describe("lim mcp", () => {
+  it("依頼の MCP は作業コピーだけを使い、接続後に足された外向きリンクも拒否する", async () => {
+    const draft = mkdtempSync(join(root, "draft-"));
+    const original = mkdtempSync(join(root, "original-"));
+    for (const dir of [draft, original]) {
+      mkdirSync(join(dir, "scenario"));
+      writeFileSync(join(dir, "liminalia.json"), JSON.stringify({ id: "sample", title: "見本", entry: "start" }));
+      writeFileSync(join(dir, "scenario/start.lim"), dir === draft ? "案" : "原稿");
+    }
+    const image = join(original, "sample.png");
+    writeFileSync(image, rgbaPng(2, 2, 0, 0, 1, 1));
+    vi.stubEnv("LIMINALIA_AGENT_WORKCOPY", draft);
+    const endpoint = new McpServer([draft, original]);
+    const read = (file: string) => call("read_scenario", { project: ".", file }, endpoint);
+    try {
+      expect((await read("start")).text).toContain("案");
+      expect((await call("list_projects", {}, endpoint)).text).toBe(draft);
+      expect((await call("read_scenario", { project: original, file: "start" }, endpoint)).isError).toBe(true);
+      expect((await call("import_asset", { project: ".", file: image, kind: "backgrounds" }, endpoint)).isError).toBe(true);
+      expect((await call("register_character", { project: ".", id: "A", sprites: [{ file: image }] }, endpoint)).isError).toBe(true);
+      symlinkSync(join(original, "scenario"), join(draft, "scenario/link"), "junction");
+      expect((await read("link/start")).isError).toBe(true);
+      expect((await call("edit_scenario", { project: ".", file: "link/start", edits: [{ from: 1, to: 1, expect: "原稿", text: "変更" }] }, endpoint)).isError).toBe(true);
+      expect(readFileSync(join(original, "scenario/start.lim"), "utf8")).toBe("原稿");
+      expect((await call("read_scenario", { project: draft, file: "link/start" })).isError).toBe(true);
+    } finally {
+      endpoint.close();
+      vi.unstubAllEnvs();
+      rmSync(draft, { recursive: true, force: true });
+      rmSync(original, { recursive: true, force: true });
+    }
+  });
+
   it("既存素材の差し替えは、その作業コピーの添付と同じ拡張子に限る", async () => {
     const draft = mkdtempSync(join(root, "draft-"));
     const folder = join(draft, ".liminalia-task/attachments/turn-A12345");
@@ -287,6 +319,8 @@ describe("lim mcp", () => {
       writeFileSync(join(catalog, "demo", "package.json"), JSON.stringify({ name: "demo", version: "1.0.0" }));
       writeFileSync(join(catalog, "catalog.json"), JSON.stringify({ plugins: [{ id: "demo", name: "見本", nameEn: "Demo", description: "見本", descriptionEn: "Demo", folder: "demo" }] }));
       expect((await call("install_plugin", { project: "hoshi" })).text).toContain("demo: 見本");
+      expect((await call("install_plugin", { project: "hoshi", id: "std-fx" })).text).toContain("標準搭載");
+      expect(config().plugins ?? []).toEqual([]);
       expect((await call("install_plugin", { project: "hoshi", id: "demo" })).isError).toBe(false);
       expect(existsSync(join(root, "hoshi", "plugins", "demo", "package.json"))).toBe(true);
       expect(existsSync(join(root, "hoshi", "plugins", "demo", "node_modules"))).toBe(false);
@@ -889,6 +923,29 @@ describe("MCP の値は子の lim で別の旗にならない（N-H4）", () => 
       expect(seen).toEqual([]);
     } finally {
       restore();
+    }
+  });
+
+  it("LIMINALIA_MCP_PROFILE=scenario のときは tools/list から画面や書き出し用の重量ツールを省きつつ、直接の tools/call は通す", async () => {
+    const prev = process.env.LIMINALIA_MCP_PROFILE;
+    process.env.LIMINALIA_MCP_PROFILE = "scenario";
+    const slim = new McpServer([root]);
+    try {
+      const fullList = ((await server.handle({ id: 9001, method: "tools/list" })) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name);
+      const slimList = ((await slim.handle({ id: 9002, method: "tools/list" })) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name);
+      expect(slimList.length).toBeLessThan(fullList.length);
+      expect(slimList).toContain("check");
+      expect(slimList).toContain("query");
+      expect(slimList).not.toContain("copy_screen");
+      expect(slimList).not.toContain("record_video");
+      expect(slimList).not.toContain("create_project");
+      // tools/list から省かれていても、直接 tools/call されたときは allTools から引ける
+      const screens = await call("list_screens", { project: "nh4" }, slim);
+      expect(screens.isError).toBe(false);
+    } finally {
+      slim.close();
+      if (prev === undefined) delete process.env.LIMINALIA_MCP_PROFILE;
+      else process.env.LIMINALIA_MCP_PROFILE = prev;
     }
   });
 });

@@ -61,6 +61,9 @@ describe("案の取り出し", () => {
     expect(extractLim(text)).toBe("@se chime.wav\nアカリ「あ」");
     expect(withoutFence(text)).toBe("意図の説明です。\n\n以上");
     expect(extractLim("```\n囲みだけ\n```")).toBe("囲みだけ");
+    expect(extractLim("```\n囲みだけ\n```", { explicit: true })).toBe("");
+    expect(withoutFence("説明\n\n```\n囲みだけ\n```", { explicit: true })).toBe("説明\n\n```\n囲みだけ\n```");
+    expect(extractLim("```lim\nアカリ「あ」\n```", { explicit: true })).toBe("アカリ「あ」");
     expect(extractLim("答えだけで、囲みはありません")).toBe("");
     expect(extractLim("```lim\r\nA\r\n```")).toBe("A");
   });

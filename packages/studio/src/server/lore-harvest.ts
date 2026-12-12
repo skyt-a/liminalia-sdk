@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import type { ConsultSession } from "@liminalia/agents";
+import { providerStopReason, type ConsultSession } from "@liminalia/agents";
 import { textUnits, type ExtraGlossary } from "@liminalia/lang";
 import { cleanReference } from "../model/ai-references.ts";
 import { safeJson } from "../model/lim-lines.ts";
@@ -217,12 +217,35 @@ const INSTRUCTIONS = [
   "Choose character IDs and reference paths from the supplied choices.",
 ].join("\n");
 
+/** 連続するバッチ抽出のあいだに空ける待機時間（ミリ秒。1〜2 秒のジッターで連続バーストを緩和する）。 */
+function waitBatchGap(signal: AbortSignal, ms?: number): Promise<void> {
+  const delay = ms ?? 1000 + Math.floor(Math.random() * 1001);
+  if (delay <= 0) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, delay);
+    timer.unref?.();
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 export async function extractLore(
   ws: StudioWorkspace,
   scope: LoreScope,
   agent: string,
   open: (id: string, options: { instructions: string }) => Promise<ConsultSession>,
   signal: AbortSignal,
+  options?: { batchGapMs?: number },
 ): Promise<LoreState> {
   if (active.has(ws)) throw new StudioError(409, "設定を抽出中です");
   active.add(ws);
@@ -244,15 +267,30 @@ export async function extractLore(
     const reviewed = previous.candidates.filter((candidate) => candidate.status !== "pending")
       .map(({ kind, quote, text, target }) => ({ kind, quote, text, target })).slice(-100);
     const result: LoreCandidate[] = [];
-    for (const source of batches(sourceLines(ws, scope))) {
+    const chunks = batches(sourceLines(ws, scope));
+    if (chunks.length > 0) {
       signal.throwIfAborted();
       const session = await open(agent, { instructions: INSTRUCTIONS });
       try {
-        const prompt = JSON.stringify({ ...base, existing, reviewed, referencesText: refs.text, source });
-        const response = await session.ask(prompt, { signal: AbortSignal.any([signal, AbortSignal.timeout(5 * 60_000)]) });
-        const candidates = response.reason === "done" ? parseLore(response.text, source, { cast, references, glossary, glossaryEnabled }) : null;
-        if (!candidates) throw new StudioError(502, "設定抽出の回答を読み取れませんでした");
-        result.push(...candidates);
+        for (let i = 0; i < chunks.length; i++) {
+          const source = chunks[i]!;
+          if (i > 0) await waitBatchGap(signal, options?.batchGapMs);
+          signal.throwIfAborted();
+          const prompt = JSON.stringify({ ...base, existing, reviewed, referencesText: refs.text, source });
+          const response = await session.ask(prompt, { signal: AbortSignal.any([signal, AbortSignal.timeout(5 * 60_000)]) });
+          if (response.reason !== "done") {
+            const stop = response.error ? providerStopReason(response.error) : null;
+            if (stop) throw new StudioError(stop.kind === "rate_limit" ? 429 : 403, stop.message);
+            throw new StudioError(502, response.error ?? "設定抽出の回答を読み取れませんでした");
+          }
+          const candidates = parseLore(response.text, source, { cast, references, glossary, glossaryEnabled });
+          if (!candidates) {
+            const stop = providerStopReason(response.text);
+            if (stop) throw new StudioError(stop.kind === "rate_limit" ? 429 : 403, stop.message);
+            throw new StudioError(502, "設定抽出の回答を読み取れませんでした");
+          }
+          result.push(...candidates);
+        }
       } finally {
         // セッション終了時の失敗で採取済みの回答を捨てない。
         await session.close().catch(() => undefined);

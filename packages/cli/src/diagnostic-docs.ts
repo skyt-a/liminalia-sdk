@@ -195,6 +195,12 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
       "bad-fx"
     ]
   },
+  "bad-inline-after": {
+    "severity": "エラー",
+    "summary": "コマンドの行に書いた `after=`（時間で遅らせられるのは本文の中のコマンドだけ）",
+    "section": "9. 構文チェック / 確かめること / 構文",
+    "related": []
+  },
   "bad-items": {
     "severity": "エラー",
     "summary": "liminalia.json の `ui` `items` `extra` `afterLoad` の形の誤り",
@@ -856,6 +862,12 @@ export const DIAGNOSTIC_DOCS: Readonly<Record<string, DiagnosticDoc>> = {
       "html-empty",
       "html-jump-without-wait"
     ]
+  },
+  "inline-after-error": {
+    "severity": "エラー",
+    "summary": "`after=` で時間を置いて実行したコマンドの失敗（無い素材や差分など）",
+    "section": "9. 構文チェック / 確かめること / 構文",
+    "related": []
   },
   "invisible-space": {
     "severity": "警告",

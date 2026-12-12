@@ -2,17 +2,8 @@ import { threadOf, type ApprovalKind, type ApprovalOption, type ChangedFile, typ
 import { STUDIO_API } from "@liminalia/editor/protocol";
 
 /**
- * Studio につないだスマホ（LAN 共有の中継を通った要求）が使える AI の口の許可表。docs/design/ai-mode.md 第 21 章「スマホに開けた口と開けなかった口」。
- *
- * AI に任せる口は、手元のコマンドを起動する（エージェントの起動、チェックの lim gate）ので、この機械の制作画面からだけにしてあった
- * （2026-11 の点検。packages/cli/src/origin-split.ts）。スマホから Mac のエージェントを操作できるように、承認への答え、変更の確認、反映、
- * 案の破棄、止めるだけを、スマホ専用の狭い口として開ける。頼みを始める口（依頼、相談、続けて頼む）、チェックのし直し、エージェントの追加は開けない。
- *
- * - 関門が見られるのは method と path だけ。POST /agents/task は action（本文）で分かれるので、この口は丸ごと通さず、スマホには action ごとに
- *   口を分けて足す（/agents/phone/…）。本文の中身を関門で読まないので、action が増えても、スマホには開かない
- * - 許可表はこの一か所だけ。method と path の完全一致だけを通し、書いていない口は通さない（前方一致、末尾の斜線、大文字、問い合わせの文字列つきも通さない）
- * - 口が通ったあとの細かい決まり（どの承認に答えてよいか、どのファイルを反映してよいか）は、サーバーの口の中で、この関数群で決める。画面の「押せない」に頼らない
- * - 迷ったら通さない側に倒す（種類の無い承認、想定の外の種類、触るファイルが分からない承認、作業コピーの外、許可の選択肢の種類が想定の外のものは通さない）
+ * LAN と外出先の中継に開く AI の口。method と path の完全一致で選び、
+ * 共通の口ではさらにサーバーが操作、承認の種類、反映できるファイルを確かめる。
  */
 
 export interface PhoneAgentRoute {
@@ -30,7 +21,7 @@ export const PHONE_AGENT_ROUTES: readonly PhoneAgentRoute[] = [
   // ---- スマホ専用の口（server/phone-agents.ts）。ほかの口と違い、中で決まりを守る ----
   { method: "GET", path: "/agents/phone/tasks", open: true, why: "依頼の一覧と状態を読む。記録だけを返し、エージェントの一覧（手元のコマンドの置き場所）は返さず、外の Registry にも問い合わせない。記録は、開発サーバーの知らせ（agent-task）でもスマホへ届いている" },
   { method: "GET", path: "/agents/phone/diff", open: true, why: "変更の確認。その仕事の変更に載っているファイルの、元と今と案の中身だけを返す。プロジェクトの中のほかのファイルは返さない" },
-  { method: "POST", path: "/agents/phone/answer", open: true, why: "承認への答え。ファイルの編集とそのほかの道具だけ、一回の許可か断るだけ答えられる。コマンドの実行（と種類の無い承認）は Mac で答える。以後は尋ねない許可（この依頼の間は許可）は出さない" },
+  { method: "POST", path: "/agents/phone/answer", open: true, why: "承認への答え。作業コピーの読み取りとシナリオの編集だけ、一回の許可か断るだけ答えられる。コマンドの実行（と種類の無い承認）は Mac で答える。以後は尋ねない許可（この依頼の間は許可）は出さない" },
   { method: "POST", path: "/agents/phone/cancel", open: true, why: "動いている仕事を止める。止めるだけで、何も起動しない" },
   { method: "POST", path: "/agents/phone/adopt", open: true, why: "反映。サーバーが、シナリオ（.lim）の追加と変更だけを選んで反映する（本文の paths は読まない）。設定やプラグインなど、コードの実行につながるファイルは Mac で反映する" },
   { method: "POST", path: "/agents/phone/discard", open: true, why: "案の破棄（作業コピーを消す。記録は残る）。エージェントは起動しない。作業コピーが git の worktree のときだけ、決まった git の操作（worktree remove と prune）を動かす。コマンドも引数も、スマホからは来ない（作業コピーの場所は記録が持つ）" },
@@ -82,21 +73,23 @@ export const PHONE_AGENT_ROUTES: readonly PhoneAgentRoute[] = [
   { method: "POST", path: "/agents/plan/update", open: false, why: "計画の子の仕事を直す。スマホには計画の画面が無い" },
   { method: "POST", path: "/agents/plan/start", open: false, why: "計画の子の仕事を動かし始める。エージェント（手元のコマンド）を起動する" },
   { method: "POST", path: "/agents/plan/stop", open: false, why: "計画の全体を止める。スマホに計画の画面は無い（動いている一つの仕事を止める口は、/agents/phone/cancel）" },
+  { method: "POST", path: "/agents/plan/retry", open: false, why: "計画の失敗した子の仕事を再実行する。エージェント（手元のコマンド）を起動し、スマホには計画の画面が無い" },
   { method: "GET", path: "/agents/reference-info", open: false, why: "設定の「資料と指示」の表（資料の種類と大きさ）。送られたパスの先を調べる口で、スマホには AI の設定の画面が無い" },
   { method: "POST", path: "/agents/attachments", open: false, why: "この機械のファイル選択ダイアログやドラッグで渡されたプロジェクト外ファイルを添付用に保存する口。スマホからの任意ファイルアップロードには開けない" },
 ];
 
-/** POST /agents/task の action ごとの、スマホでの扱い。phone は、スマホ専用の口の path（無ければ開けない）。 */
+/** POST /agents/task の中継時の操作。phone は同じ制限を適用する口の path。null は PC 専用。 */
 export const PHONE_TASK_ACTIONS: Readonly<Record<string, { phone: string | null; why: string }>> = {
   answer: { phone: "/agents/phone/answer", why: "承認への答え。スマホには、答えてよい承認だけを通す口を足した" },
   cancel: { phone: "/agents/phone/cancel", why: "止める。止めるだけで、何も起動しない" },
   adopt: { phone: "/agents/phone/adopt", why: "反映。スマホには、シナリオの追加と変更だけを通す口を足した" },
   "rule-remove": { phone: null, why: "依頼ごとの規則（この依頼の間は許可）を外す。承認の受信箱の札の操作で、スマホには、規則を覚えさせる口も出していない" },
+  "set-approval": { phone: null, why: "依頼の承認の設定を切り替える（「すべて自動許可」など。コマンド実行や作業コピー外の操作も自動許可されるため、Mac の制作画面からだけにする）" },
   discard: { phone: "/agents/phone/discard", why: "案の破棄。エージェントは起動しない（作業コピーが git の worktree のときだけ、決まった git の操作で外す）" },
-  "follow-up": { phone: null, why: "続けて頼む。エージェントを起動し直す" },
+  "follow-up": { phone: "/agents/task", why: "中継から毎回確認で始めた依頼にだけ続けて頼める" },
   recheck: { phone: null, why: "チェックし直す。作業コピーで lim gate を動かし、作業コピーのプラグインのコードも動く（2026-11-27 の点検の N-H3）" },
-  remove: { phone: null, why: "記録を削除する。作業コピーも消えて、元に戻せない。案の破棄（記録は残る）で足りる" },
-  applied: { phone: null, why: "相談の案を入れたしるしを付ける。相談の案をシナリオへ入れる操作は、スマホには出さない" },
+  remove: { phone: "/agents/task", why: "計画外の依頼を履歴から削除する" },
+  applied: { phone: "/agents/task", why: "相談の案をシナリオに入れたことを記録する" },
 };
 
 /** AI の口の範囲（制作画面の API の agents の下。前方一致で、agentsx のような名前も含める）。 */
@@ -206,16 +199,16 @@ export function phoneOption(ask: PhoneApproval, id: string, ctx: PhoneApprovalCo
  * 消したシナリオも Mac で反映する。paths は変更の一覧の並び、パスは作品からの相対（/ 区切り）。
  */
 export function phoneAdoptable(changes: readonly ChangedFile[], scenario: string): { paths: string[]; rest: string[] } {
-  const dir = scenario.replace(/\/+$/, "");
   const paths: string[] = [];
   const rest: string[] = [];
-  for (const c of changes) (adoptableByPhone(c, dir) ? paths : rest).push(c.path);
+  for (const c of changes) (c.kind !== "deleted" && phoneScenarioPath(c.path, scenario) ? paths : rest).push(c.path);
   return { paths, rest };
 }
 
-function adoptableByPhone(c: ChangedFile, dir: string): boolean {
-  if (c.kind === "deleted" || !c.path.startsWith(`${dir}/`) || !c.path.endsWith(".lim") || c.path.includes("\\")) return false;
-  return c.path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+export function phoneScenarioPath(path: string, scenario: string): boolean {
+  const dir = scenario.replace(/\/+$/, "");
+  if (!path.startsWith(`${dir}/`) || !path.endsWith(".lim") || path.includes("\\")) return false;
+  return path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 }
 
 /** この仕事の変更に載っているファイルか（スマホの差分は、プロジェクトの中のほかのファイルを返さない）。 */
@@ -261,6 +254,6 @@ export function phoneActions(task: Pick<TaskRecord, "status" | "stage" | "workco
   const active = ACTIVE_STATUS.includes(task.status);
   const { paths } = phoneAdoptable(task.changes, scenario);
   // 反映できる変更を、もう全部反映した（残りは Mac で反映する）。反映の結果は、最後に反映したときのもの
-  const reflected = paths.length > 0 && paths.every((p) => task.adopted?.written.includes(p));
+  const reflected = paths.length > 0 && paths.every((p) => task.adopted?.written.includes(p) && !task.adopted.partial?.includes(p));
   return { cancel: active, discard: !active && task.workcopy !== null, adopt: task.status === "ready" && task.workcopy !== null && paths.length > 0 && !reflected };
 }

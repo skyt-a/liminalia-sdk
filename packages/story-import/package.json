@@ -1,6 +1,6 @@
 {
   "name": "@liminalia/story-import",
-  "version": "0.13.2",
+  "version": "0.14.0",
   "private": true,
   "type": "module",
   "description": "Ink（.ink）・Yarn Spinner（.yarn）・Ren'Py（.rpy）・Twine（.twee）のシナリオを .lim に変換する（lim import-ink / import-yarn / import-renpy / import-twine と、Studio のテキストのインポート）",
@@ -10,11 +10,11 @@
     "./node": "./src/node.ts"
   },
   "dependencies": {
-    "@liminalia/lang": "0.13.2",
-    "@liminalia/project": "0.13.2"
+    "@liminalia/lang": "0.14.0",
+    "@liminalia/project": "0.14.0"
   },
   "devDependencies": {
-    "@liminalia/runtime": "0.13.2"
+    "@liminalia/runtime": "0.14.0"
   },
   "repository": {
     "type": "git",

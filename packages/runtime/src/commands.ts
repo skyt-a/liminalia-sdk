@@ -348,7 +348,7 @@ const handlers: Record<string, (args: Args, ctx: CommandContext) => unknown> = {
       delete stage.planes;
     }
     if (a.image !== undefined || a.tone !== undefined) setBackgroundTone(ctx, a.tone);
-    stage.mask = null;
+    stage.mask = a["keep-mask"] === true ? s(a.color) : null;
     if (a["hide-window"] !== false) {
       dropPageText(ctx);
       stage.windowSuppressed = true;
@@ -359,7 +359,18 @@ const handlers: Record<string, (args: Args, ctx: CommandContext) => unknown> = {
       ((ctx.runtime.system.bgm_heard ??= {}) as Record<string, true>)[s(a.bgm)] = true;
     } else if (a["stop-bgm"] === true) stage.bgm = null;
     // 暗転と明転の時間は、省けば time（描画側には決まった値を渡す）
-    return ctx.present({ ...a, "fade-out": a["fade-out"] ?? a.time ?? 0, "fade-in": a["fade-in"] ?? a.time ?? 0, "hide-chara-at": a["hide-at"] ?? a["hide-chara-at"] ?? "covered" }, true);
+    return ctx.present(
+      {
+        ...a,
+        "fade-out": a["fade-out"] ?? a.time ?? 0,
+        "fade-in": a["fade-in"] ?? a.time ?? 0,
+        "hide-chara-at": a["hide-at"] ?? a["hide-chara-at"] ?? "covered",
+        "hide-window-at": a["hide-window-at"] ?? "start",
+        "bg-at": a["bg-at"] ?? "covered",
+        "bgm-at": a["stop-bgm-at"] ?? a["bgm-at"] ?? "covered",
+      },
+      true,
+    );
   },
   quake: (a, ctx) => ctx.present(a, b(a.wait)),
   camera: (a, ctx) => {

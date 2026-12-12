@@ -1,3 +1,4 @@
+import { RETIRED_BUILTIN_PLUGINS } from "@liminalia/project";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
@@ -123,10 +124,12 @@ let officialCatalog: { until: number; items: Promise<CatalogItem[]> } | undefine
 
 /** 公開リリースの一覧。画面を往復したときは取得した一覧を短時間使い回す。 */
 export async function readCatalog(dir = catalogDir()): Promise<CatalogItem[]> {
-  if (dir) return readLocalCatalog(dir);
+  if (dir) return readLocalCatalog(dir).filter((item) => !RETIRED_BUILTIN_PLUGINS.has(item.entry.id));
   if (officialCatalog && officialCatalog.until > Date.now()) return officialCatalog.items;
   const items = fetchBytes(`${RELEASES}/latest/download/catalog.json`, MAX_CATALOG_BYTES)
     .then((bytes) => parseOfficialCatalog(JSON.parse(bytes.toString("utf8"))))
+    // 旧版向けの配信一覧に残る標準搭載済みの機能を、新しい版では導入候補にしない。
+    .then((items) => items.filter((item) => !RETIRED_BUILTIN_PLUGINS.has(item.entry.id)))
     .catch((error: unknown) => {
       if (officialCatalog?.items === items) officialCatalog = undefined;
       throw new Error("公式のプラグイン一覧を取得できませんでした", { cause: error });

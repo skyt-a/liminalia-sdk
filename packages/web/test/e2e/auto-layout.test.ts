@@ -54,6 +54,13 @@ const together = `@window show
 @chara ソウ normal time=400ms
 ふたり。
 `;
+const togetherThree = `@window show
+はじめ。
+@chara アカリ normal time=400ms
+@chara ソウ normal time=400ms
+@chara レン normal time=400ms
+さんにん。
+`;
 const cancelReplacement = `@window show
 @chara アカリ normal time=0ms
 はじめ。
@@ -83,7 +90,7 @@ describe.skipIf(!e2e).each([["", undefined], ["（exit: keep）", { exit: "keep"
   let list: { name: string; browser: Browser }[];
   beforeAll(async () => {
     list = await browsers();
-    project = await startProject({ scenario: { a: scenario, batch, explicit, cancelled, replacement, cancelReplacement, faceDuringReflow, together, faceThenLoad }, config: { entry: "a", commandDefaults: { chara: { "auto-layout": true } }, variables: { "system.d1": false }, ...(autoLayout ? { autoLayout } : {}) }, before: async (dir) => {
+    project = await startProject({ scenario: { a: scenario, batch, explicit, cancelled, replacement, cancelReplacement, faceDuringReflow, together, togetherThree, faceThenLoad }, config: { entry: "a", commandDefaults: { chara: { "auto-layout": true } }, variables: { "system.d1": false }, ...(autoLayout ? { autoLayout } : {}) }, before: async (dir) => {
       const path = join(dir, "cast.json");
       const cast = JSON.parse(readFileSync(path, "utf8"));
       cast.cast.レン = structuredClone(cast.cast.ソウ);
@@ -188,6 +195,38 @@ describe.skipIf(!e2e).each([["", undefined], ["（exit: keep）", { exit: "keep"
         const a = frame.アカリ?.[1] ?? 0;
         const s = frame.ソウ?.[1] ?? 0;
         expect(Math.abs(a - s), name).toBeLessThan(0.15);
+      }
+      await p.close();
+    }
+  });
+  it("誰もいない舞台に続けて出す三人も、二人が先に出ることなく最初から並んだ位置で一緒に出る", async () => {
+    for (const { name, browser } of list) {
+      const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      await p.addInitScript(() => {
+        const w = window as any;
+        w.__frames = [];
+        const f = () => {
+          const els = [...document.querySelectorAll<HTMLElement>(".sprite[data-who]")];
+          if (els.length > 0) w.__frames.push(Object.fromEntries(els.map((el) => [el.dataset.who, [parseFloat(el.style.left), Number(getComputedStyle(el).opacity)]])));
+          requestAnimationFrame(f);
+        };
+        requestAnimationFrame(f);
+      });
+      await p.goto(`${project.url}?autostart=1&start=togetherThree`);
+      await p.waitForFunction(() => (window as any).__liminalia?.host.waiting && document.querySelector(".message .text")?.textContent?.includes("はじめ"));
+      await p.evaluate("window.__liminalia.host.advance()");
+      await p.waitForTimeout(1200);
+      const frames: Record<string, [number, number]>[] = await p.evaluate(() => (window as any).__frames);
+      expect(frames.at(-1), name).toEqual({ アカリ: [60, 1], ソウ: [387, 1], レン: [733, 1] });
+      for (const frame of frames) {
+        if (frame.アカリ) expect(frame.アカリ[0], name).toBe(60);
+        if (frame.ソウ) expect(frame.ソウ[0], name).toBe(387);
+        if (frame.レン) expect(frame.レン[0], name).toBe(733);
+        const a = frame.アカリ?.[1] ?? 0;
+        const s = frame.ソウ?.[1] ?? 0;
+        const r = frame.レン?.[1] ?? 0;
+        expect(Math.abs(a - s), name).toBeLessThan(0.15);
+        expect(Math.abs(a - r), name).toBeLessThan(0.15);
       }
       await p.close();
     }

@@ -5,7 +5,7 @@ import type { Page } from "playwright-core";
 import { fakeAcp, startStudio, type StudioRun } from "./ai-e2e.ts";
 
 /**
- * はじめての案内（docs/design/ai-mode.md 第 19 章。tour.tsx）。はじめて開いたときに出て、九段（AI を使わないときは、AI の二段を省いて七段）。
+ * はじめての案内（docs/design/ai-mode.md 第 19 章。tour.tsx）。はじめて開いたときに出て、八段（AI を使わないときは、AI の二段を省いて六段）。
  * エージェントモードの案内は無くなり（そのテスト agent-tour-e2e は消してある）、AI の案内は、この案内の中の二段になった。
  */
 describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("はじめての案内（ブラウザ）", { timeout: 180_000 }, () => {
@@ -59,7 +59,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("はじめての案内（ブ
       // 出した時点で、見たことを覚える。開き直しても、自動では出ない
       await page.reload();
       await page.waitForSelector(".cm-content", { state: "attached" });
-      await page.locator(".topbar .tab-ai").waitFor();
+      await page.locator(".rail .rail-ai").waitFor();
       expect(await page.locator(".tour").count()).toBe(0);
       // 「…」のメニューの「はじめての案内」で、もう一度見られる。「終了」で、途中でやめられる
       await page.locator(".topbar-more").click();

@@ -1,6 +1,6 @@
 {
   "name": "@liminalia/std",
-  "version": "0.13.2",
+  "version": "0.14.0",
   "private": true,
   "type": "module",
   "description": "標準の命令（画像・レイヤー・合成・フィルタ・立ち絵の移動・動画・要素の動き・画面の切り替えと揺れ・レイヤーの文字）。どのプロジェクトにも組み込みで入るプラグイン",
@@ -12,11 +12,11 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@liminalia/lang": "0.13.2",
-    "@liminalia/plugin-host": "0.13.2",
-    "@liminalia/runtime": "0.13.2",
-    "@liminalia/sdk": "0.13.2",
-    "@liminalia/web": "0.13.2"
+    "@liminalia/lang": "0.14.0",
+    "@liminalia/plugin-host": "0.14.0",
+    "@liminalia/runtime": "0.14.0",
+    "@liminalia/sdk": "0.14.0",
+    "@liminalia/web": "0.14.0"
   },
   "repository": {
     "type": "git",

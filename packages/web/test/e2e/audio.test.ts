@@ -59,7 +59,7 @@ describe.skipIf(!e2e)("音（ブラウザ）", { timeout: 180_000 }, () => {
     for (const [name, seconds] of [["long", 40], ["short", 2], ["se-long", 30], ["se-short", 3]] as const) {
       const path = join(dir, `${name}.wav`);
       writeFileSync(path, wav(seconds));
-      files[`assets/${name.startsWith("se") ? "sound" : "bgm"}/${name}.wav`] = path;
+      files[`assets/${name.startsWith("se") ? "se" : "bgm"}/${name}.wav`] = path;
     }
     const scenario = [
       "@window show",

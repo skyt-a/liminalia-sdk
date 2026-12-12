@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { adopt, changedFiles, createWorkcopy, filePair, folderWriter, readAdopted, removeWorkcopy, snapshotAssets, writeSnapshot, type Workcopy } from "@liminalia/agents";
 import { hunks } from "@liminalia/editor/line-diff";
 import { loadProject } from "@liminalia/project";
-import { adoptAssetChanges, adoptedAssetRewrite, assetChangeCount, assetChangeFile, listAssetChanges, openDraftPlayImage, parseAssetAdopt, restoreOverwritten, rewrittenPair, type AssetContext } from "../src/server/agent-assets.ts";
+import { adoptAssetChanges, adoptedAssetRewrite, assetChangeCount, assetChangeFile, automaticAssetAdoptItems, listAssetChanges, openDraftPlayImage, parseAssetAdopt, restoreOverwritten, rewrittenPair, type AssetContext } from "../src/server/agent-assets.ts";
 import { DataStore } from "../src/server/data-store.ts";
 import { assetUsage, listTrash, restoreTrash } from "../src/server/manage.ts";
 import { StudioWorkspace } from "../src/server/workspace.ts";
@@ -187,6 +187,33 @@ describe("素材の変更の一覧", () => {
 });
 
 describe("素材の反映", () => {
+  it("確認カードの「すべて反映」では、新しい素材を足し、作者が変えていない立ち絵の差し替えは同じパスへ上書きし、競合が絡むものは残す", async () => {
+    const w = await workcopy();
+    const normalBefore = readFileSync(mine("characters/akari/normal.webp"));
+    put(w, "characters/akari/normal.webp", png(640, 900, "ai-normal"));
+    put(w, "backgrounds/cape_dawn.png", png(1280, 720, "dawn"));
+    put(w, "characters/akari/smile.webp", png(640, 900, "ai-smile"));
+    writeFileSync(mine("characters/akari/smile.webp"), "作者の書き換え");
+    put(w, "characters/akari/surprised.webp", png(640, 900, "ai-surprised"));
+    rmSync(mine("characters/akari/surprised.webp"));
+    put(w, "backgrounds/hill_new.png", png(1280, 720, "ai-new"));
+    writeFileSync(mine("backgrounds/hill_new.png"), "作者が足した同じ名前");
+
+    const items = automaticAssetAdoptItems(ctx(w));
+    expect(items).toEqual([{ path: "backgrounds/cape_dawn.png" }, { path: "characters/akari/normal.webp", conflict: "replace-original" }]);
+    const r = adoptAssetChanges(ctx(w), { id: "t", items });
+    expect(r).toMatchObject({ written: ["backgrounds/cape_dawn.png", "characters/akari/normal.webp"], skipped: [] });
+    expect(readFileSync(mine("characters/akari/normal.webp"))).toEqual(png(640, 900, "ai-normal"));
+    expect(r.overwritten).toEqual([{ path: "characters/akari/normal.webp", trash: expect.any(String) }]);
+    const trash = r.overwritten[0]!.trash!;
+    expect(readFileSync(join(dir, ".liminalia", "trash", trash, "characters", "akari", "normal.webp"))).toEqual(normalBefore);
+    expect(readFileSync(mine("backgrounds/cape_dawn.png"))).toEqual(png(1280, 720, "dawn"));
+    expect(readFileSync(mine("characters/akari/smile.webp"), "utf8")).toBe("作者の書き換え");
+    expect(existsSync(mine("characters/akari/surprised.webp"))).toBe(false);
+    expect(readFileSync(mine("backgrounds/hill_new.png"), "utf8")).toBe("作者が足した同じ名前");
+    removeWorkcopy(dir, w, "");
+  });
+
   it("増えた素材を作者の素材に書き、案の側は変えず、反映済みにする", async () => {
     const w = await workcopy();
     put(w, "backgrounds/cape_dawn.png", png(1280, 720, "dawn"));

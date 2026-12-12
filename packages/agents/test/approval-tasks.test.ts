@@ -328,4 +328,36 @@ describe("承認の規則", { timeout: 60_000 }, () => {
     expect(existsSync(join(outside, "run.sh"))).toBe(false);
     await m.closeAll();
   });
+
+  it("途中から setApproval で「すべて自動許可」に切り替えると、承認待ちを即座に解決し以後のコマンドや作業コピー外の操作も自動許可する", async () => {
+    const m = manager();
+    const [t0] = m.start({
+      prompt: "頼み",
+      agents: [
+        agent([
+          [{ name: "cmd1", kind: "execute", title: "npm test", rawInput: { command: "npm test" } }],
+          [{ name: "cmd2", kind: "execute", title: "curl https://example.com", rawInput: { command: "curl https://example.com" } }],
+          [{ name: "out", kind: "edit", title: "外に書く", locations: ["/tmp/liminalia-outside-note.txt"] }],
+        ]),
+      ],
+    });
+    let t = await until(m, t0!.id, (x) => x.status === "waiting" && open(x).some((a) => a.title === "npm test"));
+    expect(t.agent.options?.approvals).toBeUndefined();
+
+    // 途中で「すべて自動許可」に切り替えると、待機中の npm test が自動許可され、後続の curl と作業コピー外の操作も尋ねずに完了する
+    m.setApproval(t.id, "all");
+    t = await until(m, t.id, (x) => x.status === "ready");
+    expect(t.agent.options?.approvals).toBe("all");
+    expect(reply(t)).toContain("answers=cmd1:ok,cmd2:ok,out:ok");
+    expect(auto(t)).toEqual([
+      expect.stringContaining("npm test"),
+      expect.stringContaining("curl https://example.com"),
+      expect.stringContaining("外に書く"),
+    ]);
+
+    // 確認待ちの間に「編集を自動許可」へ戻せる
+    m.setApproval(t.id, "");
+    expect(m.get(t.id)?.agent.options?.approvals).toBeUndefined();
+    await m.closeAll();
+  });
 });

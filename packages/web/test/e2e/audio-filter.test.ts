@@ -21,7 +21,7 @@ const SCENARIO = `@window show
 @stop
 `;
 
-const SOUND = resolve(import.meta.dirname, "../../../../templates/default/assets/sound");
+const SOUND = resolve(import.meta.dirname, "../../../../templates/default/assets/se");
 
 describe.skipIf(!e2e)("音のフィルターと同時のボイス（ブラウザ）", { timeout: 240_000 }, () => {
   let project: TestProject;

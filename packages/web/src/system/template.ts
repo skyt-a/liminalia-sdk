@@ -498,6 +498,12 @@ export class ScreenTemplates {
     this.styled.clear();
   }
 
+  /**
+   * 画面の JS の api.perform に渡す、システムの操作を実行するもの（system/default.ts が立てるときに入れる）。
+   * 無ければ api.perform は false を返す。
+   */
+  perform: ((action: string) => boolean) | undefined;
+
   /** 作品の型があるか（部品一つだけでも）。 */
   hasAuthor(name: string): boolean {
     return typeof this.author[name] === "string";
@@ -553,6 +559,7 @@ export class ScreenTemplates {
       result: (value) => (data.result ? data.result(value) : void press(value === true ? "ok" : "close")),
       render: (part, item = {}) => this.render(name, part, item).el,
       text: textAt,
+      perform: (action) => this.perform?.(action) ?? false,
     };
     return { ...view, dispose: runScreenScript(name, host ?? view.el, api) };
   }

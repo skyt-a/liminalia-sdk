@@ -6,7 +6,7 @@ import { pageKeys, parse, textHash } from "@liminalia/lang";
 import type { Project } from "@liminalia/project";
 import { moveReviewThreads } from "@liminalia/editor/label-follow";
 import { PICK_DETAIL_KINDS, type PickDetailKind } from "@liminalia/editor/pick";
-import { TEST_PLAY_COMMENT_ID, TEST_PLAY_COMMENT_MAX, TEST_PLAY_OPEN_COMMENTS, testPlayThreadId, type ReviewAction, type ReviewComment, type ReviewList, type ReviewStageBox, type ReviewStageMark, type ReviewThread } from "../protocol.ts";
+import { TEST_PLAY_COMMENT_ID, TEST_PLAY_COMMENT_MAX, TEST_PLAY_OPEN_COMMENTS, testPlayThreadId, type ReviewAction, type ReviewComment, type ReviewList, type ReviewStageArrow, type ReviewStageBox, type ReviewStageMark, type ReviewStageSource, type ReviewThread } from "../protocol.ts";
 import { readStudioState } from "./studio-state.ts";
 import { StudioError, writeAtomic } from "./workspace.ts";
 
@@ -60,23 +60,45 @@ const STAGE_NAME_LIMIT = 200;
  */
 export function cleanStageMark(raw: unknown): ReviewStageMark | null {
   if (!raw || typeof raw !== "object") return null;
-  const m = raw as { x?: unknown; y?: unknown; box?: unknown; element?: unknown };
+  const m = raw as { x?: unknown; y?: unknown; box?: unknown; arrow?: unknown; element?: unknown; sourceAt?: unknown };
   const unit = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1;
   if (!unit(m.x) || !unit(m.y)) return null;
+  const round = (n: number) => Math.round(n * 10000) / 10000;
   let box: ReviewStageBox | undefined;
   if (m.box && typeof m.box === "object") {
     const b = m.box as { x?: unknown; y?: unknown; width?: unknown; height?: unknown };
     if (unit(b.x) && unit(b.y) && unit(b.width) && unit(b.height) && b.width > 0 && b.height > 0) {
-      const round = (n: number) => Math.round(n * 10000) / 10000;
       const width = round(Math.min(b.width, 1 - b.x));
       const height = round(Math.min(b.height, 1 - b.y));
       if (width > 0 && height > 0) box = { x: round(b.x), y: round(b.y), width, height };
     }
   }
+  let arrow: ReviewStageArrow | undefined;
+  if (!box && m.arrow && typeof m.arrow === "object") {
+    const a = m.arrow as { toX?: unknown; toY?: unknown };
+    if (unit(a.toX) && unit(a.toY) && (Math.abs(a.toX - m.x) >= 0.005 || Math.abs(a.toY - m.y) >= 0.005)) {
+      arrow = { toX: round(a.toX), toY: round(a.toY) };
+    }
+  }
   const e = m.element && typeof m.element === "object" ? (m.element as { kind?: unknown; name?: unknown }) : null;
   const kind = e && typeof e.kind === "string" && STAGE_KINDS.has(e.kind) ? (e.kind as PickDetailKind) : null;
   const name = e && typeof e.name === "string" ? e.name.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, STAGE_NAME_LIMIT) : "";
-  return { x: m.x, y: m.y, ...(box ? { box } : {}), ...(kind ? { element: { kind, ...(name ? { name } : {}) } } : {}) };
+  let sourceAt: ReviewStageSource | undefined;
+  if (m.sourceAt && typeof m.sourceAt === "object") {
+    const s = m.sourceAt as { file?: unknown; line?: unknown };
+    const sFile = typeof s.file === "string" ? s.file.replace(/[\u0000-\u001f\u007f]+/g, "").trim() : "";
+    if (sFile !== "" && sFile.length <= STAGE_NAME_LIMIT && !sFile.includes("..") && typeof s.line === "number" && Number.isInteger(s.line) && s.line >= 1 && s.line < 10_000_000) {
+      sourceAt = { file: sFile, line: s.line };
+    }
+  }
+  return {
+    x: round(m.x),
+    y: round(m.y),
+    ...(box ? { box } : {}),
+    ...(arrow ? { arrow } : {}),
+    ...(kind ? { element: { kind, ...(name ? { name } : {}) } } : {}),
+    ...(sourceAt ? { sourceAt } : {}),
+  };
 }
 
 function clean(raw: unknown): ReviewThread | null {

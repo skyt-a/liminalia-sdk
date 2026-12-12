@@ -18,6 +18,7 @@ const CATALOG: readonly CatalogEntry[] = [
   ["作品を写して作業コピーを作りました", "Made the working copy by copying the project"],
   ["エージェントを起こしています", "Starting the agent"],
   ["エージェントが失敗しました", "The agent failed"],
+  ["相談には承認の設定はありません", "Consultations don't have approval settings"],
   // 計画（親のエージェントが子の仕事に分ける。tasks.ts の計画の流れ）
   ["制作画面を閉じたので、計画を作れませんでした", "Couldn't make the plan because Studio was closed"],
   ["子の仕事に分けています", "Splitting the request into child jobs"],
@@ -26,6 +27,8 @@ const CATALOG: readonly CatalogEntry[] = [
   ["子の仕事 {0} 件に分けました", "Split the request into {0} child job(s)"],
   ["子の仕事 {0} 件を、同時に {1} 件まで動かします", "Running {0} child job(s), up to {1} at a time"],
   ["子の仕事のどれも、まとめられませんでした", "None of the child jobs could be combined"],
+  ["その仕事はありません", "There's no such task"],
+  ["失敗または中止したサブタスクだけ再実行できます", "Only failed or stopped child jobs can be rerun"],
   // ---- つなぎ方ごとの、終わり方と、ログインと、承認で求められたこと（packages/agents/src/adapters、rpc.ts） ----
   ["エージェントが終わりました（{0}）", "The agent exited ({0})"],
   ["エージェントが終わりました（{0}）: {1}", "The agent exited ({0}): {1}"],

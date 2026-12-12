@@ -171,6 +171,7 @@ function convert(mask: Command, body: readonly Command[], off: Command, registry
   if (stop || bgm !== null) put("bgm-fade", durationText(bgmFade));
   put("hide-window", String(hideWindow));
   if (hideWindow && sc.params["hide-window-at"]) put("hide-window-at", "covered");
+  put("keep-mask", "false");
   return `@scene-change${out.length > 0 ? ` ${out.join(" ")}` : ""}`;
 }
 

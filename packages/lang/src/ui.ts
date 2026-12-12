@@ -859,8 +859,14 @@ export interface UiMenuBar {
   touchButton?: boolean;
   /** ボタンごとの絵（操作の名前 → image からのパス）。書いたボタンは文字の代わりに絵を出す。 */
   images?: Partial<Record<MenuBarItem, string>>;
+  /** 絵のボタンの幅（px。書くとこの幅で、高さは絵の縦横比から出す。書かなければ既定の 44×28 に収める）。 */
+  imageWidth?: number;
   /** オート・スキップが動いている間の絵。 */
   activeImages?: Partial<Record<MenuBarItem, string>>;
+  /** ホバー（指では触れている間）の絵。 */
+  hoverImages?: Partial<Record<MenuBarItem, string>>;
+  /** 押している間の絵。 */
+  pressedImages?: Partial<Record<MenuBarItem, string>>;
   /** ボタンの文字を置き換える（操作の名前 → 文字）。 */
   labels?: Partial<Record<MenuBarItem, string>>;
   /** ボタンの文字の色（既定は薄い白）。 */
@@ -1038,7 +1044,7 @@ export function uiAssetReferences(ui: UiConfig | undefined): { folder: string; p
   add("images", ui?.system?.images?.buttonHover, "system.images.buttonHover");
   add("images", ui?.system?.images?.frame, "system.images.frame");
   add("images", ui?.system?.images?.sliderThumb, "system.images.sliderThumb");
-  for (const group of ["images", "activeImages"] as const) {
+  for (const group of ["images", "activeImages", "hoverImages", "pressedImages"] as const) {
     for (const [item, path] of Object.entries(ui?.menuBar?.[group] ?? {})) add("images", path, `menuBar.${group}.${item}`);
   }
   for (const [i, p] of (Array.isArray(ui?.help?.pages) ? ui.help.pages : []).entries()) add("images", p?.image, `help.pages[${i}].image`);
@@ -1104,7 +1110,7 @@ export function checkUi(ui: unknown): Diagnostic[] {
     contentWarning: { title: "string", text: "string", button: "string", always: "boolean" },
     sound: { movie: ["bgm", "se", "voice", "none"], streamBgm: "boolean" },
     settings: { textSpeedMin: "number", textSpeedMax: "number", textSpeedStep: "number", autoWaitMin: "number", autoWaitMax: "number", autoWaitStep: "number", autoPerChar: "number", voiceSpeakers: ["heard", "all", "masked"] },
-    menuBar: { items: "array", position: MENU_BAR_POSITIONS, x: "number", y: "number", touchButton: "boolean", images: "object", activeImages: "object", labels: "object", color: "string", shadow: "string", hideWithWindow: "boolean" },
+    menuBar: { items: "array", position: MENU_BAR_POSITIONS, x: "number", y: "number", touchButton: "boolean", images: "object", activeImages: "object", hoverImages: "object", pressedImages: "object", labels: "object", color: "string", shadow: "string", hideWithWindow: "boolean" },
     defaults: { textSpeed: "number", autoWait: "number", master: "number", bgm: "number", se: "number", voice: "number", skipUnread: "boolean", autoAfterChoice: "boolean", skipAfterChoice: "boolean", fullscreen: "boolean", windowOpacity: "number", textScale: "number", duckBgm: "boolean" },
   };
   for (const [key, value] of Object.entries(u)) {

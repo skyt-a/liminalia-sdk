@@ -6,13 +6,22 @@ import { Readable } from "node:stream";
 import { COMMAND_META, type Cast } from "@liminalia/lang";
 import { pluginEntry, pluginErrorReason, pluginLoadMessage, STD_PLUGIN, type Project } from "@liminalia/project";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
-import { STUDIO_PLUGIN_HEADER, type StudioEvent } from "../protocol.ts";
+import { LAN_PROXY_HEADER, STUDIO_PLUGIN_HEADER, type StudioEvent } from "../protocol.ts";
 import { StudioServerError, type StudioAgents, type StudioRequest, type StudioServerContext, type StudioServerPlugin } from "../server-plugin.ts";
 import { STUDIO_PLUGIN_API_VERSION } from "../plugin-version.ts";
 import type { DataStore } from "./data-store.ts";
 import { closeSignal, statusOf, streamLines } from "./stream.ts";
 import { StudioError, type StudioWorkspace } from "./workspace.ts";
 import { localizedError } from "./errors-en.ts";
+
+/** LAN・外出先の中継（LAN_PROXY_HEADER）からは、プラグイン経由でホストの AI エージェントを起動・列挙させない。 */
+const REMOTE_AGENTS_BLOCKED: StudioAgents = {
+  list: async () => [],
+  options: async () => [],
+  consult: async () => {
+    throw new StudioServerError(403, "この操作はPCで実行してください");
+  },
+};
 
 /** プラグインの名前（口の場所になる）。 */
 const NAME = /^[a-z][a-z0-9-]*$/;
@@ -87,7 +96,9 @@ export class PluginHost {
 
     let result: unknown;
     try {
-      result = await route(request, loaded.ctx);
+      const remote = req.headers[LAN_PROXY_HEADER] === "1";
+      const ctx = remote && loaded.ctx.agents ? { ...loaded.ctx, agents: REMOTE_AGENTS_BLOCKED } : loaded.ctx;
+      result = await route(request, ctx);
     } catch (e) {
       return fail(res, e, name, this.deps.error);
     }

@@ -9,6 +9,7 @@ import {
   normalizeBooleanArgs,
   appearanceKey,
   applyUiTheme,
+  plainText,
   UI_THEMES,
   type UiConfig,
   castProblems,
@@ -1397,9 +1398,11 @@ export function castUsage(ws: StudioWorkspace): CastUsage {
   const cast: CastUsage["cast"] = {};
   const speakers: CastUsage["speakers"] = {};
   const variants: NonNullable<CastUsage["variants"]> = {};
+  const variantUses: NonNullable<CastUsage["variantUses"]> = {};
   const entries = ws.castFile.cast as Cast;
-  for (const file of ws.files()) {
-    visit(ws.script(file).script.body, (s) => {
+  const files = [...ws.files()].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+  for (const file of files) {
+    visit(ws.script(file).script.body, (s, body, index) => {
       if (s.kind === "say") speakers[s.speaker] = (speakers[s.speaker] ?? 0) + 1;
       if (s.kind !== "command") return;
       const args = castArgs(ws, s);
@@ -1413,9 +1416,33 @@ export function castUsage(ws: StudioWorkspace): CastUsage {
       if (appearance === undefined || !entry.appearances[appearance]?.variants[shown.variant]) return;
       const table = ((variants[who!] ??= {})[appearance] ??= {});
       table[shown.variant] = (table[shown.variant] ?? 0) + 1;
+      const useTable = ((variantUses[who!] ??= {})[appearance] ??= {});
+      const preview = followingPreview(ws, body, index, who!);
+      (useTable[shown.variant] ??= []).push({ file, line: s.line, ...(preview ? { preview } : {}) });
     });
   }
-  return { cast, speakers, variants };
+  return { cast, speakers, variants, variantUses };
+}
+
+/** 表情変化の直後にある台詞または地の文を 1 行抜粋する（ラベルや場面転換・同じ人物の次の @chara で打ち切る）。 */
+function followingPreview(ws: StudioWorkspace, body: Statement[], index: number, who: string): string | undefined {
+  for (let i = index + 1; i < body.length; i++) {
+    const next = body[i]!;
+    if (next.kind === "say") {
+      const text = plainText(next.content).replace(/\s+/g, " ").trim();
+      return text ? `${next.speaker}「${text}」` : undefined;
+    }
+    if (next.kind === "prose") {
+      const text = plainText(next.content).replace(/\s+/g, " ").trim();
+      return text || undefined;
+    }
+    if (next.kind === "label") return undefined;
+    if (next.kind === "command") {
+      if (next.name === "scene-change" || next.name === "jump" || next.name === "call" || next.name === "return") return undefined;
+      if (next.name === "chara" && castArgs(ws, next)[0]?.who === who) return undefined;
+    }
+  }
+  return undefined;
 }
 
 /** その命令に字面で書いた差分と立ち絵セット（差分の型の引数が無ければ null）。 */
@@ -1602,9 +1629,10 @@ function castArgs(ws: StudioWorkspace, s: Extract<Statement, { kind: "command" }
   return out;
 }
 
-function visit(body: Statement[], fn: (s: Statement) => void): void {
-  for (const s of body) {
-    fn(s);
+function visit(body: Statement[], fn: (s: Statement, body: Statement[], index: number) => void): void {
+  for (let i = 0; i < body.length; i++) {
+    const s = body[i]!;
+    fn(s, body, i);
     if (s.kind === "if") for (const b of s.branches) visit(b.body, fn);
     if (s.kind === "define") visit(s.body, fn);
   }

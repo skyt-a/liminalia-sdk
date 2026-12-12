@@ -12,6 +12,7 @@ import { cleanOptions } from "./ai-settings.ts";
 const ID = /^[\w-]{1,64}$/;
 const TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 const MINUTE = 60_000;
+export const AI_AUTO_GAP_MS = 15 * MINUTE;
 
 /** "2:05" を "02:05" にする。時刻として読めなければ null。 */
 export function cleanTime(v: unknown): string | null {

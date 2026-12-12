@@ -9,8 +9,12 @@ import type { StandardScreen } from "@liminalia/lang";
  * 背景（ui.title.background）、曲（ui.title.bgm）、背景の置き方は、エンジンがいちばん外の要素と舞台に付ける（今のテーマの値のまま）。
  * 値（data-field、data-if、data-attr-*）: name（作品の題。遊んでいる言語の訳）、logo（ui.title.logo の絵の URL。無ければ空）、
  * heading（題を文字で出すか。ロゴがあるときと ui.title.showName が false のときは出さない）。
- * 押すと起きること（data-role）: start（はじめから）、load（つづきから。ui.title.resume ならいちばん新しいセーブから再開する）、extra（おまけ）、
+ * 押すと起きること（data-role）: start（はじめから）、load（つづきから。ui.title.resume ならいちばん新しいセーブから再開する）、
+ * resume（ロード画面を開かずに、いちばん新しいセーブから再開する。セーブが無ければ外す。load と並べると「つづきから」と「データロード」の両方を置ける）、extra（おまけ）、
  * flowchart、config、help（操作説明）、exit（終了）。押すと ui.systemVoice.actions のその操作のボイスを鳴らす（load と extra などは今と同じ名前）。
+ * data-role="jump:<ファイル>"（または <ファイル>#<ラベル>）のボタンは、新しいプレイをその位置から始める（章ボタンなど）。
+ * data-if と data-field には、上の値のほかに全セーブ共通の変数を system.<名前> で書ける（真偽は 1・0 で渡る。並びと組は渡らない）。
+ * 章の開放（data-if="system.endchap1" など）に使う。タイトルは開くたびに作り直すので、変数が変われば次に開いたときに効く。
  */
 export const TITLE_TEMPLATE = `<template data-part="screen" data-version="1">
 <div class="lm-title">
@@ -32,7 +36,8 @@ export const TITLE_TEMPLATE = `<template data-part="screen" data-version="1">
 /** タイトル画面の決まり（lim check が作品の写したテンプレートを確かめるのに読む）。 */
 export const TITLE_SCREEN: StandardScreen = {
   template: TITLE_TEMPLATE,
-  roles: ["start", "load", "extra", "flowchart", "config", "help", "exit"],
+  roles: ["start", "load", "resume", "extra", "flowchart", "config", "help", "exit"],
+  rolePrefixes: ["jump:"],
   fields: ["name", "logo", "heading"],
   required: [["start"]],
   replacedBy: ["title", "system"],

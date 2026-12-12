@@ -3,7 +3,7 @@ import { cpSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { adopt, assetsTouched, buildCatalog, changedFiles, createWorkcopy, folderWriter, localAgent, registryAgents, removeWorkcopy, TaskManager, type AgentDefinition, type TaskRecord } from "../src/index.ts";
+import { AgentGuard, adopt, assetsTouched, buildCatalog, changedFiles, createWorkcopy, folderWriter, localAgent, registryAgents, removeWorkcopy, TaskManager, type AgentDefinition, type TaskRecord } from "../src/index.ts";
 
 const TEMPLATE = resolve(import.meta.dirname, "../../../templates/default");
 const FIX = resolve(import.meta.dirname, "fixtures");
@@ -22,13 +22,14 @@ afterEach(() => rmSync(work, { recursive: true, force: true }));
 
 const startLim = () => readFileSync(join(root, "scenario", "start.lim"), "utf8");
 
-function manager(o: { gate?: TaskRecord["gate"] } = {}) {
+function manager(o: { gate?: TaskRecord["gate"]; guard?: AgentGuard } = {}) {
   const seen: TaskRecord[] = [];
   const m = new TaskManager({
     root,
     title: "星を待つ丘",
     store: join(work, "store"),
     env: process.env,
+    ...(o.guard ? { guard: o.guard } : {}),
     mcp: (w) => ({ name: "liminalia", command: node, args: ["lim.mjs", "mcp", "--root", w], env: {} }),
     gate: async () => o.gate ?? { ok: true, check: { errors: 0, warnings: 0, items: [] }, tests: { files: 0, passed: 0, failed: 0, items: [] }, unreachable: [] },
     writer: folderWriter(root),
@@ -46,6 +47,40 @@ async function until(m: TaskManager, id: string, ok: (t: TaskRecord) => boolean,
     await new Promise((r) => setTimeout(r, 50));
   }
 }
+
+it("同じ CLI の依頼と追加依頼を二件までにし、待機中の依頼は送信前に中止できる", async () => {
+  const release = join(work, "release");
+  const script = join(work, "hold-cli.mjs");
+  writeFileSync(script, [
+    'import { existsSync } from "node:fs";',
+    'console.log("started");',
+    'const timer = setInterval(() => { if (existsSync(process.argv[2])) clearInterval(timer); }, 10);',
+  ].join("\n"));
+  const def: AgentDefinition = { id: "test-cli", name: "Test", protocol: "cli", command: node, args: [script, release], source: "local", prompt: "stdin" };
+  const { m } = manager({ guard: new AgentGuard({ minGapMs: 0 }) });
+  const records = m.start({ prompt: "test", agents: [def, def, def, def] });
+  const running = () => records.filter((t) => t.status === "running" && t.events.some((e) => e.type === "message"));
+  try {
+    await expect.poll(() => running().length, { timeout: 15_000 }).toBe(2);
+    const queued = records.filter((t) => t.status === "preparing");
+    expect(queued).toHaveLength(2);
+    await m.cancel(queued[0]!.id);
+    expect(queued[0]!.status).toBe("cancelled");
+    writeFileSync(release, "");
+    const completed = records.filter((t) => t !== queued[0]);
+    await Promise.all(completed.map((t) => until(m, t.id, (task) => task.status === "ready")));
+    rmSync(release);
+    const followups = completed.map((t) => m.followUp(t.id, "next"));
+    await expect.poll(() => running().length, { timeout: 15_000 }).toBe(2);
+    expect(completed.filter((t) => t.status === "preparing")).toHaveLength(1);
+    writeFileSync(release, "");
+    await Promise.all(followups);
+    expect(queued[0]!.events.some((e) => e.type === "message")).toBe(false);
+  } finally {
+    writeFileSync(release, "");
+    await m.closeAll();
+  }
+});
 
 describe("作業コピー", () => {
   it("git の無い作品は写しにし、素材も独立して写し、.liminalia は写さない", async () => {
@@ -343,6 +378,50 @@ describe("仕事", { timeout: 60_000 }, () => {
     const [t] = m.start({ prompt: "足して", agents: [{ id: "x", name: "x", protocol: "acp", command: join(work, "no-such-agent"), args: [], source: "local" }] });
     const done = await until(m, t!.id, (x) => x.status === "failed");
     expect(done.error).toBeTruthy();
+  });
+
+  it("同じ作業コピーのまま別のエージェントへ追加で依頼でき、引き継ぎの差分と providerThreads を記録し、元のエージェントへも戻せる", async () => {
+    const { followUpAsksOf } = await import("@liminalia/editor/agent-types");
+    const { mcpProfileOf, providerKeyOf } = await import("../src/index.ts");
+    const { m } = manager();
+    const acpDef = { ...fake("acp", "acp", "fake-acp.mjs"), options: { approvals: "all" } };
+    const codexDef = { ...fake("codex", "codex", "fake-codex.mjs"), options: { approvals: "all" } };
+
+    const [t] = m.start({
+      prompt: "足す: アカリ「ひとつ目の追記」",
+      agents: [acpDef],
+      target: { file: "start", line: 20 },
+    });
+    expect(mcpProfileOf(t!)).toBe("scenario");
+    expect(mcpProfileOf({ ...t!, prompt: "プラグインの画面 CSS を調整して" })).toBe("full");
+
+    const t1 = await until(m, t!.id, (x) => x.status === "ready");
+    const wc = t1.workcopy!.path;
+    expect(t1.providerThreads?.[providerKeyOf(acpDef)]).toMatchObject({ sessionId: "s1", turnCursor: 1 });
+    expect(readFileSync(join(wc, "scenario", "start.lim"), "utf8")).toContain("アカリ「ひとつ目の追記」");
+
+    // 同じ作業コピーのまま Codex に切り替えて追加で依頼する
+    await m.followUp(t1.id, "別のエージェントで追記して", codexDef);
+    const t2 = await until(m, t1.id, (x) => x.status === "ready");
+    expect(t2.workcopy!.path).toBe(wc);
+    expect(t2.agent.id).toBe("codex");
+    expect(t2.providerThreads?.[providerKeyOf(codexDef)]).toMatchObject({ sessionId: "th1", turnCursor: 2 });
+    const draftAfterCodex = readFileSync(join(wc, "scenario", "start.lim"), "utf8");
+    expect(draftAfterCodex).toContain("アカリ「ひとつ目の追記」");
+    expect(draftAfterCodex).toContain("Codex が足した行。");
+    expect(followUpAsksOf(t2).map((a) => a.agent?.id)).toEqual(["codex"]);
+
+    // 再び ACP に戻して同じ作業コピーで追加依頼する
+    await m.followUp(t2.id, "足す: ソウ「戻って仕上げたよ」", acpDef);
+    const t3 = await until(m, t2.id, (x) => x.status === "ready");
+    expect(t3.workcopy!.path).toBe(wc);
+    expect(t3.agent.id).toBe("acp");
+    expect(t3.providerThreads?.[providerKeyOf(acpDef)]?.turnCursor).toBe(3);
+    const finalDraft = readFileSync(join(wc, "scenario", "start.lim"), "utf8");
+    expect(finalDraft).toContain("アカリ「ひとつ目の追記」");
+    expect(finalDraft).toContain("Codex が足した行。");
+    expect(finalDraft).toContain("ソウ「戻って仕上げたよ」");
+    await m.closeAll();
   });
 });
 

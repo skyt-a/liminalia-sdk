@@ -131,6 +131,48 @@ describe("設定候補の保存と承認", () => {
       rmSync(outside, { recursive: true, force: true });
     }
   });
+
+  it("複数バッチの抽出でも 1 つの会話を再利用し、レート制限時は 429 で即座に止める", async () => {
+    const lines = Array.from({ length: 900 }, (_, i) => `旅人「北の宿の第${i + 1}話では古い井戸の言い伝えが残っているという長い台詞です。」`).join("\n");
+    writeFileSync(join(dir, "scenario", "facts.lim"), `// @scene First\n${lines}\n`);
+    ws = await StudioWorkspace.open(loadProject(dir));
+    let opened = 0;
+    let asks = 0;
+    const t0 = Date.now();
+    await extractLore(
+      ws,
+      { kind: "project" },
+      "test",
+      async () => {
+        opened++;
+        return {
+          ask: async () => {
+            asks++;
+            return { reason: "done" as const, text: answer([]) };
+          },
+          close: async () => undefined,
+        };
+      },
+      signal(),
+      { batchGapMs: 30 },
+    );
+    expect(asks).toBeGreaterThan(1);
+    expect(opened).toBe(1);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(25);
+
+    await expect(
+      extractLore(
+        ws,
+        { kind: "project" },
+        "test",
+        async () => ({
+          ask: async () => ({ reason: "failed" as const, text: "", error: "429 rate_limit_error" }),
+          close: async () => undefined,
+        }),
+        signal(),
+      ),
+    ).rejects.toMatchObject({ status: 429 });
+  });
 });
 
 function fsText(directory: string, file: string): string {

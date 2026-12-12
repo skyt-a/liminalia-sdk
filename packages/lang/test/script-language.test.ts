@@ -214,3 +214,18 @@ describe("前の版の命令の名前", () => {
     expect(codes("@mask 600ms 1s")).toContain("too-many-positional");
   });
 });
+
+describe("本文中の命令の after=", () => {
+  it("本文の中の命令には書け、時間の値を確かめる", () => {
+    expect(codes("ユイ「一{@se a.ogg after=300ms}二」")).toEqual([]);
+    expect(codes("ユイ「{@se a.ogg after=(game.t)}」")).toEqual([]);
+    expect(codes("ユイ「{@se a.ogg after=abc}」")).toEqual(["bad-value"]);
+    expect(codes("ユイ「{@se a.ogg after=-1s}」")).toEqual(["bad-value"]);
+    expect(codes("ユイ「{@se a.ogg after=1s after=2s}」")).toEqual(["duplicate-param"]);
+  });
+
+  it("コマンドの行には書けない", () => {
+    expect(codes("@se a.ogg after=300ms")).toEqual(["bad-inline-after"]);
+  });
+});
+

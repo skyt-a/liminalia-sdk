@@ -101,16 +101,19 @@ export function flowMarks(line: string): string[] {
   return line.match(/(?<!\\)\{(?:@[^}]*\}|=[^}]*\}|img [^}]*\}|click\}|noclick\}|br\}|(?:seq|cycle|once|shuffle|speed|name)(?=[\s}|]))/g) ?? [];
 }
 
-/** 案の中の ```lim の囲み（無ければ ```ks・言語なしの囲み）。無ければ ""。 */
-export function extractLim(text: string): string {
-  const m = /```(?:lim|liminalia|ks)?[ \t]*\r?\n([\s\S]*?)```/i.exec(text);
+const LIM_FENCE = /```(?:lim|liminalia|ks)?[ \t]*\r?\n([\s\S]*?)```/i;
+const EXPLICIT_LIM_FENCE = /```(?:lim|liminalia|ks)[ \t]*\r?\n([\s\S]*?)```/i;
+
+/** 案の中の ```lim の囲み（explicit が false なら言語なしの囲みも拾う）。無ければ ""。 */
+export function extractLim(text: string, options?: { explicit?: boolean }): string {
+  const m = (options?.explicit ? EXPLICIT_LIM_FENCE : LIM_FENCE).exec(text);
   return m ? m[1]!.replace(/\r\n/g, "\n").replace(/\n$/, "") : "";
 }
 
 /** 囲みを除いた説明（囲みの前後の空行は一つにまとめる）。 */
-export function withoutFence(text: string): string {
+export function withoutFence(text: string, options?: { explicit?: boolean }): string {
   return text
-    .replace(/```(?:lim|liminalia|ks)?[ \t]*\r?\n[\s\S]*?```/i, "")
+    .replace(options?.explicit ? EXPLICIT_LIM_FENCE : LIM_FENCE, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }

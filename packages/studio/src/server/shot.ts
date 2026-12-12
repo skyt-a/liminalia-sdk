@@ -88,6 +88,44 @@ export async function captureShot(project: Project, provider: BrowserProvider, b
             "border-radius:3px",
           ].join(";");
           layer.append(rect);
+        } else if (mark.arrow) {
+          const ns = "http://www.w3.org/2000/svg";
+          const svg = document.createElementNS(ns, "svg");
+          const w = Math.max(1, r.width);
+          const h = Math.max(1, r.height);
+          svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+          svg.style.cssText = "position:absolute;inset:0;width:100%;height:100%;overflow:visible;";
+          const x1 = mark.x * w;
+          const y1 = mark.y * h;
+          const x2 = mark.arrow.toX * w;
+          const y2 = mark.arrow.toY * h;
+          const angle = Math.atan2(y2 - y1, x2 - x1);
+          const headLen = 18;
+          const headAng = Math.PI / 6;
+          const hx1 = x2 - headLen * Math.cos(angle - headAng);
+          const hy1 = y2 - headLen * Math.sin(angle - headAng);
+          const hx2 = x2 - headLen * Math.cos(angle + headAng);
+          const hy2 = y2 - headLen * Math.sin(angle + headAng);
+          const d = `M ${x1} ${y1} L ${x2} ${y2} M ${hx1} ${hy1} L ${x2} ${y2} L ${hx2} ${hy2}`;
+          for (const [stroke, width] of [["rgba(16,16,20,0.92)", "8"], ["#ffda60", "4"]] as const) {
+            const path = document.createElementNS(ns, "path");
+            path.setAttribute("d", d);
+            path.setAttribute("fill", "none");
+            path.setAttribute("stroke", stroke);
+            path.setAttribute("stroke-width", width);
+            path.setAttribute("stroke-linecap", "round");
+            path.setAttribute("stroke-linejoin", "round");
+            svg.append(path);
+          }
+          const dot = document.createElementNS(ns, "circle");
+          dot.setAttribute("cx", String(x1));
+          dot.setAttribute("cy", String(y1));
+          dot.setAttribute("r", "6");
+          dot.setAttribute("fill", "#7c5cff");
+          dot.setAttribute("stroke", "#ffda60");
+          dot.setAttribute("stroke-width", "2.5");
+          svg.append(dot);
+          layer.append(svg);
         } else {
           const pin = document.createElement("div");
           pin.style.cssText = [

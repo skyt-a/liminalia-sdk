@@ -31,7 +31,7 @@ rl.on("line", (line) => {
       chunk(JSON.stringify({ findings: [{ kind: "variant", file: "start", line: 1, message: "呼び方の揺れ", detail: "「アカリ」と「あかり」が混ざっています" }, { kind: "contradiction", file: "start", line: 99999, message: "行の外" }] }));
     } else if (text.includes("子の仕事の一覧を JSON で答えてください")) {
       // 計画の親: 台本のシーンを四つの仕事に分ける（四つ目は、一つ目と二つ目が終わってから）
-      chunk(`分けました。\n\n\`\`\`json\n${JSON.stringify({ jobs: [
+      chunk(`分けました。\n\n\`\`\`json\n${JSON.stringify({ shared: "変数 game.seen と #night を共有", jobs: [
         { title: "はじめの地の文", scope: { file: "start", scenes: ["start"] }, prompt: "置換: 古い天文台 => 古い天文台（直した）" },
         { title: "夜のシーン", scope: { file: "start", scenes: ["night"] }, prompt: "置換: 星の天井 => 星の天井（直した）" },
         { title: "外のシーン", scope: { file: "start", scenes: ["outside"] }, prompt: "置換: 夜の風が頬に冷たかった => 夜の風が頬に冷たかった（直した）" },

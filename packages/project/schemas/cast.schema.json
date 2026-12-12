@@ -75,10 +75,32 @@
                         "type": "string"
                       },
                       "options": {
-                        "description": "選べる絵の名前 → characters からのパス。",
+                        "description": "選べる絵の名前 → characters からのパス（{ image, x, y } でも書ける）。",
                         "type": "object",
                         "additionalProperties": {
-                          "type": "string"
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "image": {
+                                  "type": "string"
+                                },
+                                "x": {
+                                  "type": "number"
+                                },
+                                "y": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "image"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
                         }
                       },
                       "default": {

@@ -23,7 +23,7 @@ describe("作品の演出の決まり", () => {
   });
 
   it("別のファイルへ飛ぶ前の暗転", () => {
-    expect(run({ a: "本文。\n@jump b\n# c\n本文。\n@mask time=1s\n@stop-bgm\n@jump b", b: "本文。\n@jump #x\n# x\n終わり。" }, [{ rule: "fade-before-file-jump" }])).toEqual(["rule-fade-before-jump:a:2"]);
+    expect(run({ a: "本文。\n@jump b\n# c\n本文。\n@mask time=1s\n@stop-bgm\n@jump b\n# d\n本文。\n@scene-change b.jpg keep-mask=true\n暗転中の本文。\n@jump b\n# e\n本文。\n@scene-change b.jpg\n明転後の本文。\n@jump b", b: "本文。\n@jump #x\n# x\n終わり。" }, [{ rule: "fade-before-file-jump" }])).toEqual(["rule-fade-before-jump:a:2", "rule-fade-before-jump:a:17"]);
   });
 
   it("視点の人物の立ち絵（ラベルごとに視点が替わる）", () => {

@@ -159,7 +159,7 @@ const imageCommand: CommandDefinition = {
   positional: ["file"],
   params: {
     file: t.required(t.asset("characters", "画像（folder の中のパス）")),
-    layer: imageLayerParam("置くレイヤー（fg0〜fg2）"),
+    layer: imageLayerParam("置くレイヤー（fg0〜fg2。fg0 は立ち絵の層で、zindex と @chara の z が同じ順序の中に入る）"),
     folder: folderParam("characters"),
     name: t.string("名前（@free-image name= でこの画像だけを消すときに使う）"),
     x: t.number("左端（px）", "0"),

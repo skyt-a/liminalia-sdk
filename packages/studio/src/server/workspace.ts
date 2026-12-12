@@ -27,7 +27,7 @@ import {
   castSides,
 } from "@liminalia/lang";
 import { containedPath, within } from "@liminalia/project/contained-path";
-import { assetHeads, assetNames, assetSvgTexts, enabledFeaturesFromPlugins, projectFileReader, engineVersionDiagnostics, listPackSources, listScenarioFiles, loadCommandPlugins, pluginLoadMessage, readCast, readVoiceLock, scenarioFileEncoding, type CastFile, type PluginLoadError, type Project, type ProjectConfig, configSchema } from "@liminalia/project";
+import { assetHeads, assetNames, assetSvgTexts, projectFileReader, engineVersionDiagnostics, listPackSources, listScenarioFiles, loadCommandPlugins, pluginLoadMessage, readCast, readVoiceLock, scenarioFileEncoding, type CastFile, type PluginLoadError, type Project, type ProjectConfig, configSchema } from "@liminalia/project";
 import { pluginScreens } from "@liminalia/project/screen-templates";
 import { screenTemplateRules } from "./screens.ts";
 import { coverage, DEFAULT_COVERAGE_RUNS, projectRuntimeOptions, routeCoverage, type CommandImpl, type ProgramCache, type ProjectRuntimeOptions, type Reached, type Value } from "@liminalia/runtime";
@@ -516,11 +516,6 @@ export class StudioWorkspace {
       data: this.dataOwners(),
       ...(this.brokenPlugins().length > 0 ? { pluginErrors: this.brokenPlugins().map((e) => ({ spec: e.spec, message: e.message })) } : {}),
       ...(this.project.restricted ? { restricted: true as const } : {}),
-      ...(config.featureProfile ? { featureProfile: config.featureProfile } : {}),
-      ...(() => {
-        const enabled = enabledFeaturesFromPlugins(this.project.plugins);
-        return enabled.length > 0 ? { enabledFeatures: enabled } : {};
-      })(),
     };
   }
 

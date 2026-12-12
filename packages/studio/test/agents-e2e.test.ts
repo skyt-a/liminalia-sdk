@@ -125,25 +125,22 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI の会話（ブラウザ
 
   it("プラグインなしで、並べて依頼し、承認に答え、チェックの結果とシナリオの中の差分を見て、案を比べ、反映する", async () => {
     const { page, errors } = await run.open();
-    // 上部のバーに、モードの切り替えは無い。主な画面の並びの最後に「AI」のタブ、右に、右の欄の AI を開閉するボタン
-    expect(await page.locator(".tabs-main .tab").allTextContents()).toEqual([expect.stringContaining("シナリオ"), expect.stringContaining("フローチャート"), expect.stringContaining("チェック"), expect.stringContaining("AI")]);
-    expect(await page.locator(".topbar-ai").count()).toBe(1);
+    // 左の「AI」と、シナリオのツールバーにある AI 欄の開閉ボタン
+    expect(await page.locator(".rail .rail-ai").isVisible()).toBe(true);
+    expect(await page.locator('.script-tools button[aria-label="AI"]').count()).toBe(1);
     // 「AI」のタブ: シナリオの画面の配分の切り替え（左に依頼の一覧、真ん中に会話と入力欄、右にシナリオ）。別の画面ではない
     const mid = await openAiTab(page);
-    expect(await page.locator(".tabs-main .tab.on").textContent()).toContain("AI");
+    expect(await page.locator(".rail .rail-ai").getAttribute("aria-current")).toBe("page");
     expect(await page.locator(".desk").getAttribute("data-ai-side")).toBe("scenario");
     expect(await page.locator(".desk.ai-wide .script").isVisible()).toBe(true);
-    expect(await page.locator(".topbar-ai").isVisible()).toBe(false);
-    // エージェントの選択: 一行に一つの設定。ローカルコマンド（CLI）には「依頼だけ」と出て、相談にしているあいだは選べない
-    await setKind(mid, "consult");
+    expect(await page.locator('.script-tools button[aria-label="AI"]').isVisible()).toBe(false);
+    // エージェントの選択: 一行に一つの設定。ローカルコマンド（CLI）には「依頼だけ」と出る
     await mid.locator(".agents-agent-chip").click();
     const pop = page.locator(".agents-agent-pop");
     expect(await pop.locator('.agent-row[data-agent="local:gamma"] .agent-row-state').textContent()).toBe("依頼だけ");
     await pop.locator('.agent-row[data-agent="local:gamma"] .agents-cb').click();
     await page.keyboard.press("Escape");
-    // CLI だけを選んでいるあいだは、相談を選べない（種類は依頼になる）
     await mid.locator('.agents-cmp[data-kind="task"]').waitFor();
-    expect(await mid.locator(".agents-kind .agents-seg").first().isDisabled()).toBe(true);
     // 並べて依頼する: Alpha（毎回確認）と Gamma。別の設定を追加すると行が増え、外すと減る
     await mid.locator(".agents-agent-chip").click();
     await pop.locator('.agent-row[data-agent="local:alpha"] .agents-cb').click();
@@ -163,14 +160,15 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI の会話（ブラウザ
     expect(await mid.locator(".agents-case.on").textContent()).toContain("Alpha");
     // 承認を待っているあいだも、この依頼に新しい頼みを積める入力欄が出る（前の頼みと同じエージェントが初めの選択）
     expect(await mid.locator(".agents-cmp-wrap .agents-prompt").getAttribute("placeholder")).toBe("追加で依頼");
-    expect(await mid.locator(".agents-cmp-wrap .agents-kind .agents-seg.on").textContent()).toBe("依頼");
     expect(await mid.locator(".agents-cmp-wrap .agents-agent-chip").textContent()).toContain("ほか 1");
     // 「シナリオ」のタブへ戻っても、承認待ちは「AI」のタブのバッジで知らせる。「AI」のタブへ戻ると、バッジは消える
     await openScenarioTab(page);
-    await page.locator(".topbar .tab-ai .badge:not([hidden])").waitFor({ timeout: 10_000 });
-    expect(await page.locator(".topbar .tab-ai .badge").textContent()).toBe("1");
+    // AI 欄を見ている間は未読扱いにしない。
+    if (await page.locator(".ai-dock-close").isVisible()) await page.locator(".ai-dock-close").click();
+    await page.locator(".rail .rail-ai .rail-badge:not([hidden])").waitFor({ timeout: 10_000 });
+    expect(await page.locator(".rail .rail-ai .rail-badge").textContent()).toBe("1");
     await openAiTab(page);
-    expect(await page.locator(".topbar .tab-ai .badge").isVisible()).toBe(false);
+    expect(await page.locator(".rail .rail-ai .rail-badge").isVisible()).toBe(false);
     // 承認待ちの一覧: 要対応の見出しから開き、承認を待つ案を依頼をまたいでまとめて見る。戻っても承認は残る
     expect(await list(page).locator(".agents-sec-inbox").textContent()).toBe("承認待ち 1 件");
     await list(page).locator(".agents-sec-inbox").click();
@@ -285,7 +283,6 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI の会話（ブラウザ
     await goto(page, "start", at);
     const mid = await openAiTab(page);
     await fresh(page, mid);
-    await setKind(mid, "consult");
     await pickAgents(mid, ["local:consult"]);
     // 指示が要るクイック操作（やりたいことからコマンド）は、指示が空なら、送信せずに知らせる
     await mid.locator(".agents-quick").click();
@@ -315,26 +312,13 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI の会話（ブラウザ
     await insert().click();
     await expect.poll(scenario, { timeout: 10_000 }).toBe(inserted);
     await applied.waitFor({ timeout: 10_000 });
-    // 追加で相談する（同じ依頼の新しい組。同じエージェントの会話が続く）。新しい頼みの組が、会話のいちばん下に増える
-    const reply = async (text: string) => {
-      const n = await mid.locator(".agents-turn").count();
-      await mid.locator(".agents-cmp-wrap .agents-prompt").fill(text);
-      await mid.locator(".agents-cmp-wrap .agents-prompt").press("ControlOrMeta+Enter");
-      await page.waitForFunction((count) => document.querySelectorAll(".agents-pane.mid .agents-turn").length > count && !!document.querySelector(".agents-pane.mid .agents-turn:last-of-type .consult-card.is-ready"), n, { timeout: 60_000 });
-    };
-    await reply("このあとは？");
-    expect(await mid.locator(".consult-card").last().locator(".agent-answer").textContent()).toContain("1 回目");
-    await reply("ほかには？");
-    expect(await mid.locator(".consult-card").last().locator(".agent-answer").textContent()).toContain("2 回目");
-    // 前の組の案は、入れた一行のままで、もう入れ直せない（しるしは記録が持つ）。シナリオには一度だけ入っている
+    // 入れたしるしは記録が持つ。シナリオには一度だけ入っている
     const first = mid.locator(".agents-turn").first();
     await first.locator(".agents-applied").waitFor({ timeout: 10_000 });
     expect(await first.locator("button", { hasText: /^後ろに追加$/ }).count()).toBe(0);
     expect(scenario()).toBe(inserted);
     const stored = readdirSync(join(run.work, "store", "tasks")).map((f) => JSON.parse(readFileSync(join(run.work, "store", "tasks", f), "utf8")) as { consult?: { applied?: string } });
     expect(stored.filter((t) => t.consult?.applied === "insert")).toHaveLength(1);
-    // 追加の相談は、一つの依頼の会話の中で、頼んだ順（古いものが上）に並ぶ。一覧には、その依頼は一つだけ
-    expect(await mid.locator(".agents-me-text").allTextContents()).toEqual(["このあとは？", "ほかには？"]);
     expect(await list(page).locator(".agents-item", { hasText: "続きを提案" }).count()).toBe(1);
 
     // 整合性チェック: 新しい依頼から頼むと、指摘の一覧が出て、行を押すとシナリオのその行へ移る
@@ -363,8 +347,8 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI の会話（ブラウザ
     await list(page).locator(".agents-item").first().waitFor();
     await openScenarioTab(page);
     await openAiSide(page);
-    await page.locator(".right-tabs .right-ai-back").click();
-    await page.locator(".right-tabs .right-ai-settings").click();
+    await page.locator(".ai-dock-back").click();
+    await page.locator('.ai-dock button[aria-label="AI の設定"]').click();
     const d = page.locator("dialog.studio-settings[open]");
     await d.locator('.agents-set-item[data-section="context"]').click();
     await d.getByRole("button", { name: "ファイルを追加" }).click();
@@ -487,12 +471,12 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI の会話（ブラウザ
    * 制作アプリの窓の最小幅は 900。窓の幅が 1000px までのとき、上部のバーは、検索とコマンド、書き出し、配色を「…」のメニューへ移し、
    * 「AI」のタブと、右の欄を開閉するボタンは、いつも出す（docs/design/ai-mode.md 第 4.8 章）。右端の「…」は窓の中に残る。
    */
-  it("窓が狭いとき、上部のバーの「AI」のタブと右の欄のボタンは残り、検索、書き出し、配色は「…」のメニューへ移る。右端の「…」は窓の中に残る", async () => {
+  it("窓が狭いとき、左の「AI」とシナリオの AI ボタンは残り、検索、書き出し、配色は「…」のメニューへ移る。右端の「…」は窓の中に残る", async () => {
     const { page, errors } = await run.open({ width: 900, height: 700 });
     const edge = () => page.evaluate(() => Math.round(document.querySelector(".topbar-more")!.getBoundingClientRect().right));
     expect(await edge()).toBeLessThanOrEqual(900);
-    expect(await page.locator(".topbar .tab-ai").isVisible()).toBe(true);
-    expect(await page.locator(".topbar-ai").isVisible()).toBe(true);
+    expect(await page.locator(".rail .rail-ai").isVisible()).toBe(true);
+    expect(await page.locator('.script-tools button[aria-label="AI"]').isVisible()).toBe(true);
     for (const moved of [".topbar-search", ".topbar-export", ".topbar-theme"]) expect([moved, await page.locator(moved).isVisible()]).toEqual([moved, false]);
     await page.locator(".topbar-more").click();
     const items = await page.locator(".ctx-menu [role=menuitem]").allTextContents();
@@ -596,31 +580,29 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI の会話（ブラウザ
     await toggle();
     await expect.poll(openFile).toBe("start");
     expect(page.url()).not.toContain("file=");
-    expect(await page.locator(".topbar .tab-ai").count()).toBe(0);
+    expect(await page.locator(".rail .rail-ai").count()).toBe(0);
     // 入へ戻す（後ろのテストの前提）
     await toggle();
     await page.locator("dialog.studio-settings .studio-settings-close").click();
-    await page.locator(".topbar .tab-ai").waitFor();
+    await page.locator(".rail .rail-ai").waitFor();
     expect(errors).toEqual([]);
     await page.close();
   });
 
-  it("「依頼に変換」を送信すると、相談の依頼の続きに、依頼の頼みが積まれる（新しい依頼は増えない）", async () => {
+  it("クイック操作の続きから自由入力を送ると、同じ会話に依頼の頼みが積まれる（新しい依頼は増えない）", async () => {
     const { page, errors } = await run.open();
     try {
       const mid = await openAiTab(page);
-      // 前のテストが残した、相談の依頼を開く
+      // 前のテストが残した、クイック操作の依頼を開く
       await list(page).locator(".agents-item", { hasText: "続きを提案" }).first().click();
       await mid.locator(".agents-turn").first().waitFor();
       const items = await list(page).locator(".agents-item").count();
       const turns = await mid.locator(".agents-turn").count();
-      await mid.locator(".agents-cmp-wrap .agents-to-task").click();
       expect(await mid.locator(".agents-cmp-wrap .agents-cmp").getAttribute("data-kind")).toBe("task");
-      // 指示と対象を引き継ぐ（書いていなければ、最後の頼みの文が入る）
       expect(await mid.locator('.agents-cmp-wrap .agents-tgt[data-target="fixed"]').count()).toBe(1);
-      expect(await mid.locator(".agents-cmp-wrap .agents-prompt").inputValue()).not.toBe("");
       // Alpha を「すべて自動許可」で依頼する
       await pickAgents(mid.locator(".agents-cmp-wrap"), ["local:alpha"], { approval: "all" });
+      await mid.locator(".agents-cmp-wrap .agents-prompt").fill("続きを書いて");
       await mid.locator(".agents-cmp-wrap .agents-send").click();
       await page.waitForFunction((n) => document.querySelectorAll(".agents-pane.mid .agents-turn").length > n, turns, { timeout: 30_000 });
       await mid.locator(".agents-turn:last-of-type .agent-card.is-ready").waitFor({ timeout: 60_000 });

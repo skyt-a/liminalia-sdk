@@ -310,6 +310,7 @@ const ADVANCED = /* @__PURE__ */ new Set([
   "chara-config", "pause-bgm", "resume-bgm", "wait-bgm", "pause-se", "resume-se", "wait-se", "se-volume", "bgm-volume", "text-sound-off",
   "voice-auto-off", "stop-voice", "wait-voice", "stop-anim", "wait-anim", "stop-kanim",
   "text-speed-reset", "item-remove", "item-select", "auto", "skip", "vibrate", "rollback", "replay-end", "window-title",
+  "investigate", "investigate-reset", "map-choice", "chat-open", "chat", "chat-close", "html", "html-hide",
 ]);
 
 /**

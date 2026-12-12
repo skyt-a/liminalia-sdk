@@ -7,8 +7,7 @@ import { PHONE_AGENT_ROUTES, PHONE_APPROVAL_KINDS, PHONE_TASK_ACTIONS, insideWor
 
 /**
  * Studio につないだスマホ（LAN 共有の中継を通った要求）が使える AI の口の許可表（src/phone-agents.ts）。
- * 手元のコマンドを起動する口は、この機械の制作画面からだけにしてある（2026-11 の点検）。スマホに開けるのは、承認への答え、変更の確認、反映、
- * 案の破棄、止めるだけで、頼みを始める口（依頼、相談、続けて頼む）、チェックのし直し、エージェントの追加は開けない。
+ * 相談と依頼は中継からも始められる。共通 API の本文の制限は studio-phone-agents.test.ts で確かめる。
  * 関門（packages/cli/src/origin-split.ts）は、この表の関数だけで決める。書いていない口は通さない。
  */
 
@@ -82,6 +81,7 @@ describe("許可表: 通す口と通さない口", () => {
       "POST /agents/plan/update",
       "POST /agents/plan/start",
       "POST /agents/plan/stop",
+      "POST /agents/plan/retry",
     ];
     expect(closed.map((r) => route(r.method, r.path)).sort()).toEqual(denied.sort());
     for (const r of closed) expect(phoneAgentsAllowed(r.method, `${STUDIO_API}${r.path}`), route(r.method, r.path)).toBe(false);
@@ -175,13 +175,13 @@ describe("許可表は、開発サーバーの口の一覧と合っている（�
     expect(actions.sort()).toEqual(Object.keys(PHONE_TASK_ACTIONS).sort());
   });
 
-  it("action のスマホ向けの口は、通す口として載っている。スマホに開けない action は null", () => {
+  it("中継に開く action は許可した口を指し、PC 専用の action は null", () => {
     const openPaths = new Set(PHONE_AGENT_ROUTES.filter((r) => r.open).map((r) => r.path));
     for (const [action, a] of Object.entries(PHONE_TASK_ACTIONS)) {
       if (a.phone !== null) expect(openPaths.has(a.phone), action).toBe(true);
     }
-    // 起動するもの、記録を消すもの、相談の案を入れるしるしは開けない
-    for (const action of ["follow-up", "recheck", "remove", "applied"]) expect(PHONE_TASK_ACTIONS[action]?.phone, action).toBeNull();
+    for (const action of ["follow-up", "remove", "applied"]) expect(PHONE_TASK_ACTIONS[action]?.phone, action).toBe("/agents/task");
+    for (const action of ["recheck", "rule-remove", "set-approval"]) expect(PHONE_TASK_ACTIONS[action]?.phone, action).toBeNull();
     for (const action of ["answer", "cancel", "adopt", "discard"]) expect(PHONE_TASK_ACTIONS[action]?.phone, action).not.toBeNull();
   });
 

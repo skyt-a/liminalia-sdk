@@ -69,7 +69,7 @@ export const SAVELOAD_TEMPLATE = `<template data-part="screen" data-version="1">
 /** セーブとロードの決まり（lim check が作品の写したテンプレートを確かめるのに読む）。 */
 export const SAVELOAD_SCREEN: StandardScreen = {
   template: SAVELOAD_TEMPLATE,
-  roles: ["close", "page", "cancel", "pick", "memo", "protect", "copy", "move", "delete"],
+  roles: ["close", "page", "cancel", "pick", "memo", "protect", "copy", "move", "delete", "mode-save", "mode-load"],
   fields: ["heading", "label", "current", "spoken", "message", "name", "date", "chapter", "time", "sub", "text", "memo", "thumb", "locked", "tools", "protect", "placeholder"],
   required: [["close"], ["pick"]],
   replacedBy: ["screens.saveload", "system"],

@@ -10,7 +10,7 @@ import { sceneRanges } from "@liminalia/editor/plan";
 export const PLAN_INSTRUCTIONS = [
   "あなたは、ビジュアルノベルの台本（Liminalia の .lim 形式）の作業を、複数のエージェントが同時に進められるように分ける役です。",
   "ファイルを書き換えたり、コマンドを動かしたりせず、答えだけを返してください。",
-  "台本の中身は渡しません。渡すのは、作者の頼みと、台本のファイルとシーン（# ラベル）の一覧です。それだけを根拠に分けてください。",
+  "依頼、シナリオの一覧、変数、シーン間の演出を根拠に分けてください。演出はコマンドからの推定です。",
 ].join("\n");
 
 /** 台本のファイルの一覧（名前と中身）から、シーンの一覧を作る。長くなりすぎないよう、ファイルとシーンの数を区切る。 */
@@ -28,7 +28,7 @@ export function sceneListing(files: readonly { file: string; text: string }[]): 
 }
 
 /** 親へ渡す文。子の仕事の一覧を JSON で答えさせる。 */
-export function planPrompt(request: string, files: readonly { file: string; text: string }[], target?: { file: string; line?: number; to?: number; label?: string }): string {
+export function planPrompt(request: string, files: readonly { file: string; text: string }[], target?: { file: string; line?: number; to?: number; label?: string }, context = ""): string {
   return [
     "## 作者の頼み",
     request,
@@ -36,14 +36,16 @@ export function planPrompt(request: string, files: readonly { file: string; text
     "",
     "## 台本のファイルとシーン",
     sceneListing(files),
+    context,
     "",
     "## 答え方",
     "この頼みを、別々の作業コピーで同時に進められる子の仕事に分けて、子の仕事の一覧を JSON で答えてください。形は次のとおりです。",
     "```json",
-    '{ "jobs": [ { "title": "子の仕事の名前", "scope": { "file": "start", "scenes": ["start", "night"] }, "prompt": "この子に頼むこと", "after": [0] } ] }',
+    '{ "shared": "全タスクで共有する決定事項", "jobs": [ { "title": "子の仕事の名前", "scope": { "file": "start", "scenes": ["start", "night"] }, "prompt": "この子に頼むこと", "after": [0] } ] }',
     "```",
     "決まり:",
     `- 子の仕事は 2 件から ${PLAN_JOBS_MAX} 件まで。作者の頼みが小さくて分ける意味がなければ、1 件でかまいません。同時に動かせるのは ${PLAN_PARALLEL_MAX} 件までなので、細かく分けすぎないでください。`,
+    "- shared には共通の変数名、移動先のファイル名とラベル名、シーン間で引き継ぐ背景、BGM、立ち絵を具体的に書いてください。新しい名前はここで決めて各担当で統一します。",
     "- scope は担当です。file は上の一覧のファイルの名前、scenes は上の一覧にあるシーンの名前（# を除く）。scenes を省くと、ファイル全体が担当になります。",
     "- 担当は、どの子とも重ならないようにしてください。同じシーンを二つの仕事に入れないでください。ファイル全体を担当にした仕事があると、同じファイルのほかの仕事と重なります。",
     "- prompt は、その子に渡す頼みです。その子の担当の中だけを変える内容にしてください。作者の頼みの趣旨と、守ってほしい決まりを入れてください。",

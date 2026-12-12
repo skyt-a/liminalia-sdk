@@ -10,13 +10,15 @@ export { assetsTouched, changedFiles, createWorkcopy, gitFor, openWorkcopy, remo
 export { adopt, filePair, folderWriter, PICKABLE_FILE, type AdoptOutcome, type AdoptRewrite, type AdoptWriter } from "./adopt.ts";
 export { agentInstructions, agentInstructionsPreview, targetsNote } from "./instructions.ts";
 export { attachmentMeta, imageBase64, withAttachmentNote } from "./attachments.ts";
-export { TaskManager, type AdoptState, type PlanAgent, type TaskHost } from "./tasks.ts";
+export { mcpProfileOf, providerKeyOf, TaskManager, taskTurnsOf, type AdoptState, type PlanAgent, type TaskHost } from "./tasks.ts";
 export { mergeChildren, type ChildResult, type MergeOutcome } from "./plan-merge.ts";
 export { acpOptions, acpProbe, readAcpOptions, startAcp } from "./adapters/acp.ts";
 export { codexOptions, codexOptionsFrom, codexProbe, startCodex } from "./adapters/codex.ts";
 export { CLAUDE_OPTIONS, startClaude } from "./adapters/claude.ts";
 export { startCli } from "./adapters/cli.ts";
 export { agentOptions, agentProbe } from "./options.ts";
-export { acpLoginFrom, codexLoginFrom, isAuthMessage, type AgentProbe } from "./login.ts";
+export { acpLoginFrom, codexLoginFrom, isAccountRestrictedMessage, isAuthMessage, isRateLimitMessage, isSubscriptionBlockedMessage, parseRateLimitCooldownMs, providerStopReason, type AgentProbe, type ProviderStop, type ProviderStopKind } from "./login.ts";
+export { CLIENT_VERSION, claudeAgentEnv, claudeEnvOverrides, cleanAgentEnv, EMPTY_CREDENTIAL_ENV_KEYS, STRIPPED_AGENT_ENV_KEYS } from "./env.ts";
+export { AgentGuard, DEFAULT_AGENT_GUARD_LIMITS, type AgentGuardLimits } from "./guard.ts";
 export { APPROVAL_OPTION, approvalLevel } from "./approval.ts";
 export { startConsult, type ConsultMcp, type ConsultSession } from "./consult.ts";

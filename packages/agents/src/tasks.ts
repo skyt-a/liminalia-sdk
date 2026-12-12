@@ -1,16 +1,17 @@
 import { containedFile as workFile, containedPath, within } from "@liminalia/project/contained-path";
 import { randomInt, randomUUID } from "node:crypto";
-import { approvalLevel } from "./approval.ts";
+import { APPROVAL_OPTION_ID, approvalLevel } from "./approval.ts";
 import { decideApproval, rememberable, ruleLabel } from "@liminalia/editor/approval-rules";
 import { assessApproval } from "./risk.ts";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { PLAN_PARALLEL_DEFAULT, type CharacterAsk } from "@liminalia/editor/agent-types";
+import { PLAN_PARALLEL_DEFAULT, type ApprovalLevel, type CharacterAsk, type PlanIssue, type PlanJob } from "@liminalia/editor/agent-types";
 import { cleanJobs, clampParallel, nextJobs, overlappingJobs, parsePlanAnswer, sceneRanges, scopeRanges, type JobState } from "@liminalia/editor/plan";
 import { startAcp } from "./adapters/acp.ts";
 import { startClaude } from "./adapters/claude.ts";
 import { startCli } from "./adapters/cli.ts";
 import { startCodex } from "./adapters/codex.ts";
+import { AgentGuard } from "./guard.ts";
 import { adopt, readTakenRaw, writeTakenRaw, type AdoptRewrite, type AdoptWriter } from "./adopt.ts";
 import { diffAssets, workcopyAssets } from "./assets.ts";
 import { cleanTaskTargets, type TaskTargetItem } from "@liminalia/editor/agent-targets";
@@ -37,10 +38,12 @@ export interface TaskHost {
   store: string;
   /** エージェントの起動に使う環境（PATH はログインシェルのもの）。 */
   env: Record<string, string | undefined>;
-  /** 作品の MCP の起動の仕方（作業コピーの root を渡す）。 */
-  mcp?(workcopy: string): { name: string; command: string; args: string[]; env: Record<string, string> };
+  /** 作品の MCP の起動の仕方（作業コピーの root と、対象に応じたツールの絞り込み profile を渡す）。 */
+  mcp?(workcopy: string, profile?: "scenario" | "full"): { name: string; command: string; args: string[]; env: Record<string, string> };
   /** 関門（作業コピーで lim check・lim test・届かない行）。 */
   gate(workcopy: string, changes: readonly ChangedFile[]): Promise<GateResult>;
+  /** 最後にまとめたシナリオで、子の担当をまたぐ変更を調べる。 */
+  checkPlan?(base: ReadonlyMap<string, string>, merged: ReadonlyMap<string, string>, jobs: readonly PlanJob[]): Promise<PlanIssue[]>;
   /** 取り込みの書き手（制作画面のサーバーでは変更履歴を残す）。 */
   writer: AdoptWriter;
   /** 記録が変わった（画面に送る）。 */
@@ -57,6 +60,8 @@ export interface TaskHost {
   projectInstructions?(): string;
   /** キャラクター依頼の前置き（キャラクターの定義・メモ・台詞・話の範囲までの話）。無ければ添えない。 */
   characterInstructions?(character: CharacterAsk, signal?: AbortSignal): Promise<string>;
+  /** 同一エージェントへの同時多重起動とレート制限・規約拒否時のクールダウン保護。省くと最小間隔なしの既定保護を使う。 */
+  guard?: AgentGuard;
 }
 
 /** 相談（作業コピーを作らず、答えの文を受け取る頼み）。start の consult に渡す。 */
@@ -125,6 +130,23 @@ function sanitize(t: TaskRecord): void {
   const rules = Array.isArray(t.approvalRules) ? t.approvalRules.filter(ruleOk) : [];
   if (rules.length > 0) t.approvalRules = rules;
   else delete t.approvalRules;
+  if (t.providerThreads !== undefined) {
+    if (!t.providerThreads || typeof t.providerThreads !== "object" || Array.isArray(t.providerThreads)) {
+      delete t.providerThreads;
+    } else {
+      const cleaned: NonNullable<TaskRecord["providerThreads"]> = {};
+      for (const [k, v] of Object.entries(t.providerThreads)) {
+        if (!v || typeof v !== "object" || !Number.isInteger(v.turnCursor) || v.turnCursor < 0) continue;
+        cleaned[k] = {
+          turnCursor: v.turnCursor,
+          ...(typeof v.sessionId === "string" && v.sessionId !== "" ? { sessionId: v.sessionId } : {}),
+          ...(typeof v.name === "string" && v.name !== "" ? { name: v.name } : {}),
+        };
+      }
+      if (Object.keys(cleaned).length > 0) t.providerThreads = cleaned;
+      else delete t.providerThreads;
+    }
+  }
 }
 
 /** 実の場所（native なら、OS が返す実際の綴り。大文字小文字を区別しない所で、実際のフォルダの綴りになる）。読めなければ null。 */
@@ -194,9 +216,102 @@ function jobState(t: TaskRecord | undefined): JobState {
   return t.status === "cancelled" || t.status === "discarded" ? "cancelled" : "running";
 }
 
+/** 承認段階を除いたハーネス・モデル設定の識別キー（ProviderThread の対応づけに使う）。 */
+export function providerKeyOf(agent: { id: string; options?: Record<string, string> }): string {
+  const entries = Object.entries(agent.options ?? {})
+    .filter(([k, v]) => k !== APPROVAL_OPTION_ID && v !== "")
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `${agent.id}|${JSON.stringify(entries)}`;
+}
+
+interface CompletedTaskTurn {
+  prompt: string;
+  agentName: string;
+  reply: string;
+}
+
+/** 記録から完了済みのターン履歴（初回の依頼と、これまでの follow-up ごとの指示・担当者・応答要約）を復元する。 */
+export function taskTurnsOf(t: Pick<TaskRecord, "prompt" | "agent" | "events" | "providerThreads">): CompletedTaskTurn[] {
+  const firstProviderName = Object.values(t.providerThreads ?? {})[0]?.name;
+  let currentAgent = firstProviderName ?? t.agent.name;
+  let currentPrompt = t.prompt;
+  let messages: string[] = [];
+  let finishedTurn = false;
+  const turns: CompletedTaskTurn[] = [];
+  for (const e of t.events) {
+    if (e.type === "status" && e.text.startsWith(FOLLOW_UP_PREFIX)) {
+      if (finishedTurn || messages.length > 0) {
+        turns.push({ prompt: currentPrompt, agentName: currentAgent, reply: messages.at(-1)?.trim() ?? "" });
+      }
+      currentPrompt = e.text.slice(FOLLOW_UP_PREFIX.length);
+      if (e.agent?.name) currentAgent = e.agent.name;
+      messages = [];
+      finishedTurn = false;
+    } else if (e.type === "message" && e.text.trim()) {
+      messages.push(e.text);
+    } else if (e.type === "turn-end") {
+      finishedTurn = true;
+    }
+  }
+  if (finishedTurn || messages.length > 0) {
+    turns.push({ prompt: currentPrompt, agentName: currentAgent, reply: messages.at(-1)?.trim() ?? "" });
+  }
+  return turns;
+}
+
+/** 未同期のターン履歴と作業コピーの現況から、別ハーネスや再接続セッションへ渡す引き継ぎ差分を作る。 */
+function buildTaskDeltaNote(
+  missed: readonly CompletedTaskTurn[],
+  t: Pick<TaskRecord, "changes" | "gate">,
+  fullHandoff: boolean,
+): string {
+  if (missed.length === 0 && !fullHandoff) return "";
+  const clip = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n)}…`);
+  const lines: string[] = [
+    fullHandoff
+      ? "## これまでの作業経緯（この作業コピーの引き継ぎ）"
+      : "## 前回の応答以降の差分（別エージェントによる作業とやり取り）",
+  ];
+  for (const [i, turn] of missed.entries()) {
+    lines.push(`- ターン ${i + 1} 作者の指示: ${clip(turn.prompt, 800)}`);
+    if (turn.reply) lines.push(`  ${turn.agentName} の応答: ${clip(turn.reply, 1200)}`);
+  }
+  if (t.changes.length > 0) {
+    lines.push(
+      "現在の作業コピーで変更されているファイル（編集前に最新の中身を読み直してください）:",
+      ...t.changes.slice(0, 24).map((c) => `- ${c.path} (${c.kind}${c.text ? ` +${c.added} -${c.removed}` : ""})`),
+    );
+  }
+  const errors = (t.gate?.check.items ?? []).filter((i) => i.severity === "error").slice(0, 8);
+  if (errors.length > 0) {
+    lines.push(
+      "現在のチェックのエラー:",
+      ...errors.map((e) => `- ${e.file}.lim:${e.line} ${e.message}`),
+    );
+  }
+  return lines.join("\n");
+}
+
+/** 対象と指示から、画面テンプレート・翻訳・プラグインなど重い MCP ツール群が必要かを判定する。 */
+export function mcpProfileOf(t: Pick<TaskRecord, "prompt" | "targets">): "scenario" | "full" {
+  if ((t.targets ?? []).some((x) => x.kind === "part")) return "full";
+  if (/(?:^|[\s"'`/])(?:ui\/|plugins\/|screens?\b|\.css\b|theme\b|i18n\b|xliff\b|migrate\b|video\b)|画面|テーマ|テンプレート|プラグイン|翻訳|多言語|収録|録画|クラッシュ/i.test(t.prompt)) {
+    return "full";
+  }
+  return "scenario";
+}
+
+const WARM_SESSIONS_PER_TASK = 3;
+
 export class TaskManager {
   private readonly tasks = new Map<string, TaskRecord>();
   private readonly sessions = new Map<string, AgentSession>();
+  /** 1つの作業コピー内で複数ハーネスを往復するときの待機セッション（taskId → providerKey → AgentSession）。 */
+  private readonly warmSessions = new Map<string, Map<string, AgentSession>>();
+  /** 論理タスクと各ディスパッチ試行を分離する世代番号（古いワーカーの遅延イベントや上書きを捨てる）。 */
+  private dispatchSeq = 0;
+  private readonly activeDispatch = new Map<string, number>();
+  private readonly sessionDispatch = new WeakMap<AgentSession, number>();
   private readonly copies = new Map<string, Workcopy>();
   /** 相談を止める口（作業コピーもエージェントの会話も持たない記録）。 */
   private readonly preparing = new Map<string, () => Promise<void>>();
@@ -213,8 +328,10 @@ export class TaskManager {
    * 作業コピーの場所を呼んだ側の綴りのまま持つと、作業コピーの中のパスが「外」に見える。
    */
   private readonly store: string;
+  private readonly guard: AgentGuard;
 
   constructor(private readonly host: TaskHost) {
+    this.guard = host.guard ?? new AgentGuard({ minGapMs: 0 });
     mkdirSync(host.store, { recursive: true });
     this.store = realOf(host.store, true) ?? host.store;
     mkdirSync(join(this.store, "tasks"), { recursive: true });
@@ -251,7 +368,7 @@ export class TaskManager {
   }
 
   list(): TaskRecord[] {
-    return [...this.tasks.values()].sort((a, b) => b.created.localeCompare(a.created));
+    return [...this.tasks.values()].reverse().sort((a, b) => b.created.localeCompare(a.created));
   }
 
   get(id: string): TaskRecord | null {
@@ -262,7 +379,7 @@ export class TaskManager {
    * 頼む。agents の数だけ仕事を作り、並べて動かす（待たずに返す）。
    * consult を渡すと相談になる（作業コピーを作らず、consult.run が答えを作る。記録は stage が consult で、thread を持つ）。
    */
-  start(o: { prompt: string; agents: readonly (AgentDefinition & { options?: Record<string, string>; label?: string })[]; target?: TaskRecord["target"]; /** 対象の並び（二つ以上か、行のほかの対象があるとき）。 */ targets?: readonly TaskTargetItem[]; /** プロジェクトの外から添えた添付ファイル。 */ attachments?: readonly PromptAttachment[]; blind?: boolean; /** 続ける依頼（一つの会話）の id。無ければ、この頼みが新しい依頼になる。 */ thread?: string; /** キャラクターの視点・記憶を引き継いだ依頼。 */ character?: CharacterAsk; consult?: ConsultStart }): TaskRecord[] {
+  start(o: { prompt: string; remote?: boolean; agents: readonly (AgentDefinition & { options?: Record<string, string>; label?: string })[]; target?: TaskRecord["target"]; /** 対象の並び（二つ以上か、行のほかの対象があるとき）。 */ targets?: readonly TaskTargetItem[]; /** プロジェクトの外から添えた添付ファイル。 */ attachments?: readonly PromptAttachment[]; blind?: boolean; /** 続ける依頼（一つの会話）の id。無ければ、この頼みが新しい依頼になる。 */ thread?: string; /** キャラクターの視点・記憶を引き継いだ依頼。 */ character?: CharacterAsk; consult?: ConsultStart }): TaskRecord[] {
     const group = randomUUID().slice(0, 8);
     // 並べる順。目隠しなら混ぜる（頼んだ順で見分けられないように）
     const slots = o.agents.map((_, i) => i);
@@ -279,6 +396,7 @@ export class TaskManager {
         prompt: o.prompt,
         group,
         ...(o.blind ? { blind: true } : {}),
+        ...(o.remote ? { remote: true } : {}),
         slot: slots[n]!,
         agent: { id: def.id, name: def.name, protocol: def.protocol, ...(def.options && Object.keys(def.options).length > 0 ? { options: def.options } : {}), ...(def.label ? { label: def.label } : {}) },
         capabilities: null,
@@ -325,26 +443,78 @@ export class TaskManager {
     else this.cancelers.delete(id);
   }
 
-  /** 続けて頼む（終わったあと。エージェントが続けて頼めるときは同じ会話で、ほかは同じ作業コピーで起動し直す）。 */
-  async followUp(id: string, text: string, def?: AgentDefinition, targets?: readonly TaskTargetItem[], attachments?: readonly PromptAttachment[]): Promise<void> {
+  /** 続けて頼む（終わったあと。同じまたは別のエージェントへ、同じ作業コピーのまま引き継いで頼める）。 */
+  async followUp(
+    id: string,
+    text: string,
+    def?: AgentDefinition & { options?: Record<string, string>; label?: string },
+    targets?: readonly TaskTargetItem[],
+    attachments?: readonly PromptAttachment[],
+  ): Promise<void> {
     const t = this.must(id);
     if (t.stage === "consult") throw new Error("相談には続けて頼めません（新しい相談として送ってください）");
     if (t.plan) throw new Error("計画の依頼には続けて頼めません（子の仕事に続けて頼むか、新しい依頼として送ってください）");
     if (t.status === "running" || t.status === "waiting" || t.status === "preparing" || t.status === "checking") throw new Error("動いている途中です");
     if (t.status === "adopted" || t.status === "discarded") throw new Error("反映したか捨てた仕事には頼めません");
     if (!t.workcopy) throw new Error("作業コピーがありません");
+
+    const completedTurns = taskTurnsOf(t);
+    const prevKey = providerKeyOf(t.agent);
+    if (!t.providerThreads?.[prevKey] && completedTurns.length > 0) {
+      const prevSession = this.warmSessions.get(id)?.get(prevKey) ?? this.sessions.get(id);
+      t.providerThreads = {
+        ...(t.providerThreads ?? {}),
+        [prevKey]: {
+          turnCursor: completedTurns.length,
+          name: t.agent.name,
+          ...(prevSession?.providerSessionId ? { sessionId: prevSession.providerSessionId } : {}),
+        },
+      };
+    }
+
+    const prevApproval = t.agent.options?.[APPROVAL_OPTION_ID];
+    const switched = !!def && (def.id !== t.agent.id || (def.options !== undefined && providerKeyOf(def) !== prevKey));
+    if (def && switched) {
+      const mergedOpts = { ...(def.options ?? {}) };
+      if (prevApproval && mergedOpts[APPROVAL_OPTION_ID] === undefined) mergedOpts[APPROVAL_OPTION_ID] = prevApproval;
+      t.agent = {
+        id: def.id,
+        name: def.name,
+        protocol: def.protocol,
+        ...(Object.keys(mergedOpts).length > 0 ? { options: mergedOpts } : {}),
+        ...(def.label ? { label: def.label } : {}),
+      };
+    }
+
+    const nextKey = providerKeyOf(t.agent);
+    const warm = this.warmSessions.get(id)?.get(nextKey) ?? (!switched ? this.sessions.get(id) : undefined);
+    if (!warm && !def) throw new Error("エージェントがもう動いていません");
+
+    const prevState = t.providerThreads?.[nextKey];
     const inputs = attachments?.length ? stageTaskAttachments(t.workcopy.path, attachments) : undefined;
-    const send = (session: AgentSession) => {
-      // 記録には作者の文を残し、対象の節はエージェントへ渡す文にだけ足す。
+    const send = (session: AgentSession, signal: AbortSignal, dispatchId: number, freshConnect: boolean) => {
+      const resumedNative = freshConnect && !!prevState?.sessionId && session.providerSessionId === prevState.sessionId;
+      const cursor = !freshConnect || resumedNative ? (prevState?.turnCursor ?? 0) : 0;
+      const missed = completedTurns.slice(cursor);
+      const delta = buildTaskDeltaNote(missed, t, freshConnect && !resumedNative && completedTurns.length > 0);
+      // 記録には作者の文を残し、対象の節と引き継ぎ差分はエージェントへ渡す文にだけ足す。
       const aimed = targets && targets.length > 0 ? structuredClone([...targets]) : null;
       const attached = attachmentMeta(attachments);
-      this.push(t, { type: "status", text: `${FOLLOW_UP_PREFIX}${text}`, ...(aimed ? { targets: aimed } : {}), ...(attached ? { attachments: attached } : {}) });
-      return this.turn(t, session, aimed ? `${targetsNote(aimed, null).join("\n")}\n\n${text}` : text, inputs);
+      this.push(t, {
+        type: "status",
+        text: `${FOLLOW_UP_PREFIX}${text}`,
+        ...(aimed ? { targets: aimed } : {}),
+        ...(attached ? { attachments: attached } : {}),
+        ...(switched ? { agent: structuredClone(t.agent) } : {}),
+      });
+      const parts = [
+        ...(delta ? [delta] : []),
+        ...(aimed ? [targetsNote(aimed, null).join("\n")] : []),
+        text,
+      ];
+      return this.turn(t, session, signal, parts.join("\n\n"), inputs, dispatchId);
     };
-    const session = this.sessions.get(id);
-    if (session) return send(session);
-    if (!def) throw new Error("エージェントがもう動いていません");
-    return this.prepareTurn(t, def, send);
+    return this.prepareTurn(t, def, send, undefined, warm);
   }
 
   cancel(id: string): Promise<void> {
@@ -403,6 +573,57 @@ export class TaskManager {
       this.touch(x);
     }
     return removed;
+  }
+
+  /**
+   * 依頼の承認の設定を途中で切り替える（同じ依頼の全記録と計画の未開始ジョブに反映し、
+   * 新しい設定で自動許可になる承認待ちがあればその場で許可して再開させる）。
+   */
+  setApproval(id: string, level: ApprovalLevel): TaskRecord {
+    const t = this.must(id);
+    if (t.stage === "consult") throw new Error("相談には承認の設定はありません");
+    const applyOptions = (opts: Record<string, string> | undefined): Record<string, string> | undefined => {
+      const next = { ...(opts ?? {}) };
+      if (level === "") delete next[APPROVAL_OPTION_ID];
+      else next[APPROVAL_OPTION_ID] = level;
+      return Object.keys(next).length > 0 ? next : undefined;
+    };
+    const list = this.threadTasks(threadOf(t));
+    for (const x of list) {
+      if (x.stage === "consult") continue;
+      const nextOpts = applyOptions(x.agent.options);
+      const { options: _prev, ...agentRest } = x.agent;
+      x.agent = { ...agentRest, ...(nextOpts ? { options: nextOpts } : {}) };
+      if (x.plan) {
+        x.plan = {
+          ...x.plan,
+          jobs: x.plan.jobs.map((job) => {
+            if (!job.agent) return job;
+            const jobOpts = applyOptions(job.agent.options);
+            const { options: _jobPrev, ...jobAgentRest } = job.agent;
+            return { ...job, agent: { ...jobAgentRest, ...(jobOpts ? { options: jobOpts } : {}) } };
+          }),
+        };
+      }
+      this.touch(x);
+    }
+    for (const x of list) {
+      if (x.stage === "consult") continue;
+      const waiting = this.pending.get(x.id);
+      if (!waiting) continue;
+      for (const e of [...waiting.values()]) {
+        const d = decideApproval(
+          { kind: e.kind ?? "tool", keys: e.keys ?? [], risk: e.risk ?? { level: "unknown", reasons: [] } },
+          { level, request: this.requestRules(x), agent: this.agentRules(x) },
+        );
+        const allow = allowOption(e.options);
+        if (d.action !== "allow" || !allow) continue;
+        const note = e.risk && RISK_NOTE[e.risk.level] ? `（${RISK_NOTE[e.risk.level]}）` : "";
+        this.push(x, { type: "status", text: `尋ねずに許可しました: ${e.title}${e.detail ? ` ${e.detail.slice(0, 120)}` : ""}${note}` });
+        this.sessions.get(x.id)?.answer(e.id, allow.id);
+      }
+    }
+    return t;
   }
 
   /**
@@ -625,7 +846,7 @@ export class TaskManager {
       const plan = ctl.signal.aborted ? null : parsePlanAnswer(answer, (file) => this.scenesOf(file));
       if (ctl.signal.aborted) throw new Error("止めました");
       if (!plan) throw new Error("親のエージェントの答えから、子の仕事の一覧を読めませんでした");
-      t.plan = { ...t.plan!, phase: "review", jobs: plan.jobs };
+      t.plan = { ...t.plan!, phase: "review", jobs: plan.jobs, ...(plan.shared ? { shared: plan.shared } : {}) };
       t.status = "ready";
       this.push(t, { type: "status", text: `子の仕事 ${plan.jobs.length} 件に分けました` });
     } catch (e) {
@@ -673,7 +894,7 @@ export class TaskManager {
    * 計画を始める（確認のあと。制作画面を閉じて止まった計画の続きも）。担当を台本から引き直して確かめ（実在しないシーン、重なり）、
    * 子を、同時に動かす数まで始める。defs は、子に使えるエージェント（親を含む）。
    */
-  planStart(id: string, defs: ReadonlyMap<string, PlanAgent>): TaskRecord {
+  planStart(id: string, defs: ReadonlyMap<string, PlanAgent>, context?: string): TaskRecord {
     const t = this.mustPlan(id);
     const plan = t.plan!;
     if (plan.phase !== "review" && plan.phase !== "paused") throw new Error("この計画は、確認のあとにだけ始められます");
@@ -687,6 +908,7 @@ export class TaskManager {
       if (!defs.has(agent)) throw new Error(`エージェント ${agent} が見つかりません`);
     }
     plan.jobs = cleaned;
+    if (context && !plan.context) plan.context = context;
     plan.group ??= randomUUID().slice(0, 8);
     plan.phase = "running";
     t.status = "running";
@@ -710,6 +932,48 @@ export class TaskManager {
     this.touch(t);
     // 止められなかった子（もう終わっていた）は扱わない
     for (const c of this.childrenOf(t)) if (jobState(c) === "running") await this.cancel(c.id).catch(() => undefined);
+    return t;
+  }
+
+  /**
+   * 計画の中で失敗・中止したサブタスク単体を再実行する（新しい作業コピーと新しいディスパッチ世代で起動し直し、完了後に再統合する）。
+   */
+  async planRetry(id: string, jobIndex: number, defs: ReadonlyMap<string, PlanAgent>): Promise<TaskRecord> {
+    const t = this.mustPlan(id);
+    const plan = t.plan!;
+    if (!Number.isInteger(jobIndex) || jobIndex < 0 || jobIndex >= plan.jobs.length) throw new Error("その仕事はありません");
+    if (plan.phase !== "running" && plan.phase !== "done" && plan.phase !== "paused" && plan.phase !== "stopped") {
+      throw new Error("この計画は直せません");
+    }
+    const job = plan.jobs[jobIndex]!;
+    const old = job.task ? this.tasks.get(job.task) : undefined;
+    const state = jobState(old);
+    if (state !== "failed" && state !== "cancelled") {
+      throw new Error("失敗または中止したサブタスクだけ再実行できます");
+    }
+    const agentId = job.agent?.id ?? t.agent.id;
+    if (!defs.has(agentId)) throw new Error(`エージェント ${agentId} が見つかりません`);
+    if (old) {
+      await this.preparing.get(old.id)?.();
+      await this.closeSession(old.id);
+      if (old.workcopy) removeWorkcopy(this.host.root, old.workcopy, this.host.env.PATH ?? "");
+      this.copies.delete(old.id);
+      this.activeDispatch.delete(old.id);
+      clearTimeout(this.notifications.get(old.id)?.timer);
+      this.notifications.delete(old.id);
+      clearTimeout(this.saveTimer.get(old.id));
+      this.saveTimer.delete(old.id);
+      this.tasks.delete(old.id);
+      rmSync(join(this.store, "tasks", `${old.id}.json`), { force: true });
+      this.host.removed?.(old);
+    }
+    delete job.task;
+    this.planDefs.set(id, defs);
+    plan.phase = "running";
+    t.status = "running";
+    delete t.error;
+    this.touch(t);
+    this.schedule(t);
     return t;
   }
 
@@ -877,6 +1141,7 @@ export class TaskManager {
     parent.changes = [];
     parent.gate = null;
     const conflicts = [...outcome.conflicts];
+    let issues: PlanIssue[] = [];
     if (outcome.merged.length > 0) {
       const w = await createWorkcopy(this.host.root, join(this.store, "work", parent.id), { path: this.host.env.PATH ?? "", ...(this.host.assets ? { assets: this.host.assets } : {}) });
       for (const [path, text] of outcome.files) {
@@ -914,8 +1179,12 @@ export class TaskManager {
       parent.workcopy = { kind: w.kind, path: w.path };
       parent.changes = changedFiles(w, this.host.assets);
       parent.gate = parent.changes.length > 0 ? await this.host.gate(w.path, parent.changes).catch((e: unknown) => ({ ok: false, check: { errors: 0, warnings: 0, items: [] }, tests: { files: 0, passed: 0, failed: 0, items: [] }, unreachable: [], error: e instanceof Error ? e.message : String(e) })) : null;
+      if (final && this.host.checkPlan && parent.changes.length > 0) {
+        issues = await this.host.checkPlan(w.base, outcome.files, outcome.merged.map((i) => plan.jobs[i]!));
+      }
+      if (this.tasks.get(parent.id) !== parent || parent.workcopy?.path !== w.path) return;
     }
-    plan.merge = { merged: outcome.merged, conflicts, outside: outcome.outside };
+    plan.merge = { merged: outcome.merged, conflicts, outside: outcome.outside, ...(issues.length ? { issues } : {}) };
     if (final) {
       plan.phase = "done";
       parent.status = outcome.merged.length > 0 ? "ready" : "failed";
@@ -948,7 +1217,7 @@ export class TaskManager {
   private async run(t: TaskRecord, def: AgentDefinition, overlay?: ReadonlyMap<string, string>, attachments?: readonly PromptAttachment[]): Promise<void> {
     try {
       let inputs: PromptAttachment[] | undefined;
-      await this.prepareTurn(t, def, (session) => this.turn(t, session, t.prompt, inputs), async (stopped) => {
+      await this.prepareTurn(t, def, (session, signal, dispatchId) => this.turn(t, session, signal, t.prompt, inputs, dispatchId), async (stopped) => {
         this.push(t, { type: "status", text: "作業コピーを作っています" });
         // 依頼の記録を先に返す。この間に中止されたら、作業コピーも作らない。
         await new Promise<void>((resolve) => setImmediate(resolve));
@@ -969,74 +1238,160 @@ export class TaskManager {
   }
 
   /** 作業コピーの作成と接続中も中止を受ける。中止を受けたら、指示を渡す前に接続を閉じる。 */
-  private async prepareTurn(t: TaskRecord, def: AgentDefinition, send: (session: AgentSession) => Promise<void>, setup?: (stopped: () => boolean) => Promise<void>): Promise<void> {
-    let stopped = false;
+  private async prepareTurn(
+    t: TaskRecord,
+    def: AgentDefinition | undefined,
+    send: (session: AgentSession, signal: AbortSignal, dispatchId: number, freshConnect: boolean) => Promise<void>,
+    setup?: (stopped: () => boolean) => Promise<void>,
+    existingSession?: AgentSession,
+  ): Promise<void> {
+    const ctl = new AbortController();
     let finish!: () => void;
     const done = new Promise<void>((resolve) => { finish = resolve; });
-    this.preparing.set(t.id, () => { stopped = true; return done; });
+    const stop = () => { ctl.abort(); return done; };
+    const dispatchId = ++this.dispatchSeq;
+    this.activeDispatch.set(t.id, dispatchId);
+    this.preparing.set(t.id, stop);
+    t.status = "preparing";
+    this.touch(t);
+    const pKey = providerKeyOf(t.agent);
+    let connectedFresh = false;
     try {
-      if (setup) await setup(() => stopped);
-      if (!stopped) {
-        const session = await this.connect(t, def);
-        if (!stopped) return send(session);
-        await this.closeSession(t.id);
+      if (setup) await setup(() => ctl.signal.aborted);
+      let session = existingSession ?? this.warmSessions.get(t.id)?.get(pKey);
+      if (!session) {
+        session = await this.guard.run(t.agent.id, async () => {
+          if (!def) throw new Error("エージェントがもう動いていません");
+          connectedFresh = true;
+          return this.connect(t, def, dispatchId, t.providerThreads?.[pKey]?.sessionId);
+        }, ctl.signal);
+      } else {
+        this.sessionDispatch.set(session, dispatchId);
+        this.sessions.set(t.id, session);
+        t.capabilities = session.capabilities;
       }
+      await send(session, ctl.signal, dispatchId, connectedFresh);
     } catch (error) {
-      if (!stopped) throw error;
+      if (this.activeDispatch.get(t.id) === dispatchId) {
+        if (this.preparing.get(t.id) === stop) await this.dropProviderSession(t.id, pKey);
+        if (!ctl.signal.aborted) {
+          t.status = "failed";
+          t.error = error instanceof Error ? error.message : String(error);
+          this.touch(t);
+          throw error;
+        }
+        t.status = "cancelled";
+        this.touch(t);
+        this.onSettled(t);
+      }
     } finally {
-      this.preparing.delete(t.id);
+      if (this.preparing.get(t.id) === stop) this.preparing.delete(t.id);
       finish();
     }
-    t.status = "cancelled";
-    this.touch(t);
-    this.onSettled(t);
   }
 
-  private async connect(t: TaskRecord, def: AgentDefinition): Promise<AgentSession> {
+  private async connect(t: TaskRecord, def: AgentDefinition, dispatchId: number, resumeSessionId?: string): Promise<AgentSession> {
     const w = this.workcopy(t);
     if (!w) throw new Error("作業コピーがありません");
-    const mcp = this.host.mcp?.(w.path);
+    const mcp = this.host.mcp?.(w.path, mcpProfileOf(t));
     const assets = workcopyAssets(this.host.assets ?? "assets");
     const assetDir = join(w.path, assets);
     const assetsLinked = !!w.assetsLinked || !containedPath(w.path, assetDir) || lstatSync(assetDir, { throwIfNoEntry: false })?.isSymbolicLink() === true;
     const characterInstructions = t.character && this.host.characterInstructions ? await this.host.characterInstructions(t.character) : "";
+    let session: AgentSession | null = null;
     const start: SessionStart = {
       cwd: w.path,
       ...(mcp ? { mcp } : {}),
       ...(t.agent.options ? { options: t.agent.options } : {}),
+      ...(resumeSessionId ? { resumeSessionId } : {}),
       instructions: agentInstructions({ title: this.host.title, workcopy: w.path, assets, assetsLinked, mcp: !!mcp && def.protocol !== "cli", ...(t.target ? { target: t.target } : {}), ...(t.targets ? { targets: t.targets } : {}), ...(characterInstructions ? { characterInstructions } : {}), projectInstructions: this.host.projectInstructions?.() ?? "" }),
       env: this.host.env,
-      onEvent: (e) => this.onEvent(t, e),
+      onEvent: (e) => {
+        if (!session || this.sessionDispatch.get(session) === this.activeDispatch.get(t.id)) {
+          this.onEvent(t, e);
+        }
+      },
     };
-    t.status = "preparing";
-    this.touch(t);
-    const session = def.protocol === "acp" ? await startAcp(def, start) : def.protocol === "codex" ? await startCodex(def, start) : def.protocol === "claude" ? await startClaude(def, start) : await startCli(def, start);
+    try {
+      session = def.protocol === "acp" ? await startAcp(def, start)
+        : def.protocol === "codex" ? await startCodex(def, start)
+        : def.protocol === "claude" ? await startClaude(def, start)
+        : await startCli(def, start);
+    } catch (e) {
+      const friendly = this.guard.recordError(def.id, e instanceof Error ? e.message : String(e));
+      if (friendly) throw new Error(friendly);
+      throw e;
+    }
+    this.sessionDispatch.set(session, dispatchId);
     this.sessions.set(t.id, session);
+    const pKey = providerKeyOf(t.agent);
+    const map = this.warmSessions.get(t.id) ?? new Map<string, AgentSession>();
+    const prev = map.get(pKey);
+    if (prev && prev !== session) {
+      void prev.close().catch(() => {
+        // 置き換えられた古いセッションの終了失敗は無視する
+        return undefined;
+      });
+    }
+    map.delete(pKey);
+    map.set(pKey, session);
+    while (map.size > WARM_SESSIONS_PER_TASK) {
+      const oldestKey = map.keys().next().value!;
+      const oldest = map.get(oldestKey);
+      map.delete(oldestKey);
+      void oldest?.close().catch(() => {
+        // 待機上限を超えて追い出したセッションの終了失敗は無視する
+        return undefined;
+      });
+    }
+    this.warmSessions.set(t.id, map);
     t.capabilities = session.capabilities;
     if (session.info.name || session.info.version) this.push(t, { type: "status", text: [session.info.name, session.info.version].filter(Boolean).join(" ") });
     return session;
   }
 
-  private async turn(t: TaskRecord, session: AgentSession, text: string, attachments?: readonly PromptAttachment[]): Promise<void> {
-    t.status = "running";
-    delete t.error;
-    delete t.stopped;
-    this.touch(t);
-    const end = await session.prompt(text, attachments);
-    // 頼みが終われば、答えを待つ承認はもう無い（答えないまま残った求めには、解決を積んでおく。記録に答えのない求めを残さない）
+  private async turn(t: TaskRecord, session: AgentSession, signal: AbortSignal, text: string, attachments?: readonly PromptAttachment[], dispatchId?: number): Promise<void> {
+    const end = await this.guard.run(t.agent.id, async () => {
+      // ここからの中止は、動いている会話に直接届ける。
+      this.preparing.delete(t.id);
+      t.status = "running";
+      delete t.error;
+      delete t.stopped;
+      this.touch(t);
+      const plan = this.parentOf(t)?.plan;
+      const prompt = plan ? [text, plan.context, plan.shared].filter(Boolean).join("\n\n") : text;
+      const result = await session.prompt(prompt, attachments);
+      if (result.reason === "failed" && (dispatchId === undefined || this.activeDispatch.get(t.id) === dispatchId)) {
+        t.error = this.guard.recordError(t.agent.id, result.error) ?? result.error ?? "エージェントが失敗しました";
+      }
+      return result;
+    }, signal);
+    if (dispatchId !== undefined && this.activeDispatch.get(t.id) !== dispatchId) return;
     this.forgetPending(t);
-    if (end.reason === "failed") t.error = end.error ?? "エージェントが失敗しました";
-    await this.collect(t);
+    await this.collect(t, dispatchId);
+    if (dispatchId !== undefined && this.activeDispatch.get(t.id) !== dispatchId) return;
     if (end.reason === "cancelled" && t.changes.length === 0) t.status = "cancelled";
     else if (end.reason === "failed" && t.changes.length === 0) t.status = "failed";
     // 止めた案に変更が残っていれば、確認待ちのまま、止めたしるしを残す（画面が「中止するまでの変更」と「再実行」を出す）
     else if (end.reason === "cancelled") t.stopped = true;
+    if (end.reason !== "failed") {
+      const pKey = providerKeyOf(t.agent);
+      const turns = taskTurnsOf(t);
+      t.providerThreads = {
+        ...(t.providerThreads ?? {}),
+        [pKey]: {
+          turnCursor: turns.length,
+          name: t.agent.name,
+          ...(session.providerSessionId ? { sessionId: session.providerSessionId } : {}),
+        },
+      };
+    }
     this.touch(t);
     this.onSettled(t);
   }
 
   /** 変わったファイルを集めて、関門を流す。 */
-  private async collect(t: TaskRecord): Promise<void> {
+  private async collect(t: TaskRecord, dispatchId?: number): Promise<void> {
     const w = this.workcopy(t);
     if (!w) return;
     t.changes = changedFiles(w, this.host.assets);
@@ -1046,7 +1401,9 @@ export class TaskManager {
     else delete t.assetsTouched;
     t.status = "checking";
     this.touch(t);
-    t.gate = t.changes.length > 0 ? await this.host.gate(w.path, t.changes).catch((e: unknown) => ({ ok: false, check: { errors: 0, warnings: 0, items: [] }, tests: { files: 0, passed: 0, failed: 0, items: [] }, unreachable: [], error: e instanceof Error ? e.message : String(e) })) : null;
+    const gate = t.changes.length > 0 ? await this.host.gate(w.path, t.changes).catch((e: unknown) => ({ ok: false, check: { errors: 0, warnings: 0, items: [] }, tests: { files: 0, passed: 0, failed: 0, items: [] }, unreachable: [], error: e instanceof Error ? e.message : String(e) })) : null;
+    if (dispatchId !== undefined && this.activeDispatch.get(t.id) !== dispatchId) return;
+    t.gate = gate;
     t.status = "ready";
     this.touch(t);
   }
@@ -1081,8 +1438,8 @@ export class TaskManager {
       for (const real of [realOf(path, false), realOf(path, true)]) if (real && !roots.includes(real)) roots.push(real);
     }
     const s = assessApproval(e, roots);
-    // 文字の上では中でも、リンクを解くと作業コピーの外に出る編集は、外として尋ねる（実体のパスで比べる）
-    if (path && s.risk.level === "inside" && s.kind === "edit") {
+    // 読み書きのどちらも、リンクを解いて作業コピーの外に出る場合は確認する。
+    if (path && s.risk.level === "inside" && (s.kind === "edit" || s.kind === "read")) {
       const escaped = linkEscapes(e.paths ?? [], roots, path);
       if (escaped.length > 0) return { ...e, kind: s.kind, keys: [], risk: { level: "outside", reasons: escaped.map((p) => `outside:${p}`.slice(0, 200)).slice(0, 8) } };
     }
@@ -1120,11 +1477,13 @@ export class TaskManager {
 
   /** 依頼ごとの規則（同じ依頼のどの記録にあっても効く）。 */
   private requestRules(t: TaskRecord): ApprovalRule[] {
+    if (t.remote) return [];
     return this.threadTasks(threadOf(t)).flatMap((x) => x.approvalRules ?? []);
   }
 
   /** エージェントごとの規則（読めなければ規則なし）。 */
   private agentRules(t: TaskRecord): ApprovalRule[] {
+    if (t.remote) return [];
     try {
       return (this.host.approvalRules?.(t.agent.id) ?? []).filter((r) => !r.agent || r.agent === t.agent.id);
     } catch {
@@ -1226,17 +1585,39 @@ export class TaskManager {
   private save(t: TaskRecord): void {
     // 消した記録は書き戻さない
     if (this.tasks.get(t.id) !== t) return;
-    if (!existsSync(join(this.store, "tasks"))) mkdirSync(join(this.store, "tasks"), { recursive: true });
-    writeFileSync(join(this.store, "tasks", `${t.id}.json`), JSON.stringify(t));
+    const dir = join(this.store, "tasks");
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+    const tmp = join(dir, `.${t.id}.${process.pid}.${randomUUID().slice(0, 6)}.tmp`);
+    writeFileSync(tmp, JSON.stringify(t));
+    renameSync(tmp, join(dir, `${t.id}.json`));
+  }
+
+  private async dropProviderSession(id: string, pKey: string): Promise<void> {
+    const map = this.warmSessions.get(id);
+    const s = map?.get(pKey);
+    map?.delete(pKey);
+    if (map && map.size === 0) this.warmSessions.delete(id);
+    if (this.sessions.get(id) === s) this.sessions.delete(id);
+    const t = this.tasks.get(id);
+    if (t) this.forgetPending(t);
+    await s?.close().catch(() => {
+      // すでに終了しているプロセスの片付け失敗は無視する
+      return undefined;
+    });
   }
 
   private async closeSession(id: string): Promise<void> {
-    const s = this.sessions.get(id);
+    const active = this.sessions.get(id);
     this.sessions.delete(id);
+    const warm = this.warmSessions.get(id);
+    this.warmSessions.delete(id);
+    const all = new Set<AgentSession>();
+    if (active) all.add(active);
+    for (const s of warm?.values() ?? []) all.add(s);
     const t = this.tasks.get(id);
     if (t) this.forgetPending(t);
     else this.pending.delete(id);
     // 止めるときの失敗（もう終わっていた）は扱わない
-    await s?.close().catch(() => undefined);
+    await Promise.all([...all].map((s) => s.close().catch(() => undefined)));
   }
 }

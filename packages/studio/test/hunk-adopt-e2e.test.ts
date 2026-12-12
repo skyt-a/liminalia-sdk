@@ -40,6 +40,9 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("シナリオの中の差分
     expect(await first.locator(".cm-draft-add").textContent()).toBe("アカリ「一つ目の直し」");
     expect(await first.locator(".cm-draft-pick").getAttribute("aria-checked")).toBe("true");
     expect(await page.locator(".cm-line.cm-draft-del.is-cur").textContent()).toBe(FIRST);
+    await first.getByText("この変更をプレビュー", { exact: true }).click();
+    await first.getByText("元の画面に戻す", { exact: true }).click();
+    expect(await first.locator(".cm-draft-pick").getAttribute("aria-checked")).toBe("true");
     // 次の変更へ移ると、離れた二つ目の変更が見える所へ来る。そのチェックを外す
     await bar.locator(".review-bar-next").click();
     const second = page.locator(".cm-draft-hunk.cur", { hasText: "二つ目の直し" });

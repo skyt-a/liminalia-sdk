@@ -36,6 +36,11 @@ export interface SaveLoadOptions {
   ask(message: string, kind?: string): Promise<boolean>;
   notify(message: string): void;
   close(): void;
+  /**
+   * 画面の中でセーブとロードを切り替える（data-role="mode-save"・"mode-load" のボタンが働くようになる）。
+   * 書かなければ、そのボタンは外す（ゲーム中でなければセーブへは切り替えられない、など）。
+   */
+  switchMode?: ((mode: "save" | "load") => void) | undefined;
 }
 
 /**
@@ -165,7 +170,12 @@ export function createSaveLoad(templates: ScreenTemplates, o: SaveLoadOptions): 
 
   const view = templates.screen("saveload", {
     fields: { heading: isSave ? T.save : T.load },
-    roles: { close: o.close },
+    roles: {
+      close: o.close,
+      // 今のモードのボタンは押しても何もしない（選ばれている見た目は、外の要素の lm-save・lm-load から当てる）
+      "mode-save": o.switchMode ? () => (isSave ? undefined : o.switchMode!("save")) : null,
+      "mode-load": o.switchMode ? () => (isSave ? o.switchMode!("load") : undefined) : null,
+    },
     lists: { pages: tabs(), banner: banner(), slots: slots().map(card) },
   });
   const root = view.el;

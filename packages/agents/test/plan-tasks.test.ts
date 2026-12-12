@@ -195,11 +195,12 @@ describe("子の動かし方", () => {
     const t = await planned(m);
     m.planEdit(t.id, { jobs: asking(JOBS()), parallel: 4 });
     m.planStart(t.id, ASKING);
-    await until(m, t.id, () => kids(m, t.id).filter((x) => x.status === "waiting").length === 3);
+    // 同じエージェントを使うため、計画の並列数が 4 でも承認待ちに入るのは先に 2 件。
+    await until(m, t.id, () => kids(m, t.id).filter((x) => x.status === "waiting").length === 2);
     // 作者が、どの子の担当でもない先頭の説明を直す
     writeFileSync(join(root, "scenario", "start.lim"), startLim().replace("// 星を待つ丘", "// 星を待つ丘（作者の追記）"));
     for (const k of kids(m, t.id)) for (const e of k.events) if (e.type === "approval") m.answer(k.id, e.id, e.options.find((o) => o.kind === "allow_once")!.id);
-    // 先の二つが終わると、四つ目が始まる（承認を尋ねる設定なので、また答える）
+    // 枠が空いたら、残りの子の承認にも順に答える。
     const answered = new Set<string>();
     const done = await (async () => {
       for (;;) {
@@ -330,6 +331,18 @@ describe("子の動かし方", () => {
     expect(done.plan!.merge!.merged).toEqual([1, 2]);
     expect(done.status).toBe("ready");
     expect(readFileSync(join(done.workcopy!.path, "scenario", "start.lim"), "utf8")).not.toContain("古い天文台（直した）");
+
+    // 完了しているサブタスクの再実行は断る
+    await expect(m.planRetry(t.id, 1, DEFS)).rejects.toThrow(/失敗または中止したサブタスクだけ再実行できます/);
+
+    // 失敗したサブタスク 0 だけを再実行すると、それに依存していたサブタスク 3 も動き出し、全 4 件が統合される
+    const fixedDefs = new Map<string, PlanAgent>([["acp", ACP], ["broken", fake("broken", "fake-acp.mjs")]]);
+    await m.planRetry(t.id, 0, fixedDefs);
+    const retried = await until(m, t.id, (x) => x.plan!.phase === "done" && x.plan!.merge?.merged.length === 4);
+    expect(retried.plan!.merge!.merged).toEqual([0, 1, 2, 3]);
+    const mergedLim = readFileSync(join(retried.workcopy!.path, "scenario", "start.lim"), "utf8");
+    expect(mergedLim).toContain("古い天文台（直した）");
+    expect(mergedLim).toContain("約束です（直した）");
     await m.closeAll();
   });
 

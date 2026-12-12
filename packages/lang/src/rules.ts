@@ -201,6 +201,7 @@ export function checkProjectRules(input: RulesInput): Diagnostic[] {
         if (fadeCommands.includes(s.name)) st.fadedSinceText = true;
         if (s.name === "mask") st.masked = true;
         if (s.name === "mask-off") st.masked = false;
+        if (s.name === "scene-change") st.masked = (argOf(registry, s.name, s.args, "keep-mask") ?? registry.get(s.name)?.params["keep-mask"]?.default) === "true";
         // CG を出す（extra.cg の画像）
         const shown = cgShown(registry.get(s.name), s.args).shown.filter((c) => isCg?.(c.folder, c.image));
         if (shown.length > 0 && st.sprites.size > 0) {

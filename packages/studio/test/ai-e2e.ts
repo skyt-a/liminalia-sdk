@@ -112,22 +112,22 @@ export async function startStudio(o: {
   };
 }
 
-/** 上部のバーの「AI」のタブ（会話を広く表示する配分）を開き、真ん中の欄を返す。 */
+/** 左レールの「AI」（会話を広く表示する配分）を開き、真ん中の欄を返す。 */
 export async function openAiTab(page: Page): Promise<Locator> {
-  await page.locator(".topbar .tab-ai").click();
+  await page.locator(".rail .rail-ai").click();
   await page.waitForSelector(".desk.ai-wide .agents-pane.mid");
   return page.locator(".desk.ai-wide .agents-pane.mid");
 }
 
-/** 「シナリオ」のタブ（ふつうの配分）へ戻る。 */
+/** 「シナリオ」（ふつうの配分）へ戻る。 */
 export async function openScenarioTab(page: Page): Promise<void> {
-  await page.locator(".tabs-main .tab").first().click();
+  await page.locator('.rail button[aria-label="シナリオ"]').click();
   await page.waitForSelector(".desk:not(.ai-wide)");
 }
 
 /** 右の欄の AI を開き（開いていれば、そのまま）、その欄（.ai-col）を返す。 */
 export async function openAiSide(page: Page): Promise<Locator> {
-  const button = page.locator(".topbar-ai");
+  const button = page.locator('.script-tools button[aria-label="AI"]');
   if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
   const col = page.locator(".ai-col:visible");
   await col.waitFor();
@@ -136,9 +136,8 @@ export async function openAiSide(page: Page): Promise<Locator> {
 
 /** 入力欄の種類（相談、依頼）を選ぶ。scope は入力欄を含む要素。種類のボタンは、相談、依頼の順（表示の言語によらず、順で選ぶ）。 */
 export async function setKind(scope: Locator | Page, kind: "consult" | "task"): Promise<void> {
-  const cmp = scope.locator(".agents-cmp").first();
-  await cmp.locator(".agents-kind .agents-seg").nth(kind === "consult" ? 0 : 1).click();
-  await scope.locator(`.agents-cmp[data-kind="${kind}"]`).first().waitFor();
+  if (kind === "consult") throw new Error("自由入力の相談モードは廃止され、依頼に一本化されました");
+  await scope.locator(`.agents-cmp[data-kind="task"]`).first().waitFor();
 }
 
 /**

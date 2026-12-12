@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TimerGate, type Timers } from "../src/studio-stage.ts";
+import { StudioSourceCache, TimerGate, type Timers } from "../src/studio-stage.ts";
 
 /** vitest の偽の時計に、requestAnimationFrame（16ms ごと）を足したもの。 */
 function fakeTimers(): Timers {
@@ -97,5 +97,27 @@ describe("止められるタイマー", () => {
     expect(calls).toEqual(["投げる", "止め直す", "残り"]);
     // 投げたものは、あとで投げ直す
     expect(() => vi.runOnlyPendingTimers()).toThrow("x");
+  });
+});
+
+describe("StudioSourceCache", () => {
+  it("同じファイルかつ版ハッシュが一致するときだけキャッシュを返し、版不明や別ファイルでは古いキャッシュを使わない", () => {
+    const cache = new StudioSourceCache();
+    cache.set("chapter1", "old text", "chapter1", "hash-v1");
+
+    expect(cache.get("chapter1", "chapter1", "hash-v1")).toBe("old text");
+    // 版ハッシュが変わった・空になった・別ファイルの場合はキャッシュを使わない
+    expect(cache.get("chapter1", "chapter1", "hash-v2")).toBeNull();
+    expect(cache.get("chapter1", "chapter1", "")).toBeNull();
+    expect(cache.get("chapter1", "chapter2", "hash-v1")).toBeNull();
+
+    // 版不明で取得したときは古いエントリを消す
+    cache.set("chapter1", "fresh text", "chapter1", "");
+    expect(cache.get("chapter1", "chapter1", "hash-v1")).toBeNull();
+
+    cache.set("chapter1", "v2 text", "chapter1", "hash-v2");
+    expect(cache.get("chapter1", "chapter1", "hash-v2")).toBe("v2 text");
+    cache.invalidate("chapter1");
+    expect(cache.get("chapter1", "chapter1", "hash-v2")).toBeNull();
   });
 });

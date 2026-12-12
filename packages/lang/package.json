@@ -1,6 +1,6 @@
 {
   "name": "@liminalia/lang",
-  "version": "0.13.2",
+  "version": "0.14.0",
   "private": true,
   "type": "module",
   "description": "新形式シナリオ（.lim）の構文解析・式・命令レジストリ・検査",
@@ -13,7 +13,7 @@
     "./line-syntax": "./src/line-syntax.ts"
   },
   "dependencies": {
-    "@liminalia/sdk": "0.13.2"
+    "@liminalia/sdk": "0.14.0"
   },
   "repository": {
     "type": "git",

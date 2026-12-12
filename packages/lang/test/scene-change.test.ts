@@ -164,9 +164,10 @@ describe("@mask の塊を @scene-change に（scene-change-candidate）", () => 
     const [timing] = run(text, { "scene-change": { "hide-at": "start", "hide-fade": "300ms" } });
     expect(fixed(text, timing!)).toContain("hide-at=covered hide-fade=0ms");
     expect(run(text, { "scene-change": { "hide-who": "ユイ" } })).toEqual([]);
-    const [defaults] = run(text, { "scene-change": { "hide-chara": "false", "hide-window-at": "start" } });
+    const [defaults] = run(text, { "scene-change": { "hide-chara": "false", "hide-window-at": "start", "keep-mask": "true" } });
     expect(fixed(text, defaults!)).toContain("hide-chara=true");
     expect(fixed(text, defaults!)).toContain("hide-window-at=covered");
+    expect(fixed(text, defaults!)).toContain("keep-mask=false");
   });
 
   it("書いたあとに行が変わっていれば当てない", () => {

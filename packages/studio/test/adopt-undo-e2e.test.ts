@@ -125,7 +125,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("反映の「元に戻す」
       const open = page.locator(".open-reviews");
       await open.waitFor({ timeout: 60_000 });
       await open.locator(".open-reviews-fix").click();
-      const col = page.locator("aside.right .ai-col");
+      const col = page.locator(".ai-col:visible");
       await col.locator(".agents-tgt-comments").waitFor({ timeout: 10_000 });
       // 対象のタグは、コメント、その場所（シーン）の順の実線のタグ（画面案「コメントをまとめて依頼」）。破線のタグは出ない
       expect(await col.locator(".agents-cmp-chips .agents-tgt").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.target))).toEqual(["comments", "fixed"]);

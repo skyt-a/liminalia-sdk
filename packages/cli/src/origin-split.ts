@@ -120,9 +120,7 @@ export function originSplit(): OriginSplit {
         if (req.headers[LAN_PROXY_HEADER] === "1" && /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(req.socket.remoteAddress ?? "") && !crossOrigin(req)) {
           // スマホから頼まれた撮影・計測も、この機械の中でゲームの番号を開く
           req.headers[GAME_BASE_HEADER] = `http://127.0.0.1:${gamePort}`;
-          // AI に任せる口（手元のコマンドを起動する）は、この機械の制作画面からだけ。スマホには、許可表（studio の phone-agents.ts）にある
-          // 承認への答え、変更の確認、反映、案の破棄、止めるの狭い口（/agents/phone/…）だけを、method と path の完全一致で通す。
-          // 頼みを始める、相談、続けて頼む、チェックのし直し、エージェントの追加は通さない。表に書いていない口は、通さない
+          // LAN と外出先の中継には許可表を適用する。共通 API の操作や本文は Studio サーバーで確認する。
           if (isAgentsPath(path) && !phoneAgentsAllowed(method, path)) return deny(res);
           return next();
         }

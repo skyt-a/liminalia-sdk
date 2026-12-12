@@ -279,6 +279,8 @@ export const TEXT_EN: UiText = {
     windowSizeDefault: "Default",
     confirm: "Confirmation messages",
     hideCursor: "Hide the idle mouse cursor",
+    hideCursor5: "5 s",
+    hideCursor10: "10 s",
     windowed: "Window",
     fullscreen: "Fullscreen",
     skip: "Skip",

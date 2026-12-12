@@ -7,6 +7,7 @@ import type { ConsultSession } from "@liminalia/agents";
 import { DEFAULT_AVOID_ENDINGS, type StoryMap } from "@liminalia/lang";
 import type { RuntimeOptions, StageState } from "@liminalia/runtime";
 import {
+  PLAYTEST_DEFAULT_MAX_RETRIES,
   PLAYTEST_EVAL_AXES,
   PLAYTEST_FINDING_KINDS,
   PLAYTEST_GRADES,
@@ -710,7 +711,7 @@ export class PlaytestRunner {
       ...(o.goal ? { goal: o.goal } : {}),
       ...(o.mode ? { mode: o.mode } : {}),
       ...(o.goalStrategy ? { goalStrategy: o.goalStrategy } : {}),
-      ...(o.maxRetries !== undefined ? { maxRetries: o.maxRetries } : {}),
+      ...(o.maxRetries !== undefined ? { maxRetries: o.maxRetries } : (o.mode ?? (o.goal ? "goal" : "blind")) === "blind" ? { maxRetries: PLAYTEST_DEFAULT_MAX_RETRIES } : {}),
       ...(o.priorKnowledge ? { priorKnowledge: o.priorKnowledge } : {}),
       pages: [], reactions: [], choices: [], turns: [], final: null, hashes: {},
     };

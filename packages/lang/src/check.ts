@@ -489,7 +489,21 @@ export function check(script: Script, context: CheckContext = {}): Diagnostic[] 
     for (const node of content) {
       if (node.kind === "command" && node.name === "html") {
         report("error", "html-inline", line, "@html は本文の中には書けません", { hint: "@html の行と @end の行のあいだに HTML を書きます" });
-      } else if (node.kind === "command") checkCommand(node.name, node.args, line, locals, node.column);
+      } else if (node.kind === "command") {
+        // after= はどの本文中の命令にも書ける予約された引数（ページの開始からの時間で実行を遅らせる）。命令自体の引数ではないので分けて確かめる
+        const afters = node.args.filter((a) => a.key === "after");
+        for (const a of afters) {
+          if (a.value.kind === "expr") checkExpr(a.value.expr, line, locals);
+          else if (a.value.kind !== "duration" && a.value.kind !== "number") {
+            report("error", "bad-value", line, `after: 時間は 300ms・1.5s のように書きます`, { column: a.column });
+          } else if (a.value.kind === "duration" && a.value.ms < 0) {
+            report("error", "bad-value", line, `after: 負の時間は指定できません`, { column: a.column });
+          }
+        }
+        if (afters.length > 1) report("error", "duplicate-param", line, `after が二回指定されています`, { column: afters[1]!.column });
+        const args = afters.length === 0 ? node.args : node.args.filter((a) => a.key !== "after");
+        checkCommand(node.name, args, line, locals, node.column);
+      }
       else if (node.kind === "value") checkExpr(node.expr, line, locals);
       else if (node.kind === "style" || node.kind === "color" || node.kind === "speed" || node.kind === "size" || node.kind === "mark" || node.kind === "fx" || node.kind === "emphasis" || node.kind === "variants") checkInline(node.children, line, locals);
     }
@@ -568,6 +582,11 @@ export function check(script: Script, context: CheckContext = {}): Diagnostic[] 
         if (!(name in spec.params) && name === "if") {
           // 行の if=(式) は構文解析が外す。ここに来るのは本文の中の {@…} と @with の行
           report("error", "bad-guard", line, "if= はコマンドの行にだけ書けます（本文の中の {@…} と @with には書けません）", { column: a.column, hint: "@if 〜 @end で囲みます" });
+          continue;
+        }
+        if (!(name in spec.params) && name === "after") {
+          // 本文の中では検査の前に分けて確かめるので、ここに来るのはコマンドの行と @with の行
+          report("error", "bad-inline-after", line, "after= は本文の中の命令（{@…}）にだけ書けます", { column: a.column, hint: "行の命令を時間で遅らせることはできません" });
           continue;
         }
         if (!(name in spec.params)) {

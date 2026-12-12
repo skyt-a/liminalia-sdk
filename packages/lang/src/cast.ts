@@ -63,12 +63,19 @@ export interface CastModel {
 }
 
 /**
- * パーツ合成の層（体、衣装、顔、目、口、眉、頬染めなど）。並びの先が下。絵はどれも同じ大きさのキャンバス（PSD の書き出しと同じ）で描く。
+ * パーツ合成の層で選べる絵。characters からのパスだけで書くか、{ image, x, y } で書く。
+ * x・y は重ねる位置（合成するキャンバスの左上からの px。省くと 0）。パーツの絵を切り詰めて描いたときに、体に対する位置をここで合わせる。
+ */
+export type CastLayerImage = string | { image: string; x?: number; y?: number };
+
+/**
+ * パーツ合成の層（体、衣装、顔、目、口、眉、頬染めなど）。並びの先が下。絵はどれも同じ大きさのキャンバス（PSD の書き出しと同じ）で描くか、
+ * 切り詰めた絵に options の x・y で位置を持たせる。
  */
 export interface CastLayer {
   name: string;
-  /** 選べる絵の名前 → characters からのパス。 */
-  options: Record<string, string>;
+  /** 選べる絵の名前 → characters からのパス（{ image, x, y } でも書ける）。 */
+  options: Record<string, CastLayerImage>;
   /** 差分が書かなかったときに使う絵の名前（省くと、その層は出さない）。 */
   default?: string;
 }
@@ -194,17 +201,24 @@ export function resolveVariant(entry: CastEntry, appearance: string, variant: st
   return { appearance: key, variant: { ...base, parts } };
 }
 
-/** パーツ合成の差分の層の絵（characters からのパス。下から順）。パーツ合成でなければ null。 */
-export function variantLayers(appearance: CastAppearance | undefined, variant: CastVariant): string[] | null {
+/** パーツ合成の差分の層の絵と置き場（characters からのパスと、キャンバスの左上からの px。下から順）。パーツ合成でなければ null。 */
+export function variantPlacements(appearance: CastAppearance | undefined, variant: CastVariant): { path: string; x: number; y: number }[] | null {
   const layers = appearance?.layers;
   if (!variant.parts || !layers?.length) return null;
-  const out: string[] = [];
+  const out: { path: string; x: number; y: number }[] = [];
   for (const layer of layers) {
     const pick = variant.parts[layer.name] ?? layer.default;
-    const path = pick ? layer.options[pick] : undefined;
-    if (path) out.push(path);
+    const option = pick ? layer.options[pick] : undefined;
+    if (!option) continue;
+    if (typeof option === "string") out.push({ path: option, x: 0, y: 0 });
+    else out.push({ path: option.image, x: option.x ?? 0, y: option.y ?? 0 });
   }
   return out;
+}
+
+/** パーツ合成の差分の層の絵（characters からのパス。下から順）。パーツ合成でなければ null。 */
+export function variantLayers(appearance: CastAppearance | undefined, variant: CastVariant): string[] | null {
+  return variantPlacements(appearance, variant)?.map((p) => p.path) ?? null;
 }
 
 /** 差分の一覧や大きさの目安にする絵（image、無ければパーツ合成の一番下の層）。 */
@@ -338,8 +352,16 @@ export function castProblems(cast: Readonly<Record<string, unknown>>): { who: st
         if (!Array.isArray(layers)) out.push({ who, message: `キャラクター ${who} の ${key} の layers は層の配列で書きます` });
         else {
           for (const [i, l] of layers.entries()) {
-            const ok = !!l && typeof l === "object" && typeof l.name === "string" && l.name !== "" && !!l.options && typeof l.options === "object" && Object.values(l.options).every((p) => typeof p === "string" && p !== "");
-            if (!ok) out.push({ who, message: `キャラクター ${who} の ${key} の layers の ${i + 1} 番目は { name, options: { 絵の名前: パス } } で書きます` });
+            const okOption = (p: unknown): boolean => {
+              if (typeof p === "string") return p !== "";
+              if (!p || typeof p !== "object" || Array.isArray(p)) return false;
+              const o = p as { image?: unknown; x?: unknown; y?: unknown };
+              return typeof o.image === "string" && o.image !== ""
+                && (o.x === undefined || (typeof o.x === "number" && Number.isFinite(o.x)))
+                && (o.y === undefined || (typeof o.y === "number" && Number.isFinite(o.y)));
+            };
+            const ok = !!l && typeof l === "object" && typeof l.name === "string" && l.name !== "" && !!l.options && typeof l.options === "object" && Object.values(l.options).every(okOption);
+            if (!ok) out.push({ who, message: `キャラクター ${who} の ${key} の layers の ${i + 1} 番目は { name, options: { 絵の名前: パスか { image, x, y } } } で書きます` });
             else if (l.default !== undefined && !Object.hasOwn(l.options, l.default)) out.push({ who, message: `キャラクター ${who} の ${key} の層 ${l.name} の default ${l.default} という絵はありません`, hint: Object.keys(l.options).join(" / ") });
           }
         }

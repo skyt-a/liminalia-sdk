@@ -302,6 +302,8 @@ export const TEXT = {
     windowSizeDefault: "標準",
     confirm: "確認のメッセージ",
     hideCursor: "動かさないマウスのカーソルを隠す",
+    hideCursor5: "5 秒",
+    hideCursor10: "10 秒",
     windowed: "ウィンドウ",
     fullscreen: "フルスクリーン",
     skip: "スキップの対象",

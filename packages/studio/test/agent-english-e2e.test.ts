@@ -63,7 +63,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("英語の表示で、記録
       // 承認のブロックと、入力欄も英語で出る
       const approval = (await mid.locator(".agent-approval").textContent()) ?? "";
       expect(approval).not.toMatch(JAPANESE);
-      expect(await mid.locator(".agents-cmp-wrap .agents-kind").textContent()).not.toMatch(JAPANESE);
+      expect(await mid.locator(".agents-cmp-wrap .agents-send").textContent()).not.toMatch(JAPANESE);
       expect(errors).toEqual([]);
     } finally {
       await page.close();

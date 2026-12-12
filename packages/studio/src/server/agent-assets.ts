@@ -3,7 +3,7 @@ import { constants, open, type FileHandle } from "node:fs/promises";
 import { containedPath } from "@liminalia/project/contained-path";
 import { extname, join, relative, sep } from "node:path";
 import { assetsTouched, diffAssets, openWorkcopy, readAdopted, textFiles, workcopyAssets, writeAdopted, type AdoptResult, type AdoptRewrite, type Workcopy } from "@liminalia/agents";
-import type { AssetAdoptRequest, AssetAdoptResult, AssetChange, AssetChangeList, AssetMedia, AssetSkipReason } from "@liminalia/editor/asset-change-types";
+import type { AssetAdoptItem, AssetAdoptRequest, AssetAdoptResult, AssetChange, AssetChangeList, AssetMedia, AssetSkipReason } from "@liminalia/editor/asset-change-types";
 import { matchLines } from "@liminalia/editor/line-diff";
 import { rewriteAssetInScript } from "@liminalia/editor/name-rename";
 import { assetReferences, MEDIA_EXTENSIONS, MEDIA_TYPES, projectMacros } from "@liminalia/lang";
@@ -220,6 +220,23 @@ export function listAssetChanges(c: AssetContext, uses = true, cache?: DraftAsse
   // 新しい素材、同じ名前があるもの、の順（それぞれ名前順）
   items.sort((a, b) => Number(a.existing !== null) - Number(b.existing !== null) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return { linked: false, touched: [], removed: diff.removed, items, ...(uses ? { draftUses: Object.fromEntries([...draft].map(([key, v]) => [key, v.count])) } : {}) };
+}
+
+/**
+ * 確認カードの「すべて反映」で、台本といっしょに反映する素材の選び。
+ * 新しく追加された競合のない素材はそのまま足し、作業コピーを作った時点の素材を書き換えたものは、作者があとから変えていなければ
+ * 同じパスへ上書きする（素材の画面の既定と同じ。元の素材はごみ箱へ残る）。同じ名前の追加、作者も変えた素材、作成時の一覧がなく
+ * 書き換えか確かめられない素材は、どちらを残すかを作者に選ばせるため、ここでは反映しない。
+ */
+export function automaticAssetAdoptItems(c: AssetContext): AssetAdoptItem[] {
+  const list = listAssetChanges(c, false);
+  if (list.linked) return [];
+  return list.items.flatMap((i) => {
+    if (i.adopted || i.refused) return [];
+    if (i.status === "added" && i.existing === null && !i.unsure) return [{ path: i.path }];
+    if (i.status === "modified" && i.existing !== null && !i.authorChanged && !i.unsure) return [{ path: i.path, conflict: "replace-original" as const }];
+    return [];
+  });
 }
 
 /** 見本にする素材（作業コピーの、画像と音のファイル）。見つからない、外を指す、記号リンク、画像と音のほかの種類は断る。 */

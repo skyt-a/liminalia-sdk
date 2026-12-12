@@ -19,9 +19,24 @@ describe("頼みの読み取り", () => {
     const rehearsal = { mode: "chat", message: "待ち合わせ", from: 3, to: 3, rehearsal: ["a", "b"] };
     expect(parseConsultRequest({ ...base, ...rehearsal }).rehearsal).toEqual(["a", "b"]);
     expect(parseConsultRequest({ ...base, ...rehearsal, to: 4 }).to).toBe(4);
+    expect(
+      parseConsultRequest({
+        ...base,
+        ...rehearsal,
+        rehearsalMode: "separate",
+        rehearsalAgents: { b: { id: "claude", options: { model: "sonnet" } } },
+        requestId: "req-1234",
+      }),
+    ).toMatchObject({
+      rehearsalMode: "separate",
+      rehearsalAgents: { b: { id: "claude", options: { model: "sonnet" } } },
+      requestId: "req-1234",
+    });
     bad({ ...rehearsal, rehearsal: ["a", "a"] }, REHEARSAL_REQUEST);
     bad({ ...rehearsal, from: 4, to: 3 }, REHEARSAL_REQUEST);
     bad({ ...rehearsal, agents: ["codex", "claude"] }, REHEARSAL_REQUEST);
+    bad({ ...rehearsal, rehearsalMode: "single", rehearsalAgents: { b: "claude" } }, REHEARSAL_REQUEST);
+    bad({ ...rehearsal, rehearsalMode: "separate", rehearsalAgents: { unknown: "claude" } }, REHEARSAL_REQUEST);
   });
   it("操作と自由な相談を読み、使わない項目は持たない", () => {
     expect(parseConsultRequest(base)).toEqual({ mode: "action", action: "continue", file: "start", from: 3, to: 4, blind: false, agents: ["codex"] });

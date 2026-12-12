@@ -24,6 +24,12 @@ export interface ScreenScriptApi {
   render(part: string, item?: { fields?: Readonly<Record<string, string | number | undefined>>; roles?: Readonly<Record<string, () => void>>; state?: Readonly<Record<string, boolean | string | undefined>> }): HTMLElement;
   /** 標準の文言（strings.ts の TEXT の鍵。WebPlugin.texts で替えたもの、遊ぶ人の言語のもの）。無ければ undefined。 */
   text(key: string): string | undefined;
+  /**
+   * システムの操作を実行する（"save"、"load"、"backlog"、"config"、"title"、"menu" など SYSTEM_ACTIONS の名前。
+   * 作品の画面を開く "screen:<名前>" も）。タイトルへ戻る・終了など、画面を閉じる操作はエンジンが画面を畳んでから行う。
+   * その操作がいま使えなければ false。
+   */
+  perform(action: string): boolean;
 }
 
 /** 画面の JS の形（export default）。閉じるときに片付けるものがあれば、関数を返す。 */

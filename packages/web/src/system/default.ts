@@ -1,7 +1,7 @@
 import { achievementGoals, endingKinds, endingRef, endingValueText, mapProjectTexts, OTHER_ENDING, pageKeys, parse, type ChapterInfo, type Diagnostic, type ExtraChapter, type ExtraReplay, type Flow, type FlowScene, type Script } from "@liminalia/lang";
 import { argOrigin, equals, initialStage, projectRuntimeOptions, Runtime, saveProblem, type PresentEvent, type ProgramCache, type RunResult, type SaveData, type Sprite, type StageState, type Value } from "@liminalia/runtime";
 import type { DomHost } from "../dom-host.ts";
-import { screenActionName, type DefineScreenOptions, type ScreenAction } from "../plugin.ts";
+import { screenActionName, SYSTEM_ACTIONS, type DefineScreenOptions, type ScreenAction } from "../plugin.ts";
 import type { BacklogEntry, BacklogScreenApi, ConfigScreenApi, ConfirmScreenApi, EndingScreenApi, ExtraScreenApi, FlowchartScreenApi, HelpScreenApi, ImportData, ItemsScreenApi, LoadFrom, MenuScreenApi, SaveLoadScreenApi, ScreenContent, ScreenHandle, ScreenLifecycle, ScreenOptions, SeedSave, StandardScreens, SlotInfo, SystemController, SystemEnv, SystemEvent, SystemFactory, SystemRequest, SystemStatus, PlayerProject } from "../plugin.ts";
 import { relocatedLine } from "./reload-here.ts";
 import { Backlog, entryName, plainText, REWIND_IN_SAVE, spokenText, voiceSpeakers, type LogEntry } from "./backlog.ts";
@@ -24,7 +24,7 @@ import { saveFile } from "./download.ts";
 import { appearanceKey, autosaveSlotCount, autosaveTimings, chapterOf, quickSlotCount, backlogPages, UI_KEY_ACTIONS, baseVariant, DEFAULT_MENU_BAR_ITEMS, ITEMS_KEY, resolveTitle, resolveKeys, saveSlotCount, systemVoiceEntries, uiSpace, type UiKeyAction, type UiVoiceEntry } from "@liminalia/lang";
 import { pickSystemVoice, systemCondition, systemVoiceCharacters } from "./system-voice.ts";
 import { Session, type SessionOwner } from "./session.ts";
-import { autoDelay, configureSettings, DUCK_LEVEL, PAD_BUTTONS, mergeSettings, normalizeSettings, playerTextEdge, PLAYER_FONTS, settingsDefaults, SKIP_PAGE_MS, type InactiveAction, type Settings, type SettingsPatch } from "./settings.ts";
+import { autoDelay, configureSettings, DUCK_LEVEL, PAD_BUTTONS, mergeSettings, normalizeSettings, playerTextEdge, fontFamilyOf, settingsDefaults, SKIP_PAGE_MS, type InactiveAction, type Settings, type SettingsPatch } from "./settings.ts";
 import { fullscreen } from "./fullscreen.ts";
 import { detectPlatform } from "../platform.ts";
 import { canQuitApp, keepAwake, quitApp } from "../native.ts";
@@ -68,9 +68,6 @@ async function copyToClipboard(text: string): Promise<boolean> {
 
 /** コンフィグで確認を省いても、尋ねるもの（セーブの削除・読み込み・引き継ぎ・止まったときの記録を送る）。 */
 const ALWAYS_CONFIRM: ReadonlySet<string> = new Set(["delete", "import", "carry", "crash-report", "analytics"]);
-/** カーソルを隠すまで、マウスを動かさずにいる時間（ミリ秒）。 */
-const CURSOR_IDLE_MS = 3000;
-
 /**
  * 既定のシステム画面。作品のプラグインがシステム画面を差し替えないときに使う。
  *
@@ -796,6 +793,8 @@ class DefaultSystem implements SystemController, SessionOwner {
       logo: t?.logo ? asset("images", t.logo) : "",
       showName: t?.showName !== false,
       canLoad: this.latestSave() !== null,
+      jump: (target) => void this.newGameAt(target),
+      fields: this.systemFields(),
       roles: {
         start: said("start", () => void this.newGame()),
         load: said("load", () => {
@@ -803,6 +802,10 @@ class DefaultSystem implements SystemController, SessionOwner {
           if (resume && latest !== null) void this.loadFrom(latest);
           else this.openSaveLoad("load");
         }),
+        resume: this.latestSave() !== null ? said("load", () => {
+          const latest = this.latestSave();
+          if (latest !== null) void this.loadFrom(latest);
+        }) : null,
         extra: this.hasExtra() ? said("extra", () => this.openExtra()) : null,
         flowchart: this.hasFlowchart() ? said("flowchart", () => void this.openFlowchart()) : null,
         config: said("config", () => this.openConfig()),
@@ -823,6 +826,32 @@ class DefaultSystem implements SystemController, SessionOwner {
     this.resetPlayTime();
     this.enterGame();
     this.run(rt, this.startTranslated(rt, this.env.project.entry));
+  }
+
+  /**
+   * タイトルの章ボタンなど（data-role="jump:<ファイル>#<ラベル>"）: 新しいプレイをその位置から始める。
+   * 全セーブ共通の変数（system.…）は start が引き継ぐので、章の開放の印は残る。
+   */
+  private async newGameAt(target: string): Promise<void> {
+    this.closeAllScreens();
+    const rt = this.createRuntime();
+    await this.emit({ type: "start", runtime: rt });
+    if (this.runtime !== rt) return;
+    this.removeTitle();
+    this.stayOnEnd = false;
+    this.resetPlayTime();
+    this.enterGame();
+    this.run(rt, this.startTranslated(rt, target));
+  }
+
+  /** タイトルの型の data-if・data-field に渡す全セーブ共通の変数（system.<名前>。真偽は 1・0 に直す。並びや組は渡さない）。 */
+  private systemFields(): Record<string, string | number | undefined> {
+    const out: Record<string, string | number | undefined> = {};
+    for (const [k, v] of Object.entries(this.system)) {
+      if (typeof v === "boolean") out[`system.${k}`] = v ? 1 : 0;
+      else if (typeof v === "string" || typeof v === "number") out[`system.${k}`] = v;
+    }
+    return out;
   }
 
   /**
@@ -2512,6 +2541,12 @@ class DefaultSystem implements SystemController, SessionOwner {
   /** 画面の型（標準の型に、作品の ui.templates を重ねたもの。docs/design/screen-templates.md）。作品の型は開くたびに今のものを重ねる。 */
   private templatesNow() {
     screenTemplates.setAuthor(this.env.project.templates);
+    // 画面の JS の api.perform: メニューや帯と同じ操作を画面の中から起こす（SYSTEM_ACTIONS と screen:<名前>）
+    screenTemplates.perform = (action) => {
+      if (!(SYSTEM_ACTIONS as readonly string[]).includes(action) && !action.startsWith("screen:")) return false;
+      void this.act(action as MenuEntry);
+      return true;
+    };
     return screenTemplates;
   }
 
@@ -2545,8 +2580,8 @@ class DefaultSystem implements SystemController, SessionOwner {
 
   /** はい／いいえを尋ねる（Esc・右クリックは「いいえ」）。kind は作品の確かめの画面に渡す種類。描画の側からは RenderSystem.ask。 */
   async ask(message: string, kind = "confirm"): Promise<boolean> {
-    // コンフィグで確認を省いている（消す・読み込む・送るなど、取り返しのつかないものと同意は省かない）
-    if (!this.prefs.confirm && !ALWAYS_CONFIRM.has(kind)) return true;
+    // コンフィグで確認を省いている（消す・読み込む・送るなど、取り返しのつかないものと同意は省かない）。種類ごとに省くこともできる
+    if ((!this.prefs.confirm || this.prefs.confirmOff.includes(kind)) && !ALWAYS_CONFIRM.has(kind)) return true;
     this.sayVoice(this.env.project.ui?.systemVoice?.confirm);
     // プラグインの screens.confirm（TypeScript の口）が先。無ければ画面の型（作品の ui.templates.confirm を標準に重ねたもの）
     const custom = this.env.screens?.confirm;
@@ -2622,6 +2657,12 @@ class DefaultSystem implements SystemController, SessionOwner {
           ask: (m, kind) => this.ask(m, kind),
           notify: (m) => toast(this.layer, m),
           close: () => screen.close(),
+          // ゲームの中なら、画面の中でセーブとロードを切り替えられる（閉じて開き直す）
+          switchMode: this.mode === "game" ? (next) => {
+            if (next === mode) return;
+            screen.close();
+            this.openSaveLoad(next);
+          } : undefined,
         });
         const screen = this.openStandard(mode, made.el);
         this.whenGone(screen, made.dispose);
@@ -3746,6 +3787,7 @@ class DefaultSystem implements SystemController, SessionOwner {
           ...(this.env.project.ui?.settings?.samples ? { sample: (kind: "bgm" | "se" | "voice") => this.playSample(kind) } : {}),
           // 既読の文の色を作品が決めているか、話者ごとの声の音量にまだ聞いていない人物も並べるか（ui.settings.voiceSpeakers）
           readColor: !!this.env.project.ui?.text?.readColor,
+          fontFamilies: (this.env.project.ui?.fonts ?? []).map((f) => f.family),
           ...(this.env.project.ui?.settings?.voiceSpeakers === "all" || this.env.project.ui?.settings?.voiceSpeakers === "masked" ? { speakers: { all: this.env.speakers ?? [], masked: this.env.project.ui.settings.voiceSpeakers === "masked" } } : {}),
           // 遊ばれ方の統計（作品が build.analytics を書いたときだけ）
           ...(this.env.project.analytics && !import.meta.hot ? { analytics: { get: () => analyticsConsent(this.env.project.id) === true, set: (on: boolean) => setAnalyticsConsent(this.env.project.id, on) } } : {}),
@@ -3883,7 +3925,7 @@ class DefaultSystem implements SystemController, SessionOwner {
     if (!this.prefs.hideCursor) return;
     this.cursorTimer = window.setTimeout(() => {
       if (this.mode === "game" && !this.screen) stage.classList.add("lm-cursor-idle");
-    }, CURSOR_IDLE_MS);
+    }, this.prefs.hideCursor);
   }
 
   /** 今のウィンドウの大きさ（設定の値。変わったときだけデスクトップ版に頼む）。 */
@@ -3929,8 +3971,12 @@ class DefaultSystem implements SystemController, SessionOwner {
     style.setProperty("--lm-text-scale", String(uiTextScale));
     // 大きな文字では、システム画面の並べ方を詰める（default.css の lm-text-large）
     this.host.stage.classList.toggle("lm-text-large", uiTextScale > 1.05);
-    if (this.prefs.font && PLAYER_FONTS[this.prefs.font]) style.setProperty("--player-font", `${PLAYER_FONTS[this.prefs.font]}, var(--font-fallback)`);
-    else style.removeProperty("--player-font");
+    {
+      const families = (this.env.project.ui?.fonts ?? []).map((f) => f.family);
+      const family = fontFamilyOf(this.prefs.font, families);
+      if (family) style.setProperty("--player-font", `${family}, var(--font-fallback)`);
+      else style.removeProperty("--player-font");
+    }
     // 本文の行間（作品の行間に掛ける）と文字の縁（作品の影と縁取りの代わり）
     if (this.prefs.lineSpacing !== 100) style.setProperty("--player-line-spacing", String(this.prefs.lineSpacing / 100));
     else style.removeProperty("--player-line-spacing");

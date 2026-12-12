@@ -44,7 +44,15 @@ function layerRoot(ctx: RenderContext): HTMLDivElement {
 }
 
 export function imageLayer(ctx: RenderContext, name: string): HTMLDivElement {
+  // fg0 は立ち絵のレイヤーそのもの。画像は立ち絵と同じ重なり順の中に置く（zindex と @chara の z が入れ子に並ぶ）。
+  // 取り出すときは layerItems が立ち絵の要素（.sprite など）を外す
+  if (name === "fg0") return ctx.layers.sprites;
   return layerRoot(ctx).querySelector<HTMLDivElement>(`:scope > [data-layer="${name}"]`)!;
+}
+
+/** 立ち絵のレイヤーの中の、画像のレイヤーの項目（立ち絵と、その演出の要素は外す）。 */
+function fg0Images(scope: HTMLDivElement): HTMLElement[] {
+  return ([...scope.children] as HTMLElement[]).filter((el) => !el.classList.contains("sprite") && el.dataset.snapshot === undefined && el.dataset.dissolve === undefined);
 }
 
 /**
@@ -52,13 +60,14 @@ export function imageLayer(ctx: RenderContext, name: string): HTMLDivElement {
  * 状態に残らない一時的なもの（data-transient を付けたもの）は除く。
  */
 export function layerItems(ctx: RenderContext, name: string): HTMLElement[] {
-  return ([...imageLayer(ctx, name).children] as HTMLElement[]).filter((el) => el.dataset.transient === undefined);
+  const all = name === "fg0" ? fg0Images(imageLayer(ctx, name)) : ([...imageLayer(ctx, name).children] as HTMLElement[]);
+  return all.filter((el) => el.dataset.transient === undefined);
 }
 
 /** TyranoScript のレイヤー一つ分に当たる要素（fg0 は立ち絵の層も含む）。 */
 export function layerTargets(ctx: RenderContext, name: string): HTMLElement[] {
   if (name === "base") return [ctx.layers.background];
-  if (name === "fg0") return [ctx.layers.sprites, imageLayer(ctx, "fg0")];
+  if (name === "fg0") return [ctx.layers.sprites];
   return [imageLayer(ctx, name)];
 }
 
@@ -137,9 +146,9 @@ async function freeImage(ctx: RenderContext, a: Args, wait: boolean): Promise<vo
     els = [...ctx.layers.background.children] as HTMLElement[];
   } else if (only) {
     // その名前の画像だけ（@image name=）
-    els = ([...imageLayer(ctx, name).children] as HTMLElement[]).filter((el) => el.dataset.name === only);
+    els = (name === "fg0" ? fg0Images(imageLayer(ctx, name)) : ([...imageLayer(ctx, name).children] as HTMLElement[])).filter((el) => el.dataset.name === only);
   } else {
-    els = [...imageLayer(ctx, name).children] as HTMLElement[];
+    els = name === "fg0" ? fg0Images(imageLayer(ctx, name)) : ([...imageLayer(ctx, name).children] as HTMLElement[]);
     // プラグインが TyranoScript の同じレイヤーに置いたもの（data-layer で目印を付けたもの）。
     els.push(...ctx.stage.querySelectorAll<HTMLElement>(`[data-layer="${name}"]:not(.lim-img-layer)`));
   }

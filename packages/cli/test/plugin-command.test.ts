@@ -14,20 +14,19 @@ afterEach(() => {
   while (temps.length) rmSync(temps.pop()!, { recursive: true, force: true });
 });
 
-describe("lim plugin コマンドと minimal 構成の切り分け", () => {
+describe("lim plugin コマンドと標準機能統合", () => {
   it("lim plugin search で公式カタログをキーワード・分類・適用範囲で検索できる", () => {
     if (!existsSync(join(OFFICIAL_PLUGINS_REPO, "catalog.json"))) return;
-    const res = spawnSync(process.execPath, [BIN, "plugin", "search", "探索", "--scope", "project", "--json"], {
+    const res = spawnSync(process.execPath, [BIN, "plugin", "search", "Live2D", "--scope", "project", "--json"], {
       encoding: "utf8",
       env: { ...process.env, LIMINALIA_PLUGIN_CATALOG: OFFICIAL_PLUGINS_REPO },
     });
     expect(res.status, res.stderr).toBe(0);
     const items = JSON.parse(res.stdout) as { id: string; category?: string; scope?: string }[];
-    expect(items.some((x) => x.id === "std-adventure" && x.scope === "project" && x.category === "gameplay")).toBe(true);
+    expect(items.some((x) => x.id === "live2d" && x.scope === "project" && x.category === "motion")).toBe(true);
   }, 20_000);
 
-  it("minimal 構成では標準の任意コマンドが隠れ、公式プラグイン導入で有効化される", async () => {
-    if (!existsSync(join(OFFICIAL_PLUGINS_REPO, "catalog.json"))) return;
+  it("旧 minimal 構成でも標準コマンドがすべて最初から有効で、統合済み ID の install は標準搭載案内を返す", async () => {
     const dir = mkdtempSync(join(tmpdir(), "lim-plugin-split-"));
     temps.push(dir);
     cpSync(TEMPLATE, dir, { recursive: true });
@@ -37,23 +36,18 @@ describe("lim plugin コマンドと minimal 構成の切り分け", () => {
     const { writeFileSync } = await import("node:fs");
     writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + "\n");
 
-    const before = await loadCommandPlugins(loadProject(dir));
-    const beforeNames = new Set(before.flatMap((p) => p.commands.map((c) => c.name)));
-    expect(beforeNames.has("image")).toBe(true);
-    expect(beforeNames.has("investigate")).toBe(false);
-    expect(beforeNames.has("speedlines")).toBe(false);
+    const loaded = await loadCommandPlugins(loadProject(dir));
+    const names = new Set(loaded.flatMap((p) => p.commands.map((c) => c.name)));
+    expect(names.has("image")).toBe(true);
+    expect(names.has("investigate")).toBe(true);
+    expect(names.has("archive")).toBe(true);
+    expect(names.has("speedlines")).toBe(true);
 
-    const inst = spawnSync(process.execPath, [BIN, "plugin", "install", dir, "std-adventure"], {
+    const inst = spawnSync(process.execPath, [BIN, "plugin", "install", dir, "std-adventure", "--json"], {
       encoding: "utf8",
-      env: { ...process.env, LIMINALIA_PLUGIN_CATALOG: OFFICIAL_PLUGINS_REPO },
     });
     expect(inst.status, inst.stderr).toBe(0);
-
-    const after = await loadCommandPlugins(loadProject(dir));
-    const afterNames = new Set(after.flatMap((p) => p.commands.map((c) => c.name)));
-    expect(afterNames.has("investigate")).toBe(true);
-    expect(afterNames.has("archive")).toBe(true);
-    expect(afterNames.has("speedlines")).toBe(false);
+    expect(JSON.parse(inst.stdout)).toEqual({ id: "std-adventure", builtin: true });
   }, 20_000);
 
   it("lim plugin new --template minigame で育成とミニゲームの標準ひな形とデータを生成し、lim check と lim trace がそのまま通る", async () => {

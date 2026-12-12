@@ -136,8 +136,24 @@ export class MenuBar {
       if (image && this.asset) {
         b.classList.add("has-image");
         b.style.setProperty("--lm-bar-image", barImage(this.asset(image)));
+        // 幅の指定（ui.menuBar.imageWidth）。高さは絵の縦横比から出す
+        if (typeof config?.imageWidth === "number") {
+          b.style.setProperty("--lm-bar-image-w", `${config.imageWidth}px`);
+          const probe = new Image();
+          probe.onload = () => {
+            if (probe.naturalWidth > 0) b.style.setProperty("--lm-bar-image-h", `${(config.imageWidth! * probe.naturalHeight) / probe.naturalWidth}px`);
+          };
+          probe.src = this.asset(image);
+        }
         const active = config?.activeImages?.[action as MenuBarItem];
         if (active) b.style.setProperty("--lm-bar-active-image", barImage(this.asset(active)));
+        const hover = config?.hoverImages?.[action as MenuBarItem];
+        if (hover) {
+          b.style.setProperty("--lm-bar-hover-image", barImage(this.asset(hover)));
+          b.classList.add("has-hover-image");
+        }
+        const pressed = config?.pressedImages?.[action as MenuBarItem];
+        if (pressed) b.style.setProperty("--lm-bar-pressed-image", barImage(this.asset(pressed)));
       }
       if (action === "auto" || action === "skip") {
         b.setAttribute("aria-pressed", "false");

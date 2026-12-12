@@ -3,6 +3,7 @@ import { isAbsolute, relative } from "node:path";
 import { isProjectMcpRead, normalizeToolName, PROJECT_MCP_READ_TOOLS } from "@liminalia/editor/approval-rules";
 import { containedPath } from "@liminalia/project/contained-path";
 import { acpLoginFrom, type AgentProbe } from "../login.ts";
+import { CLIENT_VERSION } from "../env.ts";
 import { jsonRpc, LATER, RpcError, startLineProcess, withTimeout } from "../rpc.ts";
 import { isAuthMessage } from "../login.ts";
 import { proposal, type EditProposal } from "./edit-proposal.ts";
@@ -24,7 +25,7 @@ const PROTOCOL_VERSION = 1;
 const START_TIMEOUT = 60_000;
 
 export async function startAcp(def: AgentDefinition, start: SessionStart): Promise<AgentSession> {
-  const proc = startLineProcess(def.command, def.args, { cwd: start.cwd, env: { ...start.env, ...def.env } });
+  const proc = startLineProcess(def.command, def.args, { cwd: start.cwd, env: start.env, overrides: def.env });
   const rpc = jsonRpc(proc);
   const emit = start.onEvent;
   const approvals = new Map<string, string | number>();
@@ -128,28 +129,49 @@ export async function startAcp(def: AgentDefinition, start: SessionStart): Promi
   });
 
   let init: Record<string, unknown>;
+  let resumed = false;
   try {
     init = await withTimeout(
       rpc.request<Record<string, unknown>>("initialize", {
         protocolVersion: PROTOCOL_VERSION,
         clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-        clientInfo: { name: "liminalia-studio", title: "Liminalia Studio", version: "1" },
+        clientInfo: { name: "liminalia-studio", title: "Liminalia Studio", version: CLIENT_VERSION },
       }),
       START_TIMEOUT,
       "エージェントの起動（initialize）",
     );
-    const created = await withTimeout(
-      rpc.request<{ sessionId: string }>("session/new", {
-        cwd: start.cwd,
-        // stdio の MCP はどのエージェントも受ける（仕様の MUST）
-        mcpServers: start.mcp ? [{ name: start.mcp.name, command: start.mcp.command, args: start.mcp.args, env: Object.entries(start.mcp.env).map(([name, value]) => ({ name, value })) }] : [],
-      }),
-      START_TIMEOUT,
-      "作業の始まり（session/new）",
-    );
-    sessionId = created.sessionId;
+    const mcpServers = start.mcp ? [{ name: start.mcp.name, command: start.mcp.command, args: start.mcp.args, env: Object.entries(start.mcp.env).map(([name, value]) => ({ name, value })) }] : [];
+    const canLoad = ((init.agentCapabilities as Record<string, unknown> | undefined)?.loadSession) === true;
+    let opened: Record<string, unknown> | null = null;
+    if (start.resumeSessionId && canLoad) {
+      try {
+        opened = await withTimeout(
+          rpc.request<Record<string, unknown>>("session/load", { sessionId: start.resumeSessionId, cwd: start.cwd, mcpServers }),
+          START_TIMEOUT,
+          "作業の始まり（session/new）",
+        );
+        sessionId = typeof opened?.sessionId === "string" && opened.sessionId ? opened.sessionId : start.resumeSessionId;
+        resumed = true;
+      } catch {
+        // 前のセッションが期限切れや未保存のときは session/new で新しく始める
+        opened = null;
+      }
+    }
+    if (!opened) {
+      const created = await withTimeout(
+        rpc.request<{ sessionId: string }>("session/new", {
+          cwd: start.cwd,
+          // stdio の MCP はどのエージェントも受ける（仕様の MUST）
+          mcpServers,
+        }),
+        START_TIMEOUT,
+        "作業の始まり（session/new）",
+      );
+      sessionId = created.sessionId;
+      opened = created;
+    }
     // 選んだ項目を設定する（configOptions があれば session/set_config_option、無ければ models・modes の口）
-    await applyAcpOptions(rpc, sessionId, readAcpOptions(created as Record<string, unknown>), start.options ?? {});
+    await applyAcpOptions(rpc, sessionId, readAcpOptions(opened), start.options ?? {});
   } catch (e) {
     closed = true;
     await proc.close();
@@ -161,11 +183,14 @@ export async function startAcp(def: AgentDefinition, start: SessionStart): Promi
   const promptCaps = ((init.agentCapabilities as Record<string, unknown> | undefined)?.promptCapabilities ?? {}) as Record<string, unknown>;
   const supportsImage = promptCaps.image === true;
   const capabilities: AgentCapabilities = { streaming: true, cancel: true, approvals: true, followUp: true, mcp: true, toolEvents: true, images: supportsImage };
-  let first = true;
+  let first = !resumed;
 
   return {
     capabilities,
     info: { ...(info.name ? { name: info.name } : {}), ...(info.version ? { version: info.version } : {}) },
+    get providerSessionId() {
+      return sessionId || undefined;
+    },
     async prompt(text, attachments) {
       const imageBlocks: { type: "image"; mimeType: string; data: string }[] = [];
       const sentImages = new Set<PromptAttachment>();
@@ -306,13 +331,13 @@ export async function acpOptions(def: AgentDefinition, env: Record<string, strin
 
 /** 項目と、ログインの見立て（login.ts。session/new が認証の誤りで断られたら required、ほかは unknown）。reached はセッションを作れたか。 */
 export async function acpProbe(def: AgentDefinition, env: Record<string, string | undefined>, cwd: string): Promise<AgentProbe> {
-  const proc = startLineProcess(def.command, def.args, { cwd, env: { ...env, ...def.env } });
+  const proc = startLineProcess(def.command, def.args, { cwd, env, overrides: def.env });
   const rpc = jsonRpc(proc);
   rpc.onRequest(() => {
     throw new RpcError("not supported", -32601);
   });
   try {
-    await withTimeout(rpc.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: "liminalia-studio", title: "Liminalia Studio", version: "1" } }), START_TIMEOUT, "エージェントの起動（initialize）");
+    await withTimeout(rpc.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: "liminalia-studio", title: "Liminalia Studio", version: CLIENT_VERSION } }), START_TIMEOUT, "エージェントの起動（initialize）");
   } catch {
     // 起動できない
     await proc.close();

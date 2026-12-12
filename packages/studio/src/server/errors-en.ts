@@ -39,6 +39,9 @@ const CATALOG: readonly CatalogEntry[] = [
   ["全ルートテストに失敗しました", "The all-routes test failed"],
   ["前提知識が長すぎます。短いメモかシーンを選んでください", "Replay knowledge is too long. Use shorter notes or choose a shorter scene."],
   ["前提知識を使ったテストプレイはPCで実行してください", "Use a computer to run this test with replay knowledge."],
+  ["承認の設定の切り替えはPCで実行してください", "Use a computer to change approval settings."],
+  ["approvalLevel（空文字、ask、all）を送ってください", "Send approvalLevel (empty string, ask, or all)"],
+  ["相談には承認の設定はありません", "Consultations don't have approval settings"],
   ["ファイルと行番号を送ってください", "Send a script file and line number"],
   ["人物の知識を比較できませんでした", "Couldn't compare what the characters know"],
   ["人物の知識の比較はこのプロジェクトでは使えません", "Character knowledge analysis isn't available in this project"],
@@ -396,6 +399,7 @@ const CATALOG: readonly CatalogEntry[] = [
   // ---- 案の地図（agent-map.ts） ----
   ["案のシナリオが多すぎるか、大きすぎるので、フローチャートに出せません", "The proposal has too many scripts, or scripts that are too large, to show on the flowchart"],
   // つないだスマホの口（phone-agents.ts）
+  ["この操作はPCで実行してください", "Use a computer for this action."],
   ["その仕事の変更に、そのファイルはありません", "That file isn't among the changes of that task"],
   ["その承認は、もう答えています", "That approval has already been answered"],
   ["スマホからは回答できない承認です。Mac で回答してください", "This approval can't be answered from a phone. Answer it on your Mac"],
@@ -452,6 +456,7 @@ const CATALOG: readonly CatalogEntry[] = [
   ["子の仕事が終わってから、まとめて反映してください", "Adopt all together after the child jobs finish"],
   ["子の仕事が動いているか、まとめ直しています。終わってから、まとめて反映してください", "A child job is running or the combined result is being rebuilt. Adopt all together after it finishes"],
   ["計画の依頼には続けて頼めません（子の仕事に続けて頼むか、新しい依頼として送ってください）", "You can't follow up on a plan (follow up on a child job, or send a new request)"],
+  ["失敗または中止したサブタスクだけ再実行できます", "Only failed or stopped child jobs can be rerun"],
   ["id と trigger（manual、schedule、save、open）を送ってください", "Send id and trigger (manual, schedule, save, or open)"],
   ["finding を送ってください", "Send finding"],
   // 相談（consult-request.ts）

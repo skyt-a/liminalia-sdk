@@ -136,6 +136,45 @@ describe("AI テストプレイの 2 モード（初見 / 指定エンディン�
     expect(once.status).toBe("done");
     expect(once.ending?.bad).toBe(true);
     expect(once.retries).toHaveLength(1);
+
+    // maxRetries 省略時も無制限ループにならず PLAYTEST_DEFAULT_MAX_RETRIES（3 回）で打ち切る
+    const fiveWayScript = [
+      "道を選ぶ。",
+      "@choice",
+      "- A -> #bad1",
+      "- B -> #bad2",
+      "- C -> #bad3",
+      "- D -> #bad4",
+      "- E -> #good",
+      "@end",
+      "# bad1",
+      "失敗1。",
+      '@title-screen ending=bad title="失敗1"',
+      "# bad2",
+      "失敗2。",
+      '@title-screen ending=bad title="失敗2"',
+      "# bad3",
+      "失敗3。",
+      '@title-screen ending=bad title="失敗3"',
+      "# bad4",
+      "失敗4。",
+      '@title-screen ending=bad title="失敗4"',
+      "# good",
+      "成功。",
+      '@title-screen ending=true title="成功"',
+    ].join("\n");
+    const fiveSources = new Map([["start", fiveWayScript]]);
+    const defaulted = await readThrough({
+      open: makeSession(alwaysFirst),
+      loadSource: async (f) => fiveSources.get(f) ?? "",
+      runtime: {},
+      start: "start",
+      map: makeMap(fiveSources),
+      sources: fiveSources,
+      mode: "blind",
+    });
+    expect(defaulted.status).toBe("done");
+    expect(defaulted.retries).toHaveLength(3);
   });
 
   it("ヘッドレス探索（solveGoalRoute）が 2 段階複合フラグの到達ルートを解ける", async () => {

@@ -217,7 +217,8 @@ export const CONFIG_TEMPLATE = `<template data-part="screen" data-version="2">
       <span class="lm-config-label" data-text="config.hideCursor"></span>
       <div class="lm-config-control lm-segmented">
         <button class="lm-toggle" data-value="false" data-text="config.off"></button>
-        <button class="lm-toggle" data-value="true" data-text="config.on"></button>
+        <button class="lm-toggle" data-value="5000" data-text="config.hideCursor5"></button>
+        <button class="lm-toggle" data-value="10000" data-text="config.hideCursor10"></button>
       </div>
       <span class="lm-config-value"></span>
     </div>

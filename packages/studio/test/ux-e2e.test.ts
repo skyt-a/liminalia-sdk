@@ -369,6 +369,33 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("制作画面の使い勝手
     await page.locator(".toc-list").waitFor();
   });
 
+  it("⌘K の種別フィルタ、プレビュー、ステップ遷移、Tab サブアクションが動く", async () => {
+    await showView("desk");
+    await openQuick("");
+    await page.locator(".quick-filters").waitFor();
+    await page.locator(".quick-foot").waitFor();
+
+    // ステップ遷移（パーツを挿入…）: パンくずとコードプレビューが出て、Backspace で戻れる
+    await page.locator(".quick-input").fill("パーツを挿入");
+    await quickItem("パーツを挿入").first().waitFor();
+    await page.keyboard.press("Enter");
+    await page.locator(".quick-crumbs").waitFor();
+    await page.locator(".quick-preview-code").waitFor();
+    await page.keyboard.press("Backspace");
+    await expect.poll(() => page.locator(".quick-crumbs").count()).toBe(0);
+
+    // # プレフィックスでシーンに絞り込み、プレビューと Tab サブアクションが開く
+    await page.locator(".quick-input").fill("#");
+    await expect.poll(() => page.locator(".quick-filter.on").textContent()).toContain("シーン");
+    await page.locator(".quick-preview").waitFor();
+    await page.keyboard.press("Tab");
+    await page.locator(".quick-actions-pop").waitFor();
+    await page.keyboard.press("Escape");
+    await expect.poll(() => page.locator(".quick-actions-pop").count()).toBe(0);
+    await page.keyboard.press("Escape");
+    await expect.poll(() => page.locator(".quick-input").isVisible()).toBe(false);
+  });
+
   it("F6 で欄を移り、シーン一覧は一つの Tab で入って矢印で動く", async () => {
     await showView("desk");
     await app(`await s.open("start", ${firstPage()})`);

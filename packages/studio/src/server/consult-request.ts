@@ -41,6 +41,10 @@ export interface ConsultInput {
   character?: CharacterAsk;
   rehearsal?: string[];
   rehearsalMode?: RehearsalMode;
+  /** キャラ別 AI モードでのキャラクター ID ごとの担当エージェント（検証前の生データ）。 */
+  rehearsalAgents?: Record<string, unknown>;
+  /** 通信リトライ時の重複起動を防ぐクライアント要求 ID（任意）。 */
+  requestId?: string;
 }
 
 /** 相談の文と添える指示の長さの上限（文字）。 */
@@ -108,6 +112,8 @@ export function parseConsultRequest(body: unknown): ConsultInput {
   const character = b.character !== undefined && b.character !== null ? parseCharacter(b.character, b.mode) : undefined;
   const rehearsal = b.rehearsal === undefined ? undefined : parseRehearsal(b.rehearsal);
   const rehearsalMode = parseRehearsalMode(b.rehearsalMode, rehearsal);
+  const rehearsalAgents = parseRehearsalAgents(b.rehearsalAgents, rehearsal, rehearsalMode);
+  const requestId = typeof b.requestId === "string" && /^[\w:-]{1,96}$/.test(b.requestId) ? b.requestId : undefined;
   if (rehearsal && (b.mode !== "chat" || character || !ranged || !Number.isInteger(b.from) || !Number.isInteger(b.to) || (b.from as number) < 1 || (b.from as number) > (b.to as number) || b.agents.length !== 1)) {
     throw new StudioError(400, REHEARSAL_REQUEST);
   }
@@ -127,7 +133,26 @@ export function parseConsultRequest(body: unknown): ConsultInput {
     ...(character ? { character } : {}),
     ...(rehearsal ? { rehearsal } : {}),
     ...(rehearsalMode ? { rehearsalMode } : {}),
+    ...(rehearsalAgents ? { rehearsalAgents } : {}),
+    ...(requestId ? { requestId } : {}),
   };
+}
+
+function parseRehearsalAgents(value: unknown, rehearsal: string[] | undefined, mode: RehearsalMode | undefined): Record<string, unknown> | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!rehearsal || mode !== "separate" || typeof value !== "object" || Array.isArray(value)) {
+    throw new StudioError(400, REHEARSAL_REQUEST);
+  }
+  const out: Record<string, unknown> = {};
+  for (const [id, pick] of Object.entries(value as Record<string, unknown>)) {
+    if (!rehearsal.includes(id)) throw new StudioError(400, REHEARSAL_REQUEST);
+    if (pick === undefined || pick === null || pick === "") continue;
+    if (typeof pick !== "string" && !(typeof pick === "object" && !Array.isArray(pick) && typeof (pick as { id?: unknown }).id === "string")) {
+      throw new StudioError(400, REHEARSAL_REQUEST);
+    }
+    out[id] = pick;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 function parseRehearsalMode(value: unknown, rehearsal: string[] | undefined): RehearsalMode | undefined {

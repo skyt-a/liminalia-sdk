@@ -32,8 +32,6 @@ const ids = catalog.plugins.map((p) => p.id).filter((id) => only.size === 0 || o
 
 const dir = mkdtempSync(join(tmpdir(), "liminalia-shoot-plugin-guides-"));
 cpSync(EXAMPLE, dir, { recursive: true, filter: (src) => !/[\\/](dist|\.liminalia)$/.test(src) });
-const configFile = join(dir, "liminalia.json");
-writeFileSync(configFile, `${JSON.stringify({ ...JSON.parse(readFileSync(configFile, "utf8")), featureProfile: "minimal" }, null, 2)}\n`);
 const url = `http://localhost:${port}${STUDIO_PAGE}`;
 let server: ChildProcess | null = null;
 process.on("exit", () => {

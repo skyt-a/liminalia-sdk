@@ -37,7 +37,7 @@ export const LIM_MESSAGES_EN: readonly CatalogEntry[] = [
   // ---- 使い方（usage.ts） ----
   ["使い方:", "Usage:"],
   ["使い方（基本コマンド）:", "Usage (core commands):"],
-  ["拡張コマンド（書き戻し、PSD、収録、翻訳、校正、画面編集、CI、配信。公式プラグインは lim plugin search で探せます）:", "Extended commands (backport, PSD, recording, translation, proofreading, screen editing, CI, publishing; find official plugins with lim plugin search):"],
+  ["専門と配信のコマンド（書き戻し、PSD、収録、翻訳、校正、画面編集、CI、配信）:", "Specialized and publishing commands (backport, PSD, recording, translation, proofreading, screen editing, CI, publishing):"],
   ["lim plugin   search [キーワード…] [--category 分類] [--scope project|tool] [--json] [--lang en]", "lim plugin   search [keywords…] [--category category] [--scope project|tool] [--json] [--lang en]"],
   ["lim plugin   list [プロジェクト] [--category 分類] [--scope project|tool] [--json] [--lang en]", "lim plugin   list [project] [--category category] [--scope project|tool] [--json] [--lang en]"],
   ["lim plugin   install [プロジェクト] <プラグインID> [--json] [--lang en]", "lim plugin   install [project] <plugin-id> [--json] [--lang en]"],

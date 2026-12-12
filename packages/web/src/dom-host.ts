@@ -1,6 +1,6 @@
 import { backgroundGrade } from "./background-grade.ts";
 import { chatDialogueActive, chatQuoteStripper, type ChoiceLook, type Host, type NvlPart, type PrefetchItem, type PresentEvent, type RuntimeSnapshot, type StageState, type TextStyle, type Value } from "@liminalia/runtime";
-import { backgroundToneName, castSides, type AutoLayoutRules, baseVariant, flipAxisRatio, RENAMED_PARAMS, castForSpeaker, DEFAULT_SCREEN, findTone, isPortrait, spriteToneName, CAMERA_EASINGS, IDENTITY_MATRIX, mixMatrix, resolveVariant, screenAspect, toneMatrix, uiScale, uiSpace, variantFace, variantLayers, type Cast, type CastAppearance, type CastEntry, type CastVariant, type Diagnostic, type UiConfig, uiForLanguage } from "@liminalia/lang";
+import { backgroundToneName, castSides, type AutoLayoutRules, baseVariant, flipAxisRatio, RENAMED_PARAMS, castForSpeaker, DEFAULT_SCREEN, findTone, isPortrait, spriteToneName, CAMERA_EASINGS, IDENTITY_MATRIX, mixMatrix, resolveVariant, screenAspect, toneMatrix, uiScale, uiSpace, variantFace, variantPlacements, type Cast, type CastAppearance, type CastEntry, type CastVariant, type Diagnostic, type UiConfig, uiForLanguage } from "@liminalia/lang";
 import { AudioPlayer, playOptions, soundFilter, stageSound } from "./audio.ts";
 import type { VoiceCue } from "@liminalia/runtime";
 import { cameraTransform, coverCamera } from "./camera.ts";
@@ -2123,38 +2123,53 @@ export class DomHost implements Host {
           }
           return hidden;
         };
-        if (a["hide-chara"] !== false && a["hide-chara-at"] === "start") void hideSprites();
-        if (a["hide-window"] !== false && a["hide-window-at"] === "start") this.hideUntilText();
+        type SceneChangeAt = "start" | "covered" | "fade-in" | "end";
+        const charaAt = (a["hide-chara-at"] as SceneChangeAt) ?? "covered";
+        const windowAt = (a["hide-window-at"] as SceneChangeAt) ?? "start";
+        const bgAt = (a["bg-at"] as SceneChangeAt) ?? "covered";
+        const bgmAt = (a["bgm-at"] as SceneChangeAt) ?? "covered";
+        const runPhase = async (phase: SceneChangeAt): Promise<void> => {
+          // 明転のときに前の本文を見せない（次の本文で出し直す。@bg の hide-window と同じ）
+          if (a["hide-window"] !== false && windowAt === phase) this.hideUntilText();
+          if (a["hide-chara"] !== false && charaAt === phase) {
+            const hidden = hideSprites();
+            // 従来の「暗転後に全員を即座に消す」は、要素の後片付けまで済ませてから明転する。
+            if (phase === "covered" && typeof a["hide-who"] !== "string" && t(num(a["hide-fade"])) === 0) {
+              await hidden;
+              if (epoch !== this.stageEpoch) return;
+            } else void hidden;
+          }
+          // BGM を替える・止める（フェードは bgm-fade、音量は bgm-volume）
+          if ((typeof a.bgm === "string" || a["stop-bgm"] === true) && bgmAt === phase) {
+            this.reconcileBgm(stage, t(num(a["bgm-fade"])));
+            if (stage.bgm) this.caption("bgm", stage.bgm.file, undefined);
+          }
+          if ((typeof a.image === "string" || typeof a["bg-color"] === "string") && bgAt === phase) {
+            void this.syncPlanes(stage, 0);
+            await this.reconcileBackground(stage, 0, true);
+            if (epoch !== this.stageEpoch) return;
+          }
+        };
+        await runPhase("start");
+        if (epoch !== this.stageEpoch) return;
         if (!this.maskCovering()) {
           await this.moveMask("show", "crossfade", t(num(a["fade-out"])));
           if (epoch !== this.stageEpoch) return;
         }
-        // 明転のときに前の本文を見せない（次の本文で出し直す。@bg の hide-window と同じ）
-        if (a["hide-window"] !== false && a["hide-window-at"] !== "start") this.hideUntilText();
-        if (a["hide-chara"] !== false && a["hide-chara-at"] !== "start") {
-          const hidden = hideSprites();
-          // 従来の「暗転後に全員を即座に消す」は、要素の後片付けまで済ませてから明転する。
-          if (typeof a["hide-who"] !== "string" && t(num(a["hide-fade"])) === 0) {
-            await hidden;
-            if (epoch !== this.stageEpoch) return;
-          } else void hidden;
-        }
-        // 暗転の後ろで BGM を替える・止める（フェードは bgm-fade、音量は bgm-volume）
-        if (typeof a.bgm === "string" || a["stop-bgm"] === true) {
-          this.reconcileBgm(stage, t(num(a["bgm-fade"])));
-          if (stage.bgm) this.caption("bgm", stage.bgm.file, undefined);
-        }
-        if (typeof a.image === "string" || typeof a["bg-color"] === "string") {
-          void this.syncPlanes(stage, 0);
-          await this.reconcileBackground(stage, 0, true);
-          if (epoch !== this.stageEpoch) return;
-        }
+        await runPhase("covered");
+        if (epoch !== this.stageEpoch) return;
         const hold = t(num(a.hold));
         if (hold > 0) {
           await this.delay(hold);
           if (epoch !== this.stageEpoch) return;
         }
-        await this.moveMask("hide", "crossfade", t(num(a["fade-in"])));
+        await runPhase("fade-in");
+        if (epoch !== this.stageEpoch) return;
+        if (a["keep-mask"] !== true) {
+          await this.moveMask("hide", "crossfade", t(num(a["fade-in"])));
+          if (epoch !== this.stageEpoch) return;
+        }
+        await runPhase("end");
         return;
       }
       case "window-image":
@@ -2212,7 +2227,7 @@ export class DomHost implements Host {
         return;
       }
       case "quake": {
-        const done = this.shake(t(num(a.time, 300)), num(a.count, 5), num(a.horizontal), num(a.vertical, 10), a.target === "background" ? this.background : this.quake);
+        const done = this.shake(t(num(a.time, 300)), num(a.count, 5), num(a.horizontal), num(a.vertical, 10), a.target === "background" ? this.background : a.target === "window" ? this.message : this.quake);
         if (wait) await done;
         return;
       }
@@ -2384,10 +2399,12 @@ export class DomHost implements Host {
 
   /** 差分の絵の URL。パーツ合成なら層を下から重ねた一枚を作る（同じ組み合わせは作り直さない）。 */
   private spriteUrl(appearance: CastAppearance | undefined, variant: CastVariant): Promise<string> {
-    const layers = variantLayers(appearance, variant);
-    if (!layers) return Promise.resolve(withCacheKey(this.options.asset("characters", variant.image), variant.cacheKey));
-    const urls = layers.map((p) => withCacheKey(this.options.asset("characters", p), variant.cacheKey));
-    return this.cached(urls.join("\n"), () => this.compose(urls));
+    const placements = variantPlacements(appearance, variant);
+    if (!placements) return Promise.resolve(withCacheKey(this.options.asset("characters", variant.image), variant.cacheKey));
+    const urls = placements.map((p) => withCacheKey(this.options.asset("characters", p.path), variant.cacheKey));
+    // 重ねる位置（層の x・y）も一枚の鍵に入れる（同じ絵を違う位置で使う組み合わせを分ける）
+    const key = urls.map((u, i) => `${placements[i]!.x},${placements[i]!.y}:${u}`).join("\n");
+    return this.cached(key, () => this.compose(urls, placements));
   }
 
   /** 作った一枚（合成・切り出し）を覚えておく。多すぎたら古いものから手放す。 */
@@ -2405,17 +2422,18 @@ export class DomHost implements Host {
     return made;
   }
 
-  private async compose(urls: string[]): Promise<string> {
-    if (urls.length === 1) return urls[0]!;
+  private async compose(urls: string[], placements?: readonly { x: number; y: number }[]): Promise<string> {
+    if (urls.length === 1 && !placements?.some((p) => p.x !== 0 || p.y !== 0)) return urls[0]!;
     const images = await Promise.all(urls.map((u) => this.image(u)));
-    const width = Math.max(1, ...images.map((i) => i.naturalWidth));
-    const height = Math.max(1, ...images.map((i) => i.naturalHeight));
+    const at = (i: number) => placements?.[i] ?? { x: 0, y: 0 };
+    const width = Math.max(1, ...images.map((img, i) => at(i).x + img.naturalWidth));
+    const height = Math.max(1, ...images.map((img, i) => at(i).y + img.naturalHeight));
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
     const g = canvas.getContext("2d");
     if (!g) return urls[0] ?? "";
-    for (const img of images) if (img.naturalWidth > 0) g.drawImage(img, 0, 0);
+    for (const [i, img] of images.entries()) if (img.naturalWidth > 0) g.drawImage(img, at(i).x, at(i).y);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
     return blob ? URL.createObjectURL(blob) : (urls[0] ?? "");
   }
@@ -2520,6 +2538,11 @@ export class DomHost implements Host {
       while (this.autoReflowDirty && this.autoReflowEpoch === epoch) {
         this.autoReflowDirty = false;
         this.autoReflowShowing = false;
+        // 連続して書かれた @chara（3 人以上を並べて出すなど）がすべて stageNow に揃ってから並べ直す。
+        // 1 人目が出始め（opacity ≈ 0）の直後に 2 人目が呼ばれると、消す時間が 0ms になって
+        // 3 人目が届く前に 2 人だけで出し直しが始まってしまうのを防ぐ。
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        if (this.autoReflowEpoch !== epoch) return;
         await Promise.all([...this.spritesPlacing.values()]);
         if (this.autoReflowEpoch !== epoch) return;
         // 要素は残したまま隠す。立ち絵に付いた漫符やプラグインの部品を失わない。

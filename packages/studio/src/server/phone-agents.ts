@@ -1,16 +1,15 @@
+import { lstatSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { containedPath } from "@liminalia/project/contained-path";
 import type { AdoptRewrite } from "@liminalia/agents";
 import type { AgentEvent, TaskRecord } from "@liminalia/editor/agent-types";
-import { phoneActions, phoneAdoptable, phoneCanAnswer, phoneCanSeeFile, phoneOption, planMemberIds } from "../phone-agents.ts";
+import { insideWorkcopy, phoneActions, phoneAdoptable, phoneCanAnswer, phoneCanSeeFile, phoneOption, planMemberIds } from "../phone-agents.ts";
 import { adoptWithUndo } from "./agent-adopt.ts";
 import type { AgentsApi } from "./agents.ts";
 import { StudioError } from "./workspace.ts";
 
-/**
- * Studio につないだスマホが使う AI の口（/agents/phone/…）。許可表は ../phone-agents.ts、設計は docs/design/ai-mode.md 第 21 章。
- * 関門（packages/cli/src/origin-split.ts）は、中継を通った要求にこの口だけを通す。この口は、PC の制作画面からも使えるが、いつも同じ決まりで動く
- * （スマホから来たかを見て決まりを変えるのではなく、口そのものが狭い）。決まりは画面の「押せない」に頼らず、ここで守る。
- * 手元のコマンドを起動するもの（頼みを始める、続けて頼む、チェックのし直し、エージェントの追加）は、この口には無い。
- */
+/** LAN と外出先からの接続で共用する。専用の口と通常の制作画面の口の両方で確認する。 */
+export const PHONE_DENIED = "この操作はPCで実行してください";
 
 type Approval = Extract<AgentEvent, { type: "approval" }>;
 
@@ -40,7 +39,7 @@ export function pendingApproval(task: Pick<TaskRecord, "events">, id: string): A
 const WRONG_STATE = "この仕事は、いまその操作ができる状態ではありません";
 
 /** 計画の親か子か（スマホには、計画の親と子の止める、反映、破棄を開かない。../phone-agents.ts の phoneActions）。 */
-const inPlan = (agents: AgentsApi, task: TaskRecord): boolean => planMemberIds(agents.manager().list()).has(task.id);
+export const inPlan = (agents: AgentsApi, task: TaskRecord): boolean => planMemberIds(agents.manager().list()).has(task.id);
 
 /** 依頼の一覧と状態（記録だけ。エージェントの一覧は返さない）。 */
 export function phoneTasks(agents: AgentsApi): { enabled: boolean; reason?: string; scenario: string; tasks: TaskRecord[] } {
@@ -57,7 +56,21 @@ export function phoneDiff(agents: AgentsApi, id: string | null, path: string | n
   return agents.pair(task.id, path);
 }
 
-/** 承認への答え。答えてよい種類の承認（ファイルの編集、そのほかの道具）で、選べる答え（一回の許可、断る）だけ。 */
+/** 依頼の途中でリンクに置き換えられていないか、許可と反映の直前に確かめる。 */
+function safeWorkcopyPath(root: string, path: string, edit: boolean): boolean {
+  if (!containedPath(root, resolve(root, path))) return false;
+  if (!edit) return true;
+  const parts = insideWorkcopy(root, path);
+  if (!parts) return false;
+  let dir = root;
+  for (const part of parts) {
+    dir = join(dir, part);
+    if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
+  }
+  return true;
+}
+
+/** 編集と読み取りに対する今回の許可か、拒否を受け付ける。 */
 export function phoneAnswer(agents: AgentsApi, body: { id?: unknown; approval?: unknown; option?: unknown }): TaskRecord {
   if (typeof body.approval !== "string" || typeof body.option !== "string") throw new StudioError(400, "approval と option を送ってください");
   const task = taskOf(agents, body.id);
@@ -65,7 +78,9 @@ export function phoneAnswer(agents: AgentsApi, body: { id?: unknown; approval?: 
   if (!ask) throw new StudioError(409, "その承認は、もう答えています");
   // 触るファイルが作業コピーの中にある、編集（シナリオの .lim）と読み取りだけ。ほかは、画面で押せなくするだけでなく、ここで断る
   const ctx = task.workcopy ? { workcopy: task.workcopy.path, scenario: agents.scenario } : null;
-  if (!phoneCanAnswer(ask, ctx)) throw new StudioError(403, "スマホからは回答できない承認です。Mac で回答してください");
+  if (!ctx || !phoneCanAnswer(ask, ctx) || ask.risk?.level === "outside" || !ask.paths?.every((path) => safeWorkcopyPath(ctx.workcopy, path, ask.kind === "edit"))) {
+    throw new StudioError(403, "スマホからは回答できない承認です。Mac で回答してください");
+  }
   const option = phoneOption(ask, body.option, ctx);
   if (!option) throw new StudioError(403, "その回答は、スマホからは選べません。Mac で回答してください");
   manager(agents).answer(task.id, ask.id, option.id);
@@ -81,22 +96,35 @@ export async function phoneCancel(agents: AgentsApi, body: { id?: unknown }): Pr
 }
 
 /**
- * 反映。反映してよいのは、シナリオの .lim の追加と変更だけ（変更の一覧から、サーバーが選ぶ。送られた paths は読まない）。
+ * 反映できるのはシナリオの追加と変更だけ。共通の口から選択されたファイルも、許可した一覧の範囲に限る。
  * そのほかの変更が残れば、仕事は確認待ちのまま残り、Mac で反映する。
  */
-export async function phoneAdopt(agents: AgentsApi, body: { id?: unknown }, rewriteOf?: (id: string) => AdoptRewrite | undefined): Promise<TaskRecord> {
+export async function phoneAdopt(
+  agents: AgentsApi,
+  body: { id?: unknown },
+  rewriteOf: (id: string) => AdoptRewrite | undefined,
+  selection?: { paths?: string[]; picks?: Record<string, number[]>; stamp?: unknown },
+): Promise<{ result: TaskRecord; undo: string | null }> {
+  await agents.ready();
   const task = taskOf(agents, body.id);
-  const { paths } = phoneAdoptable(task.changes, agents.scenario);
+  const allowed = phoneAdoptable(task.changes, agents.scenario).paths;
+  const paths = selection?.paths ?? allowed;
+  if ([...paths, ...Object.keys(selection?.picks ?? {})].some((p) => !allowed.includes(p))) throw new StudioError(403, PHONE_DENIED);
+  if (typeof selection?.stamp === "string" && selection.stamp !== task.updated) throw new StudioError(409, "案が更新されました。差分を読み直してから反映してください");
   if (task.stage !== "consult" && task.status === "ready" && task.workcopy && paths.length === 0) {
     throw new StudioError(409, "スマホで反映できる変更（シナリオの追加と変更）がありません。ほかの変更は Mac で反映してください");
   }
   if (!phoneActions(task, agents.scenario, inPlan(agents, task)).adopt) throw new StudioError(409, WRONG_STATE);
-  // 台本は制作画面の書き込みで書く（変更履歴に前の版を残し、開いている画面に知らせる）ので、先に作品を読んでおく
-  await agents.ready();
+  // 確認後に削除やリンクへの差し替えがあっても、削除として取り込まない。
+  const root = task.workcopy!.path;
+  for (const p of paths) {
+    const file = join(root, p);
+    if (!safeWorkcopyPath(root, p, true) || !lstatSync(file, { throwIfNoEntry: false })?.isFile()) throw new StudioError(409, WRONG_STATE);
+  }
   // 素材を別の名前や別の置き場にして反映していたら、台本の指定もそれに合わせて取り込む（Mac の反映と同じ。./agent-assets.ts）
-  const rewrite = rewriteOf?.(task.id);
-  // 反映の直前の中身を控える（スマホには「元に戻す」を出さない。控えは、ほかの反映と同じに置き、同じに片付ける）
-  return adoptWithUndo(agents, task.id, { record: true }, () => agents.manager().adopt(task.id, paths, undefined, rewrite)).result;
+  const rewrite = rewriteOf(task.id);
+  // 共通の確認画面からの反映では、シナリオだけを元に戻せるように控えを返す。
+  return adoptWithUndo(agents, task.id, { record: true }, () => agents.manager().adopt(task.id, paths, selection?.picks, rewrite));
 }
 
 /** 案の破棄（作業コピーを消す。記録は残る）。 */

@@ -339,6 +339,10 @@ export class Runtime {
   private inPage = false;
   /** 出しているページの話者（地の文と、ページの外は null）。 */
   private pageSpeaker: string | null = null;
+  /** 出しているページの開始時刻（本文中の命令の after= を、ページの開始からの時間で動かすための時計）。 */
+  private pageClockStart = 0;
+  /** 時間で動くことになっている本文中の命令（after=）のタイマー。ページを送る・状態を戻すときに止める。 */
+  private readonly scheduledInline = new Set<ReturnType<typeof setTimeout>>();
   private readonly abort = new AbortController();
   private readonly voiceLock: VoiceLock | null;
   /** CG として解放する画像か（options.cg）。 */
@@ -823,6 +827,7 @@ export class Runtime {
   }
 
   stop(): void {
+    this.clearScheduledInline();
     this.halt ??= { reason: "stopped", at: { ...this.state.position } };
   }
 
@@ -994,6 +999,7 @@ export class Runtime {
 
   private async reconcileStage(dialogue: PresentedDialogue | null): Promise<void> {
     const signal = this.abort.signal;
+    this.clearScheduledInline();
     if (signal.aborted) return;
     if (this.host.reconcile) await this.host.reconcile({ stage: this.state.stage, dialogue }, signal);
     else await this.host.present({ type: "command", name: "restore", args: {}, wait: false, stage: this.state.stage }, signal);
@@ -1258,6 +1264,7 @@ export class Runtime {
       speakerName: speaker === null ? "" : this.shownName(speaker, name),
     };
     // 途中のクリック待ちを保存するときだけ、再開時の照合に使うハッシュを求める。
+    this.pageClockStart = Date.now();
     await this.continueDialogue(dialogue, unit, line, [{ nodes: content, style: base, index: 0, alternate: null }], {
       variantIndex: 0, noclick, contentHash: "",
     }, () => textHash(contentChanged ? printInline(content) : source));
@@ -1316,7 +1323,19 @@ export class Runtime {
           break;
         case "command": {
           const wasHalted = this.halt;
-          await this.command(node.name, node.args, unit, line);
+          const after = inlineAfter(node.args, (expr) => this.eval(expr));
+          if (after !== null) {
+            const args = node.args.filter((a) => a.key !== "after");
+            const wait = this.pageClockStart + after - Date.now();
+            // 自動確認では時間を空費させずその場で実行する（描画の最後の姿は同じ）。時間が残っていれば予約にして本文を止めない。
+            if (!this.options.fastHeadless && wait > 0) {
+              this.scheduleInlineCommand(node.name, args, unit, line, wait);
+              break;
+            }
+            await this.command(node.name, args, unit, line);
+          } else {
+            await this.command(node.name, node.args, unit, line);
+          }
           if (!wasHalted && this.halt) return;
           break;
         }
@@ -1360,6 +1379,31 @@ export class Runtime {
     if (!signal.aborted) this.finishDialogue(noclick);
   }
 
+  /**
+   * 本文中の命令を after= の時間（ページの開始からのミリ秒）で動かす予約。時間が来たら命令を実行し、
+   * 本文の流れ（文字を出す・クリックを待つ）とは別に進める。ページを送る・状態を戻す・止めると、残りは捨てる
+   * （読み飛ばしたときに途中の表情や動きを再現しないのは、時間で動く演出の性質どおり）。
+   */
+  private scheduleInlineCommand(name: string, args: Argument[], unit: Unit, line: number, wait: number): void {
+    const timer = setTimeout(() => {
+      this.scheduledInline.delete(timer);
+      if (this.abort.signal.aborted || this.halt) return;
+      this.command(name, args, unit, line).catch((error) => {
+        if (!this.abort.signal.aborted) {
+          const message = error instanceof Error ? error.message : String(error);
+          this.diagnostic("error", "inline-after-error", `after= で時間を置いて実行した @${name} が失敗しました: ${message}`, unit, line);
+        }
+      });
+    }, wait);
+    this.scheduledInline.add(timer);
+  }
+
+  /** after= で動かす予約の残りをすべて捨てる。 */
+  private clearScheduledInline(): void {
+    for (const timer of this.scheduledInline) clearTimeout(timer);
+    this.scheduledInline.clear();
+  }
+
   private captureDialogue(dialogue: PresentedDialogue): void {
     this.state.dialogue = this.step(this.state, { type: "show-dialogue", dialogue }).next.dialogue;
   }
@@ -1397,6 +1441,7 @@ export class Runtime {
     this.state.dialogue = null;
     this.inPage = true;
     this.pageSpeaker = page.header.speaker;
+    this.pageClockStart = Date.now();
     try {
       await this.continueDialogue(page, unit, line, frames, continuation);
     } finally {
@@ -1445,6 +1490,7 @@ export class Runtime {
   }
 
   private finishDialogue(noclick: boolean): void {
+    this.clearScheduledInline();
     const dialogue = this.state.dialogue;
     if (!dialogue) return;
     const stage = this.state.stage;
@@ -2138,8 +2184,9 @@ export class Runtime {
       }
     }
     for (const [name, p] of Object.entries(spec.params)) {
-      // 旧名の作品既定値より、この行に明示した新しい名前を優先する。
+      // 旧名・別名の作品既定値より、この行に明示した名前を優先する。
       if (spec.name === "scene-change" && name === "hide-at" && args.some((a) => a.key === "hide-chara-at") && !args.some((a) => a.key === "hide-at")) continue;
+      if (spec.name === "scene-change" && name === "stop-bgm-at" && args.some((a) => a.key === "bgm-at") && !args.some((a) => a.key === "stop-bgm-at")) continue;
       if (!(name in out) && p.default !== undefined) out[name] = literalValue(parseLiteral(p.default), p.type);
     }
     // 台本に書いた引数の名前を控える（既定値で埋まったものと区別する。argWritten で読む）
@@ -2688,6 +2735,23 @@ function effectSkip(spec: CommandSpec, values: Args): boolean | undefined {
   if (typeof values.skip === "boolean") return values.skip;
   const timed = Object.values(spec.params).some((p) => p.type.kind === "duration");
   return timed && (spec.waits === true || "wait" in spec.params) ? true : undefined;
+}
+
+/**
+ * 本文中の命令に書いた after=（ページの開始からのミリ秒。時間は 300ms・1.5s、式も使える）。無ければ null。
+ * 時間でない値（文字など）は 0 としてその場で実行する（書き方の誤りは検査が教える）。
+ */
+function inlineAfter(args: readonly Argument[], evaluateExpr: (expr: Expr) => Value): number | null {
+  const a = args.find((x) => x.key === "after");
+  if (!a) return null;
+  const v = a.value;
+  if (v.kind === "duration") return v.ms;
+  if (v.kind === "number") return v.value;
+  if (v.kind === "expr") {
+    const evaluated = evaluateExpr(v.expr);
+    if (typeof evaluated === "number" && Number.isFinite(evaluated)) return evaluated;
+  }
+  return 0;
 }
 
 /** ms だけ実時間で待つ（signal で打ち切ったら解決しない）。 */

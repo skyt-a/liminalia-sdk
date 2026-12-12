@@ -3,6 +3,7 @@ import { PROJECT_MCP_READ_TOOLS } from "@liminalia/editor/approval-rules";
 import { approvalLevel } from "../approval.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { claudeEnvOverrides } from "../env.ts";
 import { SAFE_MCP_TOOLS, startLineProcess, withTimeout } from "../rpc.ts";
 import { currentText, proposal, type EditProposal } from "./edit-proposal.ts";
 import { imageBase64, withAttachmentNote } from "../attachments.ts";
@@ -28,21 +29,30 @@ const OPTIONS: ApprovalOption[] = [
 ];
 
 export async function startClaude(def: AgentDefinition, start: SessionStart): Promise<AgentSession> {
+  if (start.resumeSessionId && !start.readOnly) {
+    try {
+      return await openClaude(def, start, start.resumeSessionId);
+    } catch {
+      // セッションが期限切れ・削除済みのときは新規セッションへフォールバックする
+    }
+  }
+  return openClaude(def, start, undefined);
+}
+
+async function openClaude(def: AgentDefinition, start: SessionStart, resumeId: string | undefined): Promise<AgentSession> {
   const temp = mkdtempSync(join(tmpdir(), "liminalia-claude-"));
   const o = start.options ?? {};
-  const args = [...def.args, ...(o.model ? ["--model", o.model] : []), ...(o.effort ? ["--effort", o.effort] : []), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio"];
-  if (process.platform === "win32") {
-    // .cmd 経由でも、改行や長い指示をそのまま渡す。
-    const file = join(temp, "instructions.txt");
-    writeFileSync(file, start.instructions, { mode: 0o600 });
-    args.push("--append-system-prompt-file", file);
-  } else args.push("--append-system-prompt", start.instructions);
+  const args = [...def.args, ...(resumeId ? ["--resume", resumeId] : []), ...(o.model ? ["--model", o.model] : []), ...(o.effort ? ["--effort", o.effort] : []), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio"];
+  // どの OS でも一時ファイル（0o600）で渡し、ps の引数露出や先頭ハイフンの誤解釈を防ぐ
+  const promptFile = join(temp, "instructions.txt");
+  writeFileSync(promptFile, start.instructions, { mode: 0o600 });
+  args.push("--append-system-prompt-file", promptFile);
   // 作業コピーは作者の作品から切り離されているので、その中の編集と作品の MCP（書く先も作業コピー）は尋ねずに通す。
   // コマンドの実行など、ほかは作者に尋ねる
   // 相談だけなら道具を使わせない（読むのもさせない。渡した文脈だけで答える）
   // 承認を「毎回尋ねる」にしたら、編集も作品の MCP の道具も尋ねる（「すべて任せる」は作業の側で尋ねずに答える）
   const ask = approvalLevel(start.options) === "ask";
-  if (start.readOnly) args.push("--tools", "", "--strict-mcp-config");
+  if (start.readOnly) args.push("--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", JSON.stringify({ disableAllHooks: true }));
   else if (!ask) args.push("--permission-mode", "acceptEdits");
   if (start.mcp) {
     // 尋ねずに通すのは、読む・検査する・台本を書く道具だけ（毎回尋ねる設定でも読み取り専用ツールは通す）。相談だけなら、許した道具だけ
@@ -52,7 +62,7 @@ export async function startClaude(def: AgentDefinition, start: SessionStart): Pr
     writeFileSync(file, JSON.stringify({ mcpServers: { [start.mcp.name]: { command: start.mcp.command, args: start.mcp.args, env: start.mcp.env } } }));
     args.push("--mcp-config", file);
   }
-  const proc = startLineProcess(def.command, args, { cwd: start.cwd, env: { ...start.env, ...def.env } });
+  const proc = startLineProcess(def.command, args, { cwd: start.cwd, env: start.env, overrides: claudeEnvOverrides(def.env) });
   const emit = start.onEvent;
   const waiting = new Map<string, { input: unknown }>();
   const controls = new Map<string, { resolve: (r: Record<string, unknown>) => void; reject: (e: Error) => void }>();
@@ -66,6 +76,7 @@ export async function startClaude(def: AgentDefinition, start: SessionStart): Pr
   /** --include-partial-messages の thinking_delta で既に思考文を流したか（確定時の assistant で二重に出さない）。 */
   let streamedThinking = false;
   const info: { name?: string; version?: string } = { name: "Claude Code" };
+  let providerSessionId = resumeId;
   const toolNames = new Map<string, string>();
 
   const control = (request: Record<string, unknown>) =>
@@ -152,6 +163,7 @@ export async function startClaude(def: AgentDefinition, start: SessionStart): Pr
       return;
     }
     if (type === "system" && m.subtype === "init") {
+      if (typeof m.session_id === "string" && m.session_id) providerSessionId = m.session_id;
       if (typeof m.claude_code_version === "string") info.version = m.claude_code_version;
       if (typeof m.model === "string") emit({ type: "status", text: m.model });
       return;
@@ -197,6 +209,7 @@ export async function startClaude(def: AgentDefinition, start: SessionStart): Pr
       return;
     }
     if (type === "result") {
+      if (typeof m.session_id === "string" && m.session_id) providerSessionId = m.session_id;
       const subtype = String(m.subtype ?? "");
       // 認証切れや API の誤りは subtype が success のまま is_error が立ち、誤りの文が答えとして届くので、失敗として返す
       const reason = interrupted ? "cancelled" : subtype === "success" && m.is_error !== true ? "done" : subtype.startsWith("error_max") ? "limit" : "failed";
@@ -224,6 +237,9 @@ export async function startClaude(def: AgentDefinition, start: SessionStart): Pr
   return {
     capabilities,
     info,
+    get providerSessionId() {
+      return providerSessionId;
+    },
     prompt(text, attachments) {
       const imageBlocks: { type: "image"; source: { type: "base64"; media_type: string; data: string } }[] = [];
       const sentImages = new Set<PromptAttachment>();
@@ -289,6 +305,6 @@ function kindOf(name: string): string {
 
 /** Claude Code が選ばせる項目（モデルは最新のものの別名、深さは --effort）。 */
 export const CLAUDE_OPTIONS: AgentOption[] = [
-  { id: "model", name: "Model", category: "model", current: "", choices: [{ value: "", name: "Default" }, { value: "opus", name: "Opus" }, { value: "sonnet", name: "Sonnet" }, { value: "haiku", name: "Haiku" }, { value: "fable", name: "Fable" }] },
+  { id: "model", name: "Model", category: "model", current: "", choices: [{ value: "", name: "Default" }, { value: "opus", name: "Opus" }, { value: "sonnet", name: "Sonnet" }, { value: "haiku", name: "Haiku" }] },
   { id: "effort", name: "Effort", category: "model_config", current: "", choices: [{ value: "", name: "Default" }, ...["low", "medium", "high", "xhigh", "max"].map((e) => ({ value: e, name: e }))] },
 ];

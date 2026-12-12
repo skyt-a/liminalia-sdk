@@ -59,15 +59,8 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI コンポーザーの外
       expect(await page.locator(".drop-cover").isVisible()).toBe(false);
       expect(await page.locator(".drop-list").count()).toBe(0);
 
-      // 3. 相談へ切り替えると PDF に警告が出て送信ボタンが無効になり、依頼へ戻すと解除される
-      await setKind(col, "consult");
+      // 3. 依頼の入力欄では PDF を添付しても送信できる
       await cmp.locator(".agents-prompt").fill("資料を確認してください");
-      await cmp.locator(".agents-attach-warn").waitFor();
-      expect(await pdfChip.evaluate((el) => el.classList.contains("is-warn"))).toBe(true);
-      expect(await cmp.locator(".agents-send").isDisabled()).toBe(true);
-
-      await setKind(col, "task");
-      await cmp.locator(".agents-attach-warn").waitFor({ state: "detached" });
       expect(await cmp.locator(".agents-send").isDisabled()).toBe(false);
 
       // 4. クリップボードから画像を貼り付けて追加し、1 件外してから送信
@@ -226,21 +219,15 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("AI コンポーザーの外
       expect(await page.locator(".drop-cover").isVisible()).toBe(false);
       expect(await page.locator(".drop-list").count()).toBe(0);
 
-      // 相談モードで PDF をドロップすると警告が出て送信・クイック操作が無効になり、依頼に切り替えると送信できる
-      await ask.locator(".agents-kind .agents-seg").first().click();
+      // PDF をドロップするとクイック操作は無効になるが、自由入力は依頼としてそのまま送信できる
       await ask.evaluate((el) => {
         const dt = new DataTransfer();
         dt.items.add(new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x00])], "inline.pdf", { type: "application/pdf" }));
         el.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
         el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
       });
-      await ask.locator(".agents-attach-warn").waitFor();
       await ask.locator(".blk-ask-prompt").fill("インラインから画像を添付して依頼");
-      expect(await ask.locator(".blk-ask-send").isDisabled()).toBe(true);
       expect(await ask.locator(".agents-op").first().isDisabled()).toBe(true);
-
-      await ask.locator(".agents-kind .agents-seg").nth(1).click();
-      await ask.locator(".agents-attach-warn").waitFor({ state: "detached" });
       expect(await ask.locator(".blk-ask-send").isDisabled()).toBe(false);
 
       const beforeTasks = ((await (await run.get("agents")).json()) as { tasks: unknown[] }).tasks.length;

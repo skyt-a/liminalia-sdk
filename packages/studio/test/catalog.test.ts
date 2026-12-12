@@ -125,6 +125,15 @@ describe("入れる", () => {
   });
 });
 
+it("旧版用の一覧から標準搭載済みの機能を除き、既存の設定は変えない", async () => {
+  writeCatalog([AI, { ...AI, id: "std-adventure" }]);
+  const config = join(project, "liminalia.json");
+  const before = readFileSync(config, "utf8");
+  expect((await catalogPlugins(ws, catalog)).map((item) => item.id)).toEqual(["ai"]);
+  await expect(installPlugin(project, "std-adventure", catalog)).rejects.toThrow(/ありません/);
+  expect(readFileSync(config, "utf8")).toBe(before);
+});
+
 it("公開リリースから取得し、ハッシュやパスが不正なダウンロードはプロジェクトに反映しない", async () => {
   const pkg = { name: "liminalia-ai", version: "0.2.0", liminalia: { api: 8 }, exports: { "./studio": "./src/studio.ts" } };
   const payload = (files: Record<string, string>) => JSON.stringify({
@@ -138,7 +147,7 @@ it("公開リリースから取得し、ハッシュやパスが不正なダウ�
   let served = "invalid";
   const fetch = vi.fn(async (url: string) => {
     if (url.endsWith("/latest/download/catalog.json")) return Response.json({
-      schemaVersion: 1, plugins: [entry("ai", source), entry("invalid-path", badPath), { ...entry("future", source), api: 999 }],
+      schemaVersion: 1, plugins: [entry("ai", source), entry("std-fx", source), entry("invalid-path", badPath), { ...entry("future", source), api: 999 }],
     });
     if (url.endsWith("/download/v0.1.0/ai.limplugin.json")) return new Response(served);
     if (url.endsWith("/download/v0.1.0/invalid-path.limplugin.json")) return new Response(badPath);

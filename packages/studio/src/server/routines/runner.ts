@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { ConsultSession } from "@liminalia/agents";
+import { providerStopReason, type ConsultSession } from "@liminalia/agents";
 import { isSuggestion, type Diagnostic } from "@liminalia/lang";
 import { ROUTINE_IGNORED_MAX, ROUTINE_RUNS_KEEP, type AiRoutine, type FindingKind, type RoutineFinding, type RoutineKind, type RoutineRun, type RoutinesState, type RunTrigger, type SkipReason } from "@liminalia/editor/routine-types";
+import { AI_AUTO_GAP_MS } from "../../model/ai-routines.ts";
 import { safeJson } from "../../model/lim-lines.ts";
 import { StudioError } from "../workspace.ts";
 import { writeAtomic } from "../versions.ts";
@@ -61,10 +62,16 @@ export interface RoutineHost {
   now?(): number;
 }
 
+interface StoredAiCache {
+  digest: string;
+  findings: RoutineFinding[];
+}
+
 interface Stored {
   runs: RoutineRun[];
   ignored: string[];
   last: Record<string, { at: string; trigger: RunTrigger }>;
+  aiCache?: Record<string, StoredAiCache>;
 }
 
 const TRIGGERS: readonly RunTrigger[] = ["manual", "schedule", "save", "open"];
@@ -124,7 +131,7 @@ function readStored(path: string): Stored {
   const empty: Stored = { runs: [], ignored: [], last: {} };
   try {
     if (!existsSync(path) || statSync(path).size > 16 * 1024 * 1024) return empty;
-    const raw = JSON.parse(readFileSync(path, "utf8")) as { runs?: unknown; ignored?: unknown; last?: unknown } | null;
+    const raw = JSON.parse(readFileSync(path, "utf8")) as { runs?: unknown; ignored?: unknown; last?: unknown; aiCache?: unknown } | null;
     if (!raw || typeof raw !== "object") return empty;
     const runs = (Array.isArray(raw.runs) ? raw.runs : []).map(cleanRun).filter((r): r is RoutineRun => r !== null);
     const ignored = (Array.isArray(raw.ignored) ? raw.ignored : []).filter((x): x is string => typeof x === "string" && x.length <= 64).slice(-ROUTINE_IGNORED_MAX);
@@ -135,7 +142,18 @@ function readStored(path: string): Stored {
         const trigger = TRIGGERS.find((t) => t === (v as { trigger?: unknown } | null)?.trigger);
         if (typeof at === "string" && !Number.isNaN(Date.parse(at)) && trigger) last[id] = { at, trigger };
       }
-    return { runs, ignored, last };
+    const aiCache: Record<string, StoredAiCache> = {};
+    if (raw.aiCache && typeof raw.aiCache === "object" && !Array.isArray(raw.aiCache)) {
+      for (const [id, v] of Object.entries(raw.aiCache)) {
+        if (!/^[\w-]{1,64}$/.test(id) || !v || typeof v !== "object") continue;
+        const digest = (v as { digest?: unknown }).digest;
+        const findingsRaw = (v as { findings?: unknown }).findings;
+        if (typeof digest === "string" && digest.length <= 128 && Array.isArray(findingsRaw)) {
+          aiCache[id] = { digest, findings: findingsRaw.map(cleanFinding).filter((f): f is RoutineFinding => f !== null) };
+        }
+      }
+    }
+    return { runs, ignored, last, ...(Object.keys(aiCache).length > 0 ? { aiCache } : {}) };
   } catch {
     // 壊れた記録は、無いものとして始める（定期実行の履歴は作り直せる。制作画面は止めない）
     return empty;
@@ -230,7 +248,8 @@ export class RoutineRunner {
     if (trigger !== "manual" && !routine.enabled) return { started: false, reason: "disabled" };
     const last = this.stored.last[id];
     const now = this.now();
-    if (last && now - Date.parse(last.at) < GAP[trigger]) return { started: false, reason: "recent" };
+    const minGap = trigger !== "manual" && routine.run.includes("aiReview") ? Math.max(GAP[trigger], AI_AUTO_GAP_MS) : GAP[trigger];
+    if (last && now - Date.parse(last.at) < minGap) return { started: false, reason: "recent" };
     const at = new Date(now).toISOString();
     this.current = { routine: id, at };
     // 始めたことを先に覚える（実行の途中で制作画面を読み直しても、同じ引き金で重ねて始めない）
@@ -346,7 +365,7 @@ export class RoutineRunner {
       }
     }
     if (routine.run.includes("aiReview")) {
-      const review = await this.review(routine, scripts, lines, signal);
+      const review = await this.review(routine, trigger, scripts, lines, signal);
       if (review.ok) {
         found.push(...review.findings);
         ran.push("aiReview");
@@ -365,26 +384,49 @@ export class RoutineRunner {
     return { id: randomUUID().slice(0, 12), routine: routine.id, name: routine.name, at: new Date(started).toISOString(), ms: Math.max(0, this.now() - started), trigger, status, ...(status === "failed" && firstError ? { error: firstError.slice(0, 400) } : {}), ran, skipped, findings: unique.slice(0, this.limits.findings) };
   }
 
-  /** AI の読み直し。読み取りだけの会話を開き、シナリオを文として渡す。 */
-  private async review(routine: AiRoutine, scripts: readonly { file: string; text: string }[], lines: ReadonlyMap<string, readonly string[]>, signal: AbortSignal): Promise<{ ok: true; findings: RoutineFinding[] } | { ok: false; reason: SkipReason; error?: unknown }> {
+  /** AI の読み直し。読み取りだけの会話を開き、シナリオを文として渡す。自動トリガーで前回から本文と設定が変わっていなければ AI を呼ばず前回の結果を再利用する。 */
+  private async review(
+    routine: AiRoutine,
+    trigger: RunTrigger,
+    scripts: readonly { file: string; text: string }[],
+    lines: ReadonlyMap<string, readonly string[]>,
+    signal: AbortSignal,
+  ): Promise<{ ok: true; findings: RoutineFinding[] } | { ok: false; reason: SkipReason; error?: unknown }> {
     if (!routine.agent) return { ok: false, reason: "agent" };
     const own = this.host.instructions().trim();
     const instructions = own ? `${REVIEW_INSTRUCTIONS}\n\n## プロジェクトの指示（作者が決めたこのプロジェクトの決まり。最優先で守ってください）\n${own}` : REVIEW_INSTRUCTIONS;
+    // 表記ゆれの候補は下ごしらえ（参考として添えるだけ）。先に組み立て、未変更ならエージェントを起動しない
+    const variants = await this.host.variants().catch(() => [] as string[]);
+    const { prompt } = reviewPrompt(scripts, variants, this.limits.prompt);
+    const digest = createHash("sha256")
+      .update(JSON.stringify([routine.agent.id, Object.entries(routine.agent.options ?? {}).sort(), instructions, prompt]))
+      .digest("hex")
+      .slice(0, 32);
+    const cached = this.stored.aiCache?.[routine.id];
+    if (trigger !== "manual" && cached && cached.digest === digest) {
+      return { ok: true, findings: cached.findings };
+    }
     let session: ConsultSession;
     try {
       session = await this.host.openConsult(routine.agent.id, { instructions, ...(routine.agent.options ? { options: routine.agent.options } : {}) });
     } catch (e) {
-      // エージェントが見つからない、相談に使えない（CLI）、起動できない
+      // エージェントが見つからない、相談に使えない（CLI）、起動できない、クールダウン中
       return { ok: false, reason: "agent", error: e };
     }
     try {
-      // 表記ゆれの候補は下ごしらえ（参考として添えるだけ）。取れなくても、AI の読み直しは続ける
-      const variants = await this.host.variants().catch(() => [] as string[]);
-      const { prompt } = reviewPrompt(scripts, variants, this.limits.prompt);
       const r = await session.ask(prompt, { signal: AbortSignal.any([signal, AbortSignal.timeout(this.limits.ai)]) });
-      if (r.reason !== "done") return { ok: false, reason: "failed", error: new Error(r.error ?? "AI の読み直しが終わりませんでした") };
+      if (r.reason !== "done") {
+        const stop = r.error ? providerStopReason(r.error) : null;
+        return { ok: false, reason: "failed", error: new Error(stop?.message ?? r.error ?? "AI の読み直しが終わりませんでした") };
+      }
       const findings = cleanAiFindings(r.text, lines);
-      return findings ? { ok: true, findings } : { ok: false, reason: "unreadable" };
+      if (!findings) {
+        const stop = providerStopReason(r.text);
+        if (stop) return { ok: false, reason: "failed", error: new Error(stop.message) };
+        return { ok: false, reason: "unreadable" };
+      }
+      this.stored.aiCache = { ...(this.stored.aiCache ?? {}), [routine.id]: { digest, findings } };
+      return { ok: true, findings };
     } catch (e) {
       return { ok: false, reason: "failed", error: e };
     } finally {

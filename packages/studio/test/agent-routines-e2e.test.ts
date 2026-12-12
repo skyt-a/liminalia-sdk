@@ -22,7 +22,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("定期実行（ブラウザ
   const studioState = () => JSON.parse(readFileSync(join(run.root, ".liminalia", "studio.json"), "utf8")) as { aiRoutines?: Routine[] };
   /** チェックの画面の「定期実行」の面を開く。 */
   const openRoutines = async (page: Page) => {
-    await page.locator(".tabs-main .tab", { hasText: /^チェック/ }).click();
+    await page.locator('.rail button[aria-label="チェック"]').click();
     await page.locator('.check-tabs .seg[data-tab="routines"]').click();
     await page.locator(".routines-body").waitFor();
     return page.locator(".routines-body");
@@ -83,23 +83,20 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("定期実行（ブラウザ
     expect(await body.locator(".routines-findings .routines-counts [data-kind=variant]").textContent()).toBe("表記ゆれ 1");
     expect(await card.locator(".routines-place").textContent()).toBe("start.lim 1 行");
     expect(await card.locator(".routines-text").textContent()).toBe("呼び方の揺れ");
-    expect(await card.locator(".routines-actions button").allTextContents()).toEqual(["AI で修正", "AI に相談", "1 行を開く", "無視"]);
+    expect(await card.locator(".routines-actions button").allTextContents()).toEqual(["AI で修正", "1 行を開く", "無視"]);
     // 結果の見出しに、指摘をまとめて AI に渡す操作が出る
     expect((await body.locator(".routines-fix-all").textContent())?.trim()).toBe("1 件を AI で修正");
     // 終わったときのお知らせ（指摘があったとき）
     await page.getByText(/定期実行「毎晩の確認」完了: 指摘 \d+ 件/).first().waitFor({ timeout: 10_000 });
 
-    // 指摘の「AI に相談」: チェックの画面の右の AI が開き、その指摘を対象にした入力欄になる（送信しない。種類は相談）
-    await card.locator(".routines-consult").click();
+    // 指摘の「AI で修正」: チェックの画面の右の AI が開き、その指摘を対象にした依頼の入力欄になる（送信しない）
+    await card.locator(".routines-fix").click();
     const side = page.locator(".ai-side");
     await side.locator('.agents-tgt[data-target="problem"]').waitFor({ timeout: 10_000 });
     expect(await side.locator('.agents-tgt[data-target="problem"] .agents-pill').textContent()).toBe("表記ゆれ");
     expect(await side.locator('.agents-tgt[data-target="problem"] .agents-tgt-text').textContent()).toBe("start.lim 1 行");
-    expect(await side.locator(".agents-cmp").getAttribute("data-kind")).toBe("consult");
+    expect(await side.locator(".agents-cmp").getAttribute("data-kind")).toBe("task");
     expect(await side.locator(".agents-prompt").inputValue()).not.toBe("");
-    // 「AI で修正」にすると、同じ入力欄が依頼になる
-    await card.locator(".routines-fix").click();
-    await side.locator('.agents-cmp[data-kind="task"]').waitFor();
     // 入力欄を開くだけで、送信はしない（依頼は一つも増えていない）
     expect(await side.locator(".agents-item").count()).toBe(0);
     // 画面は定期実行のまま。指摘を無視すると隠れ、戻せる
@@ -158,7 +155,7 @@ describe.skipIf(!process.env.LIMINALIA_E2E_BROWSER)("定期実行（ブラウザ
   it("面を開いた直後に追加しても、遅れて届いた読み込みの返事で、追加した定期実行が画面から消えない", async () => {
     const { page, errors } = await run.open();
     try {
-      await page.locator(".tabs-main .tab", { hasText: /^チェック/ }).click();
+      await page.locator('.rail button[aria-label="チェック"]').click();
       await page.locator('.check-tabs .seg[data-tab="routines"]').waitFor();
       // 定期実行の面は、見えたときに、保存してある定期実行を読む（GET studio-state）。その返事を止めておく（重いとき、遅い回線のとき）
       let release!: () => void;

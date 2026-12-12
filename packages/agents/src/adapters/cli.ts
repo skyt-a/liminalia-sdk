@@ -1,6 +1,7 @@
 import spawn from "cross-spawn";
 import { withAttachmentNote } from "../attachments.ts";
-import { trackChild } from "../rpc.ts";
+import { cleanAgentEnv } from "../env.ts";
+import { terminateChildTree, trackChild } from "../rpc.ts";
 import type { AgentCapabilities, AgentDefinition, AgentEvent, AgentSession, SessionStart } from "../types.ts";
 
 /**
@@ -27,7 +28,7 @@ export async function startCli(def: AgentDefinition, start: SessionStart): Promi
         // cmd.exe を通すときは、改行を含む指示を引数で正しく渡せないので、標準入力で渡す
         const viaStdin = def.prompt === "stdin" || viaShell;
         const args = viaStdin ? def.args : [...def.args, body];
-        const c = spawn(def.command, args, { cwd: start.cwd, env: { ...start.env, ...def.env } as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+        const c = spawn(def.command, args, { cwd: start.cwd, env: cleanAgentEnv(start.env, def.env) as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
         child = c;
         trackChild(c);
         c.stdout!.setEncoding("utf8");
@@ -49,14 +50,14 @@ export async function startCli(def: AgentDefinition, start: SessionStart): Promi
     },
     async cancel() {
       stopped = true;
-      child?.kill("SIGTERM");
+      await terminateChildTree(child);
     },
     answer() {
       // 承認の中継はできない（申告していない）
     },
     async close() {
       stopped = true;
-      child?.kill("SIGTERM");
+      await terminateChildTree(child);
     },
   };
 }
