@@ -1,3 +1,6 @@
+> **This repository has been archived.**
+> Starting with 0.15.0, `@liminalia/sdk`, `@liminalia/cli`, and the VS Code extension are developed and published directly from [skyt-a/Liminalia](https://github.com/skyt-a/Liminalia).
+
 # Liminalia (lim, engine and SDK)
 
 [日本語](README.md) | **English**
