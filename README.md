@@ -1,3 +1,6 @@
+> **このリポジトリはアーカイブされました。**
+> 0.15.0 以降、`@liminalia/sdk`、`@liminalia/cli`、VS Code 拡張機能の開発と公開は [skyt-a/Liminalia](https://github.com/skyt-a/Liminalia) に統合されています。
+
 # Liminalia（lim とエンジン、SDK）
 
 **日本語** | [English](README.en.md)
